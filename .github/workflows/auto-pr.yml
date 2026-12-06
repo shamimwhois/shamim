@@ -1,0 +1,251 @@
+name: Auto Pull Request
+
+on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'fix/**'
+      - 'chore/**'
+      - 'refactor/**'
+      - 'perf/**'
+      - 'docs/**'
+      - 'ci/**'
+      - 'hotfix/**'
+  workflow_dispatch:
+    inputs:
+      head:
+        description: 'Source branch (defaults to current branch)'
+        required: false
+        default: ''
+      base:
+        description: 'Target branch (e.g. main or production)'
+        required: false
+        default: 'main'
+
+concurrency:
+  group: auto-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync-pull-request:
+    name: Create or Update Pull Request
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Create or update PR with auto-generated description
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const head = (context.payload.inputs?.head || context.ref.replace(/^refs\/heads\//, '')).trim();
+            const base = (context.payload.inputs?.base || 'main').trim();
+
+            if (!head || head === base) {
+              core.info(`Skipping Auto PR: head (${head}) matches base (${base}).`);
+              return;
+            }
+
+            let comparison;
+            try {
+              const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                owner,
+                repo,
+                basehead: `${base}...${head}`,
+              });
+              comparison = data;
+            } catch (err) {
+              core.warning(`Could not compare ${base}...${head}: ${err.message}`);
+              return;
+            }
+
+            if (comparison.ahead_by === 0) {
+              core.info(`Branch '${head}' has no commits ahead of '${base}'; skipping PR.`);
+              return;
+            }
+
+            const commits = comparison.commits || [];
+            const files = comparison.files || [];
+            const totalAdditions = files.reduce((sum, f) => sum + (f.additions || 0), 0);
+            const totalDeletions = files.reduce((sum, f) => sum + (f.deletions || 0), 0);
+
+            const categories = [
+              { label: 'Application & Domain', match: (p) => p.startsWith('app/') || p.startsWith('bootstrap/') || p.startsWith('routes/') },
+              { label: 'Commerce & Payments', match: (p) => /Commerce|Payments|Payment|Order|Product|marketplace|commerce/i.test(p) },
+              { label: 'Views & Frontend', match: (p) => p.startsWith('resources/') || p.startsWith('public/') || p === 'vite.config.js' },
+              { label: 'Database & Migrations', match: (p) => p.startsWith('database/') },
+              { label: 'Tests', match: (p) => p.startsWith('tests/') || p === 'phpunit.xml' },
+              { label: 'CI/CD & Hostinger Deploy', match: (p) => p.startsWith('.github/') || p.startsWith('deploy/') || p.startsWith('scripts/') },
+              { label: 'Docs & Configuration', match: (p) => p.startsWith('docs/') || p.startsWith('config/') || /^(README|CHANGELOG|composer|package|\.)/.test(p) },
+            ];
+
+            const grouped = new Map();
+            const uncategorized = [];
+            for (const file of files) {
+              const hit = categories.find((c) => c.match(file.filename));
+              if (hit) {
+                if (!grouped.has(hit.label)) grouped.set(hit.label, []);
+                grouped.get(hit.label).push(file);
+              } else {
+                uncategorized.push(file);
+              }
+            }
+            if (uncategorized.length > 0) {
+              grouped.set('Other', uncategorized);
+            }
+
+            const commitLines = commits
+              .slice(-20)
+              .map((c) => `- \`${c.sha.slice(0, 7)}\` ${c.commit.message.split('\n')[0]}`)
+              .join('\n');
+
+            const areaRows = Array.from(grouped.entries())
+              .map(([name, list]) => {
+                const add = list.reduce((s, f) => s + (f.additions || 0), 0);
+                const del = list.reduce((s, f) => s + (f.deletions || 0), 0);
+                const sample = list.slice(0, 4).map((f) => `\`${f.filename}\``).join(', ') + (list.length > 4 ? `, +${list.length - 4} more` : '');
+                return `| **${name}** | ${list.length} | \`+${add} / -${del}\` | ${sample} |`;
+              })
+              .join('\n');
+
+            const startMarker = '<!-- auto-pr:start -->';
+            const endMarker = '<!-- auto-pr:end -->';
+
+            const autoSection = [
+              startMarker,
+              '## Automated Change Summary',
+              '',
+              `| Branch | Target | Commits | Files Changed | Diff |`,
+              `| --- | --- | ---: | ---: | --- |`,
+              `| \`${head}\` | \`${base}\` | ${commits.length} | ${files.length} | \`+${totalAdditions} / -${totalDeletions}\` |`,
+              '',
+              '### Commits Included',
+              commitLines,
+              '',
+              '### Changed Areas',
+              '| Area | Files | Changes | Key Paths |',
+              '| --- | ---: | --- | --- |',
+              areaRows,
+              '',
+              '### CI/CD & Production Quality Gates',
+              '- [ ] **Code Quality & Static Analysis** (LF check, Laravel Pint + 33 `⚡` Livewire SFCs, Larastan Level 7)',
+              '- [ ] **Frontend Production Build** (Flux CSS + Vite 8 split bundles)',
+              '- [ ] **Pest Test Suite & Cache Verification** (`config:cache`, `route:cache`, `view:cache`, `event:cache` + full suite)',
+              '- [ ] **Dependency Security Audit** (0 Composer / npm production advisories)',
+              '- [ ] **Zero-Simulation & Production Safety** (no mock payment fallbacks, backward-compatible migrations)',
+              endMarker,
+            ].join('\n');
+
+            const branchType = head.includes('/') ? head.split('/')[0] : 'chore';
+            const latestSubject = commits[commits.length - 1]?.commit?.message?.split('\n')[0] || '';
+            const slugTitle = head
+              .replace(/^[^/]+\//, '')
+              .replace(/[-_]+/g, ' ')
+              .trim();
+            const title = /^[a-z]+(\([^)]+\))?:\s+/.test(latestSubject) && commits.length === 1
+              ? latestSubject
+              : `${branchType}: ${slugTitle || head}`;
+
+            const labelMap = {
+              feat: { name: 'feature', color: '0e8a16', description: 'New feature or enhancement' },
+              fix: { name: 'bug', color: 'd73a4a', description: 'Bug fix' },
+              hotfix: { name: 'bug', color: 'd73a4a', description: 'Urgent production fix' },
+              chore: { name: 'chore', color: 'cfd3d7', description: 'Maintenance and tooling' },
+              refactor: { name: 'refactor', color: 'fbca04', description: 'Code restructuring' },
+              perf: { name: 'performance', color: '5319e7', description: 'Performance optimization' },
+              docs: { name: 'documentation', color: '0075ca', description: 'Documentation updates' },
+              ci: { name: 'ci/cd', color: '1d76db', description: 'CI/CD and release automation' },
+            };
+
+            const desiredLabels = [];
+            if (labelMap[branchType]) desiredLabels.push(labelMap[branchType]);
+            if (files.some((f) => f.filename.startsWith('.github/') || f.filename.startsWith('deploy/'))) {
+              desiredLabels.push({ name: 'ci/cd', color: '1d76db', description: 'CI/CD and release automation' });
+            }
+            if (files.some((f) => f.filename.startsWith('deploy/') || f.filename === '.github/workflows/deploy.yml')) {
+              desiredLabels.push({ name: 'hostinger-deploy', color: '6f42c1', description: 'Hostinger deployment pipeline' });
+            }
+            if (files.some((f) => /Security|Penetration|auth|hashing/i.test(f.filename))) {
+              desiredLabels.push({ name: 'security', color: 'b60205', description: 'Security hardening' });
+            }
+
+            const uniqueLabels = Array.from(new Map(desiredLabels.map((l) => [l.name, l])).values());
+
+            const { data: openPrs } = await github.rest.pulls.list({
+              owner,
+              repo,
+              state: 'open',
+              head: `${owner}:${head}`,
+              base,
+            });
+
+            let prNumber;
+            let prUrl;
+
+            if (openPrs.length > 0) {
+              const existing = openPrs[0];
+              prNumber = existing.number;
+              prUrl = existing.html_url;
+              const currentBody = existing.body || '';
+              let nextBody;
+
+              if (currentBody.includes(startMarker) && currentBody.includes(endMarker)) {
+                const regex = new RegExp(`${startMarker}[\\s\\S]*?${endMarker}`);
+                nextBody = currentBody.replace(regex, autoSection);
+              } else {
+                nextBody = currentBody.trim() ? `${currentBody.trim()}\n\n${autoSection}` : autoSection;
+              }
+
+              await github.rest.pulls.update({
+                owner,
+                repo,
+                pull_number: prNumber,
+                body: nextBody,
+              });
+              core.info(`Updated existing PR #${prNumber}: ${prUrl}`);
+            } else {
+              const { data: created } = await github.rest.pulls.create({
+                owner,
+                repo,
+                title,
+                head,
+                base,
+                body: autoSection,
+              });
+              prNumber = created.number;
+              prUrl = created.html_url;
+              core.info(`Created PR #${prNumber}: ${prUrl}`);
+            }
+
+            for (const label of uniqueLabels) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: label.name,
+                  color: label.color,
+                  description: label.description,
+                });
+              } catch (_) {
+                // Label already exists
+              }
+            }
+
+            if (uniqueLabels.length > 0) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: prNumber,
+                labels: uniqueLabels.map((l) => l.name),
+              });
+            }
+
+            await core.summary
+              .addHeading('Auto Pull Request Synced')
+              .addRaw(`PR [#${prNumber}](${prUrl}) (\`${head}\` -> \`${base}\`) updated with ${commits.length} commit(s) across ${files.length} file(s).`)
+              .write();

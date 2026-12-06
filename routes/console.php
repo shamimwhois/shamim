@@ -1,6 +1,10 @@
 <?php
 
 use App\Actions\Posts\SyncTaxonomyCounts;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Models\Order;
+use App\Models\Payment;
 use App\Support\ContentCache;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -46,7 +50,56 @@ Artisan::command('cache:prune-database', function (): int {
     return 0;
 })->purpose('Delete expired rows from the database cache and cache_locks tables');
 
+Artisan::command('orders:expire-stale', function (): int {
+    $now = now();
+
+    /** @var list<int> $expiredOrderIds */
+    $expiredOrderIds = Order::query()
+        ->where('status', OrderStatus::Pending)
+        ->whereNotNull('expires_at')
+        ->where('expires_at', '<=', $now)
+        ->pluck('id')
+        ->map(fn (mixed $id): int => is_numeric($id) ? (int) $id : 0)
+        ->filter(fn (int $id): bool => $id > 0)
+        ->values()
+        ->all();
+
+    if ($expiredOrderIds === []) {
+        $this->info('No expired pending orders found.');
+
+        return 0;
+    }
+
+    $cancelledOrders = 0;
+    $failedPayments = 0;
+
+    DB::transaction(function () use ($expiredOrderIds, $now, &$cancelledOrders, &$failedPayments): void {
+        $cancelledOrders = Order::query()
+            ->whereIn('id', $expiredOrderIds)
+            ->where('status', OrderStatus::Pending)
+            ->update([
+                'status' => OrderStatus::Cancelled->value,
+                'cancelled_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+        $failedPayments = Payment::query()
+            ->whereIn('order_id', $expiredOrderIds)
+            ->where('status', PaymentStatus::Initiated)
+            ->update([
+                'status' => PaymentStatus::Failed->value,
+                'failure_reason' => 'Order expired before payment was completed.',
+                'updated_at' => $now,
+            ]);
+    });
+
+    $this->info("Expired {$cancelledOrders} pending order(s) and marked {$failedPayments} stale payment(s) as failed.");
+
+    return 0;
+})->purpose('Cancel past-due unpaid pending orders and mark their initiated payments as failed');
+
 Schedule::command('posts:recount')->dailyAt('03:00')->withoutOverlapping();
 Schedule::command('cache:prune-database')->hourly()->withoutOverlapping();
+Schedule::command('orders:expire-stale')->hourly()->withoutOverlapping();
 Schedule::command('auth:clear-resets')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('queue:prune-failed', ['--hours' => 168])->daily()->withoutOverlapping();

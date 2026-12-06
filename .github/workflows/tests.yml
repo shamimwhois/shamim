@@ -5,6 +5,14 @@ on:
     branches:
       - main
       - production
+      - 'feat/**'
+      - 'fix/**'
+      - 'chore/**'
+      - 'refactor/**'
+      - 'perf/**'
+      - 'docs/**'
+      - 'ci/**'
+      - 'hotfix/**'
   pull_request:
     branches:
       - main
@@ -13,7 +21,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -175,6 +183,14 @@ jobs:
 
       - name: Build assets for feature tests
         run: npm run build
+
+      - name: Verify production caches (config, route, view, event)
+        run: |
+          php artisan config:cache
+          php artisan route:cache
+          php artisan view:cache
+          php artisan event:cache
+          php artisan optimize:clear
 
       - name: Run full Pest test suite
         run: php artisan test --compact

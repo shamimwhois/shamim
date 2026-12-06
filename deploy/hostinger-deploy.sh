@@ -3,6 +3,9 @@
 # hostinger-deploy.sh — runs ON the Hostinger server inside the newly uploaded
 # staging release directory immediately before atomic activation.
 #
+# Preserves uploaded files (CVs, paid product artifacts, blog media) and logs
+# across atomic swaps using a persistent sibling directory `<live_path>.shared`.
+#
 # Usage:
 #   bash deploy/hostinger-deploy.sh <staging_path> <live_path>
 #
@@ -10,6 +13,7 @@ set -euo pipefail
 
 STAGING_PATH="${1:?staging path is required}"
 LIVE_PATH="${2:?live path is required}"
+SHARED_PATH="${LIVE_PATH}.shared"
 PHP_BIN="${PHP_BIN:-php}"
 
 cd "$STAGING_PATH"
@@ -53,16 +57,36 @@ if ! "$PHP_BIN" -r 'exit(defined("PASSWORD_ARGON2ID") ? 0 : 1);'; then
   echo "WARN: PASSWORD_ARGON2ID unavailable on this PHP build; set HASHING_DRIVER=bcrypt in HOSTINGER_APP_ENV." >&2
 fi
 
+# ---------------------------------------------------------------------------
+# Persistent shared storage across atomic release swaps & rollbacks.
+# Ensures uploaded CVs, paid product artifacts, blog media, and logs survive.
+# ---------------------------------------------------------------------------
 mkdir -p \
-  storage/app/private \
-  storage/app/public \
+  "${SHARED_PATH}/storage/app/private" \
+  "${SHARED_PATH}/storage/app/public" \
+  "${SHARED_PATH}/storage/logs"
+
+# First-time migration from a pre-shared live release if real directories exist
+if [ -d "${LIVE_PATH}/storage/app" ] && [ ! -L "${LIVE_PATH}/storage/app" ]; then
+  echo "==> Migrating existing storage/app files into ${SHARED_PATH}/storage/app"
+  cp -an "${LIVE_PATH}/storage/app/." "${SHARED_PATH}/storage/app/" || true
+fi
+
+if [ -d "${LIVE_PATH}/storage/logs" ] && [ ! -L "${LIVE_PATH}/storage/logs" ]; then
+  cp -an "${LIVE_PATH}/storage/logs/." "${SHARED_PATH}/storage/logs/" || true
+fi
+
+rm -rf "${STAGING_PATH}/storage/app" "${STAGING_PATH}/storage/logs"
+ln -sfn "${SHARED_PATH}/storage/app" "${STAGING_PATH}/storage/app"
+ln -sfn "${SHARED_PATH}/storage/logs" "${STAGING_PATH}/storage/logs"
+
+mkdir -p \
   storage/framework/cache/data \
   storage/framework/sessions \
   storage/framework/views \
-  storage/logs \
   bootstrap/cache
 
-chmod -R 775 storage bootstrap/cache || true
+chmod -R 775 "${SHARED_PATH}/storage" storage bootstrap/cache || true
 
 if ! grep -qE '^APP_KEY=base64:.+' .env; then
   echo "ERROR: APP_KEY is missing or empty in .env." >&2
@@ -83,4 +107,4 @@ fi
 "$PHP_BIN" artisan event:cache
 "$PHP_BIN" artisan up || true
 
-echo "==> Remote release preparation complete for $STAGING_PATH"
+echo "==> Remote release preparation complete for $STAGING_PATH (shared storage: $SHARED_PATH)"

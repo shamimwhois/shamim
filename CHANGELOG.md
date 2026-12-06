@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic Pull Request Workflow** (`.github/workflows/auto-pr.yml`): automatically opens or updates Pull Requests into `main` on working branch pushes (`feat/**`, `fix/**`, `chore/**`, `refactor/**`, `perf/**`, `docs/**`, `ci/**`, `hotfix/**`) with categorized file summaries, commit logs, labels, and quality checklists.
+- **Hostinger Server Bootstrap Script** (`deploy/hostinger-setup.sh`): one-command idempotent setup for directory layout, persistent shared storage, `public_html` symlink/bridge, and PHP extension verification.
+- **Stale Order Expiration Scheduler** (`orders:expire-stale` in `routes/console.php`): runs hourly to cancel past-due unpaid pending orders and mark orphaned initiated payments as failed, backed by `ExpireStaleOrdersTest`.
+- **Production Cache CI Gate**: `.github/workflows/tests.yml` now verifies `config:cache`, `route:cache`, `view:cache`, and `event:cache` on every run so uncacheable routes fail fast before deploy.
+
+### Fixed
+
+- **Hostinger Persistent Shared Storage**: `deploy/hostinger-deploy.sh` now migrates and symlinks `storage/app` (uploaded CVs, paid product artifacts, blog media) and `storage/logs` to `<deploy_path>.shared/storage`, preventing file loss across atomic release swaps.
+- **Automatic Hostinger Deployer & Rollback**: `.github/workflows/deploy.yml` now triggers automatically on green `main`, `production`, and `v*.*.*` builds, supports both Atomic SSH (with optional `HOSTINGER_KNOWN_HOSTS` and automatic `/up` health-check rollback) and FTPS fallback.
+- **Hostinger Web Root Hardening**: `public/.htaccess` now blocks hidden dotfiles (preserving `/.well-known`), sensitive config/db extensions, and sets 1-year immutable caching strictly on content-hashed `/build/` assets.
+
 ## [2.0.0] - 2026-12-06
 
 ### Added

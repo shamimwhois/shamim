@@ -4,14 +4,14 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
-    branches: [production]
+    branches: [main, production]
   push:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Build and validate release artifact without SSH upload'
+        description: 'Build and validate release artifact without uploading to Hostinger'
         type: boolean
         default: false
 
@@ -67,6 +67,17 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-prod-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-prod-${{ runner.os }}-php84-
+
       - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -100,7 +111,7 @@ jobs:
           cp -a public/build/. release/public/build/
           rm -f release/.env
 
-          for required in artisan composer.json vendor/autoload.php public/index.php public/build/manifest.json deploy/hostinger-deploy.sh; do
+          for required in artisan composer.json vendor/autoload.php public/index.php public/.htaccess public/build/manifest.json deploy/hostinger-deploy.sh deploy/hostinger-rollback.sh; do
             if [ ! -e "release/$required" ]; then
               echo "::error::Release artifact is missing required file: $required"
               exit 1
@@ -125,82 +136,122 @@ jobs:
           include-hidden-files: true
 
   deploy:
-    name: Atomic SSH Deploy (Hostinger)
+    name: Auto Deploy to Hostinger
     needs: [build]
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check deployment secrets configuration
-        id: secrets
+      - name: Detect Hostinger deployment transport
+        id: transport
         env:
           HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
           HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
           HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
-          HOSTINGER_KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
           HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
           HOSTINGER_APP_ENV: ${{ secrets.HOSTINGER_APP_ENV }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST }}
+          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER }}
+          HOSTINGER_FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
         run: |
-          missing=""
-          for key in HOSTINGER_HOST HOSTINGER_PORT HOSTINGER_USER HOSTINGER_SSH_KEY HOSTINGER_KNOWN_HOSTS HOSTINGER_DEPLOY_PATH HOSTINGER_APP_ENV; do
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "mode=dry_run" >> "$GITHUB_OUTPUT"
+            echo "### Release Dry Run Complete" >> "$GITHUB_STEP_SUMMARY"
+            echo "Immutable production artifact \`devfolio-release\` built and verified. Upload skipped (\`dry_run=true\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          ssh_missing=""
+          for key in HOSTINGER_HOST HOSTINGER_USER HOSTINGER_SSH_KEY HOSTINGER_DEPLOY_PATH HOSTINGER_APP_ENV; do
             if [ -z "${!key:-}" ]; then
-              missing="$missing $key"
+              ssh_missing="$ssh_missing $key"
             fi
           done
 
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "### Release Dry Run Complete" >> "$GITHUB_STEP_SUMMARY"
-            echo "Production artifact \`devfolio-release\` built and verified. SSH deploy skipped (\`dry_run=true\`)." >> "$GITHUB_STEP_SUMMARY"
-          elif [ -n "$missing" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Hostinger deploy secrets not configured yet ($missing). Artifact built and verified; skipping SSH upload."
-            echo "### Release Artifact Verified (SSH Deploy Pending Secrets)" >> "$GITHUB_STEP_SUMMARY"
-            echo "Configure the following repository secrets in **Settings → Secrets and variables → Actions** to activate automatic Hostinger deploys:" >> "$GITHUB_STEP_SUMMARY"
-            for key in $missing; do
-              echo "- \`$key\`" >> "$GITHUB_STEP_SUMMARY"
-            done
+          ftp_missing=""
+          for key in HOSTINGER_FTP_HOST HOSTINGER_FTP_USER HOSTINGER_FTP_PASSWORD; do
+            if [ -z "${!key:-}" ]; then
+              ftp_missing="$ftp_missing $key"
+            fi
+          done
+
+          if [ -z "$ssh_missing" ]; then
+            echo "mode=ssh" >> "$GITHUB_OUTPUT"
+            echo "Detected Hostinger Atomic SSH deployment configuration."
+          elif [ -z "$ftp_missing" ]; then
+            echo "mode=ftps" >> "$GITHUB_OUTPUT"
+            echo "Detected Hostinger FTPS fallback deployment configuration."
           else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "mode=unconfigured" >> "$GITHUB_OUTPUT"
+            echo "::notice::Hostinger auto-deploy secrets not configured yet. Release artifact verified; configure SSH (recommended) or FTPS secrets in Settings -> Secrets and variables -> Actions."
+            {
+              echo "### Release Artifact Verified — Hostinger Auto-Deploy Ready to Activate"
+              echo ""
+              echo "Add your Hostinger credentials in **Settings → Secrets and variables → Actions** to enable automatic zero-downtime deploys on every green push to \`main\`, \`production\`, or \`v*.*.*\` tag:"
+              echo ""
+              echo "#### Option A — Atomic SSH Deploy (Recommended: zero downtime, persistent uploads, auto-rollback)"
+              echo "| Secret | Description |"
+              echo "| --- | --- |"
+              echo "| \`HOSTINGER_HOST\` | Hostinger SSH IP or hostname |"
+              echo "| \`HOSTINGER_PORT\` | SSH port (defaults to \`65002\` if omitted) |"
+              echo "| \`HOSTINGER_USER\` | Hostinger username (e.g. \`u123456789\`) |"
+              echo "| \`HOSTINGER_SSH_KEY\` | Private Ed25519 SSH key |"
+              echo "| \`HOSTINGER_DEPLOY_PATH\` | App path above web root (e.g. \`/home/u123456789/domains/example.com/devfolio\`) |"
+              echo "| \`HOSTINGER_APP_ENV\` | Production \`.env\` contents (template: \`.env.production.example\`) |"
+              echo "| \`HOSTINGER_KNOWN_HOSTS\` | *(Optional)* Output of \`ssh-keyscan -p 65002 <host>\` for strict host pinning |"
+              echo ""
+              echo "#### Option B — FTPS Fallback (Hostinger plans without SSH)"
+              echo "- \`HOSTINGER_FTP_HOST\`, \`HOSTINGER_FTP_USER\`, \`HOSTINGER_FTP_PASSWORD\`, and optional \`HOSTINGER_FTP_PATH\` (defaults to \`/\`)."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Download release artifact
-        if: steps.secrets.outputs.ready == 'true'
+      - name: Download verified release artifact
+        if: steps.transport.outputs.mode == 'ssh' || steps.transport.outputs.mode == 'ftps'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: devfolio-release
           path: release
 
-      - name: Install SSH credentials
-        if: steps.secrets.outputs.ready == 'true'
+      # ------------------------------------------------------------------
+      # Transport A: Zero-Downtime Atomic SSH Deploy + Auto-Rollback
+      # ------------------------------------------------------------------
+      - name: Configure SSH credentials
+        if: steps.transport.outputs.mode == 'ssh'
         env:
           SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
           KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          echo "::add-mask::$SSH_HOST"
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::HOSTINGER_KNOWN_HOSTS is unset; fetching host key via ssh-keyscan. Pin HOSTINGER_KNOWN_HOSTS for strict MITM protection."
+            ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" > ~/.ssh/known_hosts
+          fi
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Upload release to staging path
-        if: steps.secrets.outputs.ready == 'true'
+      - name: Upload release to Hostinger staging path
+        if: steps.transport.outputs.mode == 'ssh'
         env:
           SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
-          SSH_PORT: ${{ secrets.HOSTINGER_PORT }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
           SSH_USER: ${{ secrets.HOSTINGER_USER }}
           DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
         run: |
           set -euo pipefail
-          echo "::add-mask::$SSH_HOST"
           STAGING="${DEPLOY_PATH}.incoming"
 
           ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
             -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
-            "rm -rf '$STAGING' && mkdir -p '$STAGING'"
+            "mkdir -p '$(dirname "$DEPLOY_PATH")' && rm -rf '$STAGING' && mkdir -p '$STAGING'"
 
           rsync -az --delete \
             -e "ssh -i ~/.ssh/id_ed25519 -p $SSH_PORT -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
@@ -214,11 +265,11 @@ jobs:
             exit 1
           fi
 
-      - name: Write production .env and execute remote deploy script
-        if: steps.secrets.outputs.ready == 'true'
+      - name: Write production .env and prepare release remotely
+        if: steps.transport.outputs.mode == 'ssh'
         env:
           SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
-          SSH_PORT: ${{ secrets.HOSTINGER_PORT }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
           SSH_USER: ${{ secrets.HOSTINGER_USER }}
           DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
           APP_ENV_FILE: ${{ secrets.HOSTINGER_APP_ENV }}
@@ -239,10 +290,10 @@ jobs:
             "set -euo pipefail && test -f '$STAGING/deploy/hostinger-deploy.sh' && cd '$STAGING' && bash deploy/hostinger-deploy.sh '$STAGING' '$DEPLOY_PATH'"
 
       - name: Atomically swap release into live path
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.transport.outputs.mode == 'ssh'
         env:
           SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
-          SSH_PORT: ${{ secrets.HOSTINGER_PORT }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
           SSH_USER: ${{ secrets.HOSTINGER_USER }}
           DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
         run: |
@@ -270,18 +321,61 @@ jobs:
           echo "Atomically swapped $STAGING -> $LIVE"
           REMOTE
 
-      - name: Verify live health endpoint
-        if: steps.secrets.outputs.ready == 'true' && vars.APP_URL != ''
+      - name: Verify live health endpoint (with automatic rollback on failure)
+        if: steps.transport.outputs.mode == 'ssh' && vars.APP_URL != ''
         env:
           APP_URL: ${{ vars.APP_URL }}
+          SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
+          SSH_USER: ${{ secrets.HOSTINGER_USER }}
+          DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
         run: |
-          curl --fail --silent --show-error --max-time 15 \
-            --retry 5 --retry-delay 5 "${APP_URL}/up"
+          set -euo pipefail
+          if ! curl --fail --silent --show-error --max-time 15 --retry 5 --retry-delay 5 "${APP_URL}/up"; then
+            echo "::error::Health check failed at ${APP_URL}/up — triggering automatic Hostinger rollback."
+            ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
+              -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              "$SSH_USER@$SSH_HOST" \
+              "bash '${DEPLOY_PATH}/deploy/hostinger-rollback.sh' '${DEPLOY_PATH}'"
+            exit 1
+          fi
+          echo "Health check passed at ${APP_URL}/up"
+
+      # ------------------------------------------------------------------
+      # Transport B: FTPS Fallback (Hostinger plans without SSH)
+      # ------------------------------------------------------------------
+      - name: Deploy release via FTPS mirror
+        if: steps.transport.outputs.mode == 'ftps'
+        env:
+          FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST }}
+          FTP_USER: ${{ secrets.HOSTINGER_FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          FTP_PATH: ${{ secrets.HOSTINGER_FTP_PATH || '/' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "$FTP_HOST" <<LFTP
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          set net:max-retries 3
+          mirror --reverse --delete --verbose --parallel=4 \
+            --exclude-glob .env \
+            --exclude-glob .env.* \
+            --exclude-glob storage/app/** \
+            --exclude-glob storage/logs/** \
+            release/ "$FTP_PATH"
+          bye
+          LFTP
 
       - name: Deployment summary
-        if: steps.secrets.outputs.ready == 'true' && success()
+        if: (steps.transport.outputs.mode == 'ssh' || steps.transport.outputs.mode == 'ftps') && success()
         run: |
-          echo "### Production Deployed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Ref: \`${{ github.ref_name }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Rollback script: \`deploy/hostinger-rollback.sh\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Production Deployed to Hostinger"
+            echo "- Transport: \`${{ steps.transport.outputs.mode }}\`"
+            echo "- Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`"
+            echo "- Ref: \`${{ github.ref_name }}\`"
+            echo "- Persistent storage: \`${HOSTINGER_DEPLOY_PATH:-<deploy_path>}.shared/storage\`"
+            echo "- Rollback script: \`deploy/hostinger-rollback.sh\`"
+          } >> "$GITHUB_STEP_SUMMARY"
