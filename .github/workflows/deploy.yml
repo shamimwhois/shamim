@@ -1,0 +1,286 @@
+name: Deploy Production
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [production]
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build and validate release artifact without SSH upload'
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: CI Release Gate
+    if: github.event_name != 'workflow_run'
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    name: Build Release Artifact
+    needs: [verify]
+    if: >
+      always() &&
+      (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name != 'workflow_run' && needs.verify.result == 'success')
+      )
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify CHANGELOG documents release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          pattern="^## \[${version//./\.}\]( |$)"
+          if ! grep -qE "$pattern" CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::Tag ${TAG} has no '## [${version}]' section."
+            exit 1
+          fi
+          echo "CHANGELOG.md documents release ${version}."
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: dom, curl, libxml, mbstring, zip, pdo, pdo_mysql, sodium
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install production PHP dependencies
+        run: |
+          composer install \
+            --no-dev \
+            --prefer-dist \
+            --optimize-autoloader \
+            --classmap-authoritative \
+            --no-interaction \
+            --no-progress
+
+      - name: Build production frontend assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Assemble immutable release artifact
+        run: |
+          set -euo pipefail
+          rm -rf release
+          mkdir -p release
+
+          git archive --format=tar HEAD | tar -xf - -C release
+          cp -a vendor release/vendor
+          mkdir -p release/public/build
+          cp -a public/build/. release/public/build/
+          rm -f release/.env
+
+          for required in artisan composer.json vendor/autoload.php public/index.php public/build/manifest.json deploy/hostinger-deploy.sh; do
+            if [ ! -e "release/$required" ]; then
+              echo "::error::Release artifact is missing required file: $required"
+              exit 1
+            fi
+          done
+
+          for forbidden in .git .env tests docs; do
+            if [ -e "release/$forbidden" ]; then
+              echo "::error::Release artifact unexpectedly contains forbidden path: $forbidden"
+              exit 1
+            fi
+          done
+
+          du -sh release
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: devfolio-release
+          path: release
+          retention-days: 5
+          include-hidden-files: true
+
+  deploy:
+    name: Atomic SSH Deploy (Hostinger)
+    needs: [build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check deployment secrets configuration
+        id: secrets
+        env:
+          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
+          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
+          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
+          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOSTINGER_KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
+          HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+          HOSTINGER_APP_ENV: ${{ secrets.HOSTINGER_APP_ENV }}
+        run: |
+          missing=""
+          for key in HOSTINGER_HOST HOSTINGER_PORT HOSTINGER_USER HOSTINGER_SSH_KEY HOSTINGER_KNOWN_HOSTS HOSTINGER_DEPLOY_PATH HOSTINGER_APP_ENV; do
+            if [ -z "${!key:-}" ]; then
+              missing="$missing $key"
+            fi
+          done
+
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "### Release Dry Run Complete" >> "$GITHUB_STEP_SUMMARY"
+            echo "Production artifact \`devfolio-release\` built and verified. SSH deploy skipped (\`dry_run=true\`)." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Hostinger deploy secrets not configured yet ($missing). Artifact built and verified; skipping SSH upload."
+            echo "### Release Artifact Verified (SSH Deploy Pending Secrets)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Configure the following repository secrets in **Settings → Secrets and variables → Actions** to activate automatic Hostinger deploys:" >> "$GITHUB_STEP_SUMMARY"
+            for key in $missing; do
+              echo "- \`$key\`" >> "$GITHUB_STEP_SUMMARY"
+            done
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download release artifact
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: devfolio-release
+          path: release
+
+      - name: Install SSH credentials
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload release to staging path
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT }}
+          SSH_USER: ${{ secrets.HOSTINGER_USER }}
+          DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$SSH_HOST"
+          STAGING="${DEPLOY_PATH}.incoming"
+
+          ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOST" \
+            "rm -rf '$STAGING' && mkdir -p '$STAGING'"
+
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/id_ed25519 -p $SSH_PORT -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            release/ "$SSH_USER@$SSH_HOST:$STAGING/"
+
+          if ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
+               -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+               "$SSH_USER@$SSH_HOST" \
+               "test -e '$STAGING/.git'"; then
+            echo "::error::Target path contains a .git directory managed by hPanel Git. Disable hPanel Git auto-deploy first (see docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+
+      - name: Write production .env and execute remote deploy script
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT }}
+          SSH_USER: ${{ secrets.HOSTINGER_USER }}
+          DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+          APP_ENV_FILE: ${{ secrets.HOSTINGER_APP_ENV }}
+        run: |
+          set -euo pipefail
+          STAGING="${DEPLOY_PATH}.incoming"
+
+          umask 077
+          printf '%s\n' "$APP_ENV_FILE" > /tmp/laravel.env
+          scp -i ~/.ssh/id_ed25519 -P "$SSH_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            /tmp/laravel.env "$SSH_USER@$SSH_HOST:$STAGING/.env"
+          rm -f /tmp/laravel.env
+
+          ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOST" \
+            "set -euo pipefail && test -f '$STAGING/deploy/hostinger-deploy.sh' && cd '$STAGING' && bash deploy/hostinger-deploy.sh '$STAGING' '$DEPLOY_PATH'"
+
+      - name: Atomically swap release into live path
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
+          SSH_PORT: ${{ secrets.HOSTINGER_PORT }}
+          SSH_USER: ${{ secrets.HOSTINGER_USER }}
+          DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          STAGING="${DEPLOY_PATH}.incoming"
+
+          ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOST" bash -s -- "$STAGING" "$DEPLOY_PATH" <<'REMOTE'
+          set -euo pipefail
+          STAGING="$1"
+          LIVE="$2"
+
+          if [ ! -d "$STAGING" ]; then
+            echo "ERROR: staging directory $STAGING does not exist; aborting swap." >&2
+            exit 1
+          fi
+
+          if [ -d "$LIVE" ]; then
+            rm -rf "${LIVE}.previous"
+            mv "$LIVE" "${LIVE}.previous"
+          fi
+
+          mv "$STAGING" "$LIVE"
+          echo "Atomically swapped $STAGING -> $LIVE"
+          REMOTE
+
+      - name: Verify live health endpoint
+        if: steps.secrets.outputs.ready == 'true' && vars.APP_URL != ''
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          curl --fail --silent --show-error --max-time 15 \
+            --retry 5 --retry-delay 5 "${APP_URL}/up"
+
+      - name: Deployment summary
+        if: steps.secrets.outputs.ready == 'true' && success()
+        run: |
+          echo "### Production Deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Ref: \`${{ github.ref_name }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Rollback script: \`deploy/hostinger-rollback.sh\`" >> "$GITHUB_STEP_SUMMARY"

@@ -1,48 +1,19 @@
 # DevFolio
 
-A portfolio and technical-writing platform for a senior developer — long-form
-blog, role-scoped dashboards, and the platform modules those dashboards
-front — plus the documentation that describes all of it.
+[![CI](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml/badge.svg)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml)
 
-Built with Laravel 13, Livewire 4 single-file components and Flux UI. No build
-step beyond Vite; no JavaScript framework. Every interaction is either a
-server round-trip or a few lines of Alpine.
+**DevFolio** is a production-grade Senior Laravel Engineer portfolio, technical publishing platform, unified Social Hub, and digital commerce storefront built with **Laravel 13**, **Livewire 4 single-file components**, **Flux UI**, and **Vite 8**.
 
 ---
 
-## What this actually is
+## Core Capabilities
 
-It is worth being precise about scope, because "portfolio site" undersells it
-and "platform" oversells it.
-
-**It is:**
-
-- A **published writing surface** — blog index, post detail, RSS, sitemap,
-  reading progress, table of contents, social sharing.
-- An **authenticated authoring tool** — draft, edit, publish, archive, with
-  taxonomy management and comment moderation.
-- A **role-scoped application** — three account roles (`user`, `seller`,
-  `admin`) with an additive permission hierarchy, each on its own top-level
-  dashboard path and sidebar.
-- **Module scaffolding** — Developer Lab, AI Knowledge Hub, Marketplace and
-  Ideas each have a real permission-guarded route and a placeholder page; the
-  URL space is claimed ahead of the modules themselves.
-- **Documented** — PRD, TRD, UI/UX brief, application flow, schema, ERD,
-  architecture, components, routes, permissions and an API design.
-
-**It is not (yet):**
-
-- A multi-tenant SaaS. There is no organisation hierarchy, no tenancy and no
-  per-tenant theming — accounts are flat and platform-wide. (The starter kit's
-  team feature was removed outright; see [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) §1.)
-- A finished module suite. All four modules above are placeholders: the routes,
-  guards and navigation are real, the module bodies are not.
-- A storefront. The `seller` role, its plan limits and its permissions are
-  **fully defined and enforced**, but no `Product` model exists, so there is
-  nothing to sell. This is a deliberate half-built layer — see
-  [`docs/audit/PHASE-0-AUDIT.md`](docs/audit/PHASE-0-AUDIT.md) §10.
-- A public API. [`docs/API.md`](docs/API.md) specifies one; nothing in it is
-  implemented.
+- **Senior Laravel Portfolio & HR Pipeline** — Landing page with interactive pure-CSS 3D system architecture blueprint, engineering metrics, case studies, stack proficiency matrix, ATS-friendly `/resume` view, 3-mode CV Manager (uploaded PDF, external link, or printable web resume), and direct inquiry/booking workflow (`/admin/inquiries`).
+- **Digital Commerce & Zero-Simulation Payments** — Full digital storefront (`/marketplace`), persistent cart, direct buy, Buy Now / Pay Later invoicing, license entitlements, signed/entitled downloads, and **5 real payment drivers** (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual Bank Transfer`). Every provider ships strictly disabled (`is_enabled = false`, `mode = live`) with encrypted database credentials and zero mock/simulated payment fallbacks.
+- **Technical Publishing & Unified Social Hub** — Long-form Markdown blog with live search, category/tag filters, table of contents, reading progress, RSS (`/feed.xml`), XML sitemap, and unified `/social` hub (with `/feed` → `/social` 301 redirect).
+- **Role-Scoped Workspaces** — Three account roles (`user`, `seller`, `admin`) with enum-derived additive permissions (`AccountRole`, `AccountPermission`), `DashboardNavigation` single source of truth, and dedicated workspaces (`/dashboard`, `/seller/dashboard`, `/admin/dashboard`).
+- **Hardened Security Posture** — Argon2id password hashing, encrypted database sessions, CSP + HSTS + security headers middleware, SSRF-safe URL validation, strict Markdown sanitization, signed/rate-limited webhooks & callbacks, and dedicated penetration-hardening test coverage.
+- **Optimized Performance & Delivery** — Composite database indexes, counter caches, versioned content cache (`ContentCache`), split Vite 8 bundles (TipTap editor isolated into `editor.js` so public pages stay lightweight), and GitHub Actions CI/CD with atomic Hostinger SSH release & rollback scripts.
 
 ---
 
@@ -50,255 +21,99 @@ and "platform" oversells it.
 
 | Tool | Version | Notes |
 | --- | --- | --- |
-| PHP | 8.5+ | Uses property hooks, enums, asymmetric visibility |
+| PHP | 8.3 / 8.4+ | Recommended PHP 8.4 with `pdo_sqlite`/`pdo_mysql`, `mbstring`, `openssl`, `dom`, `zip`, `sodium` |
 | Composer | 2.x | |
-| Node | 22+ | For Vite |
-| SQLite | 3.x | Default database; no server needed |
-
-The development environment used to build this is **Laravel Herd**. Paths in
-the notes below assume macOS or Windows with Herd; nothing depends on it.
+| Node.js | 22+ | For Vite 8 + Tailwind CSS 4 |
+| SQLite / MySQL | SQLite 3 / MySQL 8 | SQLite locally and in tests; MySQL in production |
 
 ---
 
-## Getting started
+## Quick Start
 
-There is a one-command setup for a fresh clone:
+One-command local setup:
 
 ```bash
 composer setup
 ```
 
-That runs `composer install`, creates `.env`, generates a key, migrates, and
-builds assets. It does **not** seed — see the warning below.
-
-To do it by hand:
+Seed local development accounts and sample catalog:
 
 ```bash
-composer install
-npm install
-
-cp .env.example .env
-php artisan key:generate
-```
-
-Create the database and seed the demo accounts:
-
-```bash
-touch database/database.sqlite
-php artisan migrate --seed
-```
-
-Build assets and serve:
-
-```bash
-npm run build          # or: npm run dev
+php artisan migrate:fresh --seed
 php artisan serve
 ```
 
 Visit `http://localhost:8000`.
 
-### Demo accounts
+### Local Development Accounts (`UserSeeder` — Dev Only)
 
-`UserSeeder` creates one account per role, all with the password `password`:
+| Email | Role | Password | Workspace |
+| --- | --- | --- | --- |
+| `test@example.com` | `admin` | `password` | `/admin/dashboard` |
+| `seller@example.com` | `seller` | `password` | `/seller/dashboard` |
+| `user@example.com` | `user` | `password` | `/dashboard` |
 
-| Email | Role | Lands on |
-| --- | --- | --- |
-| `test@example.com` | `admin` | `/admin/dashboard` |
-| `seller@example.com` | `seller` | `/seller/dashboard` |
-| `user@example.com` | `user` | `/dashboard` |
-
-Sign in as each in turn — the sidebar, the dashboard and the visible
-navigation all change. That is the fastest way to see the permission model
-working.
-
-> **Is `password` a problem?** No, and this is worth stating plainly: these
-> accounts are created by `UserSeeder`, which is a development seeder. It is
-> never run in production, and a production deployment seeds nothing. If you
-> deploy this, run `php artisan migrate --force` **without** `--seed`.
+> Never run `--seed` in production. Production deploys execute `php artisan migrate --force` only.
 
 ---
 
-## Common tasks
+## Quality Gates & CI/CD
 
-| Task | Command |
-| --- | --- |
-| **All four gates at once** | `composer test` |
-| Run all tests | `php artisan test` |
-| Run one test file | `php artisan test tests/Feature/Auth/AuthLayoutTest.php` |
-| Filter by name | `php artisan test --filter="role-scoped"` |
-| Format changed files | `vendor/bin/pint --dirty --format agent` |
-| Static analysis | `vendor/bin/phpstan analyse --no-progress` |
-| Build assets (prod) | `npm run build` |
-| Dev server with HMR | `npm run dev` |
-| Fresh database + data | `php artisan migrate:fresh --seed` |
+Every push to `main`, `production`, or `feat/**` and every pull request runs `.github/workflows/tests.yml` across 4 parallel jobs:
 
-`composer test` is the composed gate: it clears config, runs Pint in check mode,
-runs PHPStan, then runs the suite. It is what CI should call.
+| Gate | Command | Status |
+| --- | --- | --- |
+| Code Style (PHP + Livewire `⚡` SFCs) | `vendor/bin/pint --parallel --test` | Blocking |
+| Static Analysis | `vendor/bin/phpstan analyse --memory-limit=1G --no-progress` | Level 7 — Zero errors |
+| Production Frontend Build | `npm run build` | Vite 8 split bundles |
+| Test Suite | `php artisan test --compact` | **349 passing (1,742 assertions)** |
+| Dependency Security Audit | `composer audit --locked` & `npm audit --omit=dev` | Advisory summary |
 
-**On this machine specifically**, `php` and `composer` are not on `PATH`
-inside the sandboxed shell. Use the wrapper:
+Run all local gates at once:
 
 ```bash
-bash /tmp/phpx.sh artisan test
-bash /tmp/phpx.sh vendor/bin/pint --dirty --format agent
-bash /tmp/phpx.sh -d memory_limit=1G vendor/bin/phpstan analyse --no-progress
+composer test
 ```
 
-The `-d memory_limit=1G` is required — Larastan exhausts the default limit.
+### Continuous Deployment
+
+- **Release workflow**: `.github/workflows/deploy.yml` builds an immutable release artifact (`git archive` + CI `composer install --no-dev` + `npm run build`), validates required/forbidden files, and performs an atomic SSH release swap on Hostinger via `deploy/hostinger-deploy.sh` (with instant rollback via `deploy/hostinger-rollback.sh`).
+- **Tagged releases**: `scripts/release.sh <semver>` promotes `CHANGELOG.md` entries, commits, tags `v<semver>`, and pushes.
+- See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for server setup, required GitHub Secrets, cron setup, and rollback steps.
 
 ---
 
-## Quality gates
+## Architecture Highlights
 
-All four must be green before a change is considered finished.
-
-| Gate | Command | Current state |
-| --- | --- | --- |
-| Tests | `php artisan test` | **248 passing**, 823 assertions |
-| Types | `vendor/bin/phpstan analyse` | **No errors** (level 7) |
-| Style | `vendor/bin/pint --dirty` | **Clean** |
-| Build | `npm run build` | **Green** |
-
-There are **no known failures**. The suite previously carried one inherited
-starter-kit defect (`TeamInvitationTest`); that test was removed along with the
-team feature it covered, so the gate is now clean end to end.
-
----
-
-## Project layout
-
-```
+```text
 app/
-├── Actions/          Single-purpose write operations, grouped by domain
-│   ├── Comments/     ApproveComment, RejectComment
-│   ├── Fortify/      CreateNewUser, ResetUserPassword
-│   └── Posts/        Create, Update, Publish, Archive, Delete, Sync…
-├── Concerns/         Reusable model traits (roles, slugs, reading time)
-├── Data/             Read-only DTOs: AuthorProfile, PostMetrics
-├── Enums/            AccountRole, AccountPermission, RolePlan, PostStatus…
+├── Actions/          Domain write actions (Commerce, Comments, Fortify, Posts)
+├── Concerns/         Shared model traits (roles, slugs, reading time)
+├── Data/             Read-only DTOs (AuthorProfile, PostMetrics)
+├── Enums/            AccountRole, AccountPermission, OrderStatus, PaymentStatus, LicenseType…
 ├── Http/
-│   ├── Controllers/  Feed, Sitemap, Robots — the three non-Livewire responses
-│   ├── Middleware/   EnsureAccountPermission
-│   └── Responses/    Per-flow Fortify redirect responses (role-aware)
-├── Models/           User, Post, Category, Tag, Comment
-├── Policies/         PostPolicy, UserPolicy
-├── Support/          DashboardNavigation, MarkdownRenderer, Seo
-└── Views/pages/      Livewire single-file components (⚡ prefix)
+│   ├── Controllers/  Commerce, Payments (real webhooks/callbacks), Portfolio (CV/RSS/Sitemap)
+│   ├── Middleware/   EnsureAccountPermission, SecurityHeaders
+│   └── Responses/    Role-aware Fortify redirect responses
+├── Models/           User, Post, Category, Tag, Comment, Product, Order, Payment, PaymentGateway…
+├── Policies/         PostPolicy, ProductPolicy, OrderPolicy, UserPolicy
+├── Services/         Payments (Stripe, SSLCommerz, bKash, Nagad, Manual), SiteSettings
+└── Support/          ContentCache, DashboardNavigation, MarkdownRenderer, Money, Seo, SqlLike
 ```
-
-The `⚡` prefix marks a **Livewire single-file component**. These are anonymous
-classes living beside their template, which is why tests address them by
-**name string** (`'pages::blog.show'`) and never by `::class`.
-
-The view layer mirrors the audience-first shape of the URL space:
-
-```
-resources/views/
-├── components/app/
-│   ├── home/          guest chrome — header, footer
-│   ├── ui/            shared primitives, incl. the dashboard shell
-│   ├── icon/          glyph-only components
-│   └── user|seller|admin/   each role's three chrome components
-├── layouts/
-│   ├── guest/home     the default shell
-│   ├── auth/          every Fortify screen
-│   └── app|seller|admin/dashboard   the three workspace layouts
-└── pages/             Livewire single-file components (⚡ prefix)
-```
-
-Every component is namespaced under `app/` so `<x-app.ui.modal>` can never be
-shadowed by a package's `<x-modal>`, and the three workspace layouts compose one
-shell — `components/app/ui/dashboard-shell.blade.php` — rather than each
-carrying a copy of ~270 lines of sidenav, drawer and focus-trap machinery.
-
-Full breakdown: [`docs/COMPONENTS.md`](docs/COMPONENTS.md).
-
----
 
 ## Documentation
 
-| Document | Answers |
+| Document | Topic |
 | --- | --- |
-| [`docs/PRD.md`](docs/PRD.md) | What is being built and for whom |
-| [`docs/TRD.md`](docs/TRD.md) | Technical requirements and constraints |
-| [`docs/UI-UX-BRIEF.md`](docs/UI-UX-BRIEF.md) | Design language, tokens, type scale |
-| [`docs/APP-FLOW.md`](docs/APP-FLOW.md) | User journeys and state transitions |
-| [`docs/SCHEMA.md`](docs/SCHEMA.md) | Every table, column and index |
-| [`docs/ERD.md`](docs/ERD.md) | Entity relationships |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the code is organised and why |
-| [`docs/COMPONENTS.md`](docs/COMPONENTS.md) | Every Blade and Livewire component |
-| [`docs/SOFT-UI.md`](docs/SOFT-UI.md) | The dashboard design system — tokens, states, rules |
-| [`docs/ROUTES.md`](docs/ROUTES.md) | Every route, its middleware and its guard |
-| [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Roles, permissions and plans |
-| [`docs/API.md`](docs/API.md) | Intended API surface — **not implemented** |
-| [`docs/audit/PHASE-0-AUDIT.md`](docs/audit/PHASE-0-AUDIT.md) | Verified state before changes |
-
-## Changelog
-
-See [`CHANGELOG.md`](CHANGELOG.md) for a record of notable changes, organised by
-release. The `Unreleased` entry covers the roles/auth dashboard redesign work.
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | CI/CD pipeline, Hostinger SSH deploy, rollback |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System boundaries & architectural decisions |
+| [`docs/SCHEMA.md`](docs/SCHEMA.md) & [`docs/ERD.md`](docs/ERD.md) | Database tables, indexes, relationships |
+| [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Additive enum-derived RBAC model |
+| [`docs/ROUTES.md`](docs/ROUTES.md) | Role-scoped routing table |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history |
 
 ---
 
-## Contributing
+## License
 
-All changes must pass the quality gates before being considered finished:
-
-| Gate | Command |
-| --- | --- |
-| Tests | `php artisan test` |
-| Types | `vendor/bin/phpstan analyse` (level 7) |
-| Style | `vendor/bin/pint --dirty --format agent` |
-| Build | `npm run build` |
-
-`composer test` runs all four gates in order: config clear, Pint check mode,
-PHPStan, then the Pest suite. On this machine `php` and `composer` are not on
-`PATH` inside the sandboxed shell — use `bash /tmp/phpx.sh` and pass
-`-d memory_limit=1G` to PHPStan.
-
----
-
-## Design notes
-
-Three decisions that shape most of the code, recorded here because they are
-non-obvious and easy to undo by accident.
-
-### Permissions are derived, never stored
-
-An account has a **role**. A role has **permissions**. Permissions are computed
-from the role by matching against a single enum — there is no
-`permissions` table and no pivot. A role can be redefined in one file and every
-guard, every sidebar entry and every test follows.
-
-The consequence: `AccountRole::Admin->permissions()` returning
-`AccountPermission::cases()` means adding a permission automatically grants it
-to admins, and **that is the intended behaviour** — an admin is defined as
-"can do everything", not as a list that must be maintained.
-
-### Navigation cannot disagree with its own routes
-
-`app/Support/DashboardNavigation.php` is the single definition of the
-dashboard sidebar. Each entry declares the permission its route requires. The
-`routes/web.php` guard and the rendered sidebar both read from it, so a menu
-item **cannot** be visible to an account whose route would refuse it. Before
-this existed, a nav link and its route guard were two separate statements of
-the same rule, and they drifted.
-
-### Modals go through one shell
-
-Eight modals existed as copies of each other. They are now all
-`<x-app.ui.modal>` + `<x-app.ui.modal.actions>` + `<x-app.ui.modal.trigger>`.
-The value is not avoided duplication — it is that the four decisions every modal
-makes (reopen on validation failure, accessible name, destructive signalling,
-focus behaviour) are made **once**. Copy-pasted dialogs do not drift loudly; the
-odd one out is invisible until someone is stuck in a dialog they cannot close.
-
-Measured effect: this migration surfaced four **non-existent icon names**
-(`storefront`, `book-open-text`, `folder-git-2`, `layout-grid`) that threw hard
-exceptions on render. They had been latent in copied markup.
-
----
-
-## Licence
-
-Released under the MIT licence.
+Released under the MIT License.

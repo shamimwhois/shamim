@@ -1,16 +1,28 @@
-name: tests
+name: CI
 
 on:
   push:
     branches:
       - main
+      - production
+      - 'feat/**'
   pull_request:
+    branches:
+      - main
+      - production
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  ci:
+  quality:
+    name: Code Quality & Static Analysis
     runs-on: ubuntu-latest
 
     steps:
@@ -19,20 +31,174 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+      - name: Verify LF line endings
+        run: |
+          offenders="$(git ls-files --eol | awk '$2 == "w/crlf"')"
+          if [ -n "$offenders" ]; then
+            echo "::error::CRLF line endings detected; .gitattributes requires LF:"
+            echo "$offenders"
+            exit 1
+          fi
+          echo "All tracked text files use LF."
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.3'
+          php-version: '8.4'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, sodium
           tools: composer:v2
           coverage: none
 
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php84-
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Check PHP formatting (Laravel Pint)
+        run: vendor/bin/pint --parallel --test
+
+      - name: Check Livewire single-file components formatting (⚡)
+        run: |
+          mapfile -d '' files < <(find resources/views -name "*⚡*" -print0)
+          echo "Checking ${#files[@]} Livewire single-file components..."
+          vendor/bin/pint --test "${files[@]}"
+
+      - name: Static analysis (PHPStan / Larastan Level 7)
+        run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+  frontend:
+    name: Frontend Production Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build production assets (Vite 8)
+        run: npm run build
+
+      - name: Verify Vite manifest and split bundles
+        run: |
+          test -f public/build/manifest.json
+          echo "### Vite Production Assets" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          ls -lh public/build/assets >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    name: Pest Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, sodium
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php84-
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          npm ci
+
+      - name: Prepare application environment
+        run: |
+          cp .env.example .env
+          touch database/database.sqlite
+          php artisan key:generate --ansi
+          php artisan storage:link --quiet
+          php artisan config:clear --ansi
+
+      - name: Build assets for feature tests
+        run: npm run build
+
+      - name: Run full Pest test suite
+        run: php artisan test --compact
+
+  security:
+    name: Dependency Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - name: Setup Application
-        run: composer setup
+      - name: Audit Composer lockfile
+        continue-on-error: true
+        run: |
+          echo "### Composer Security Audit" >> "$GITHUB_STEP_SUMMARY"
+          if composer audit --locked --format=plain; then
+            echo "- No known Composer security advisories." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Advisories detected — review Dependabot PRs or update composer.lock." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: Audit npm production dependencies
+        continue-on-error: true
+        run: |
+          echo "### npm Production Audit" >> "$GITHUB_STEP_SUMMARY"
+          if npm audit --omit=dev --audit-level=high; then
+            echo "- No high/critical npm production advisories." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- High/critical npm advisories detected — review Dependabot PRs." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

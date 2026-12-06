@@ -1,11 +1,13 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/livewire-starter-kit",
+    "name": "shamimwhois/devfolio",
     "type": "project",
-    "description": "The official Laravel starter kit for Livewire.",
+    "description": "DevFolio — Senior Laravel Engineer Portfolio, Digital Commerce, and Editorial Platform.",
     "keywords": [
         "laravel",
-        "framework"
+        "livewire",
+        "portfolio",
+        "commerce"
     ],
     "license": "MIT",
     "require": {
@@ -48,8 +50,10 @@
         "setup": [
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
+            "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
             "@php artisan key:generate",
             "@php artisan migrate --force",
+            "@php artisan storage:link --quiet",
             "npm install",
             "npm run build"
         ],
@@ -68,13 +72,19 @@
             "@test"
         ],
         "types:check": [
-            "phpstan analyse"
+            "phpstan analyse --memory-limit=1G --no-progress"
         ],
         "test": [
             "@php artisan config:clear --ansi",
             "@lint:check",
             "@types:check",
-            "@php artisan test"
+            "@php artisan test --compact"
+        ],
+        "test:security": [
+            "@php artisan test tests/Feature/Security --compact"
+        ],
+        "test:commerce": [
+            "@php artisan test tests/Feature/Commerce --compact"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
@@ -108,6 +118,7 @@
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true,
+        "platform-check": false,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
