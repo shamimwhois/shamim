@@ -517,12 +517,13 @@ test('admin gateway secrets are AES-256 encrypted at rest, never leaked in API J
         ->and($reloaded->secret('secret_key'))->toBe('sk_live_super_secret_xyz');
 });
 
-test('seller studio API enforces RBAC and lets sellers publish new packages with private artifacts', function () {
+test('seller studio API enforces RBAC, requires review approval before publishing, and stores private artifacts', function () {
     $this->seed(CommerceSeeder::class);
     Storage::fake('local');
 
     $user = User::factory()->create();
     $seller = User::factory()->seller()->create();
+    $admin = User::factory()->admin()->create();
 
     $this->actingAs($user)->getJson('/api/v1/seller/products')->assertForbidden();
     $this->actingAs($seller)->getJson('/api/v1/seller/products')->assertOk();
@@ -543,15 +544,32 @@ test('seller studio API enforces RBAC and lets sellers publish new packages with
             'status' => ProductStatus::Published->value,
             'artifact' => UploadedFile::fake()->create('redis-circuit-breaker.zip', 128, 'application/zip'),
         ], ['Accept' => 'application/json'])
-        ->assertCreated();
+        ->assertCreated()
+        ->assertJsonPath('product.status', ProductStatus::Submitted->value);
 
     $created = Product::query()->where('name', 'Redis Circuit Breaker')->firstOrFail();
 
     expect($created->user_id)->toBe($seller->id)
         ->and($created->price_cents)->toBe(3900)
+        ->and($created->status)->toBe(ProductStatus::Submitted)
+        ->and($created->published_at)->toBeNull()
         ->and($created->artifact_path)->not->toBeNull();
 
     Storage::disk('local')->assertExists($created->artifact_path);
+
+    // Unreviewed package must remain hidden from public catalog
+    $this->getJson("/api/v1/products/{$created->slug}")->assertNotFound();
+
+    // Seller cannot self-approve
+    $this->actingAs($seller)
+        ->postJson("/api/v1/seller/products/{$created->id}/review", ['decision' => 'approve'])
+        ->assertForbidden();
+
+    // Admin reviewer approves -> package becomes live in marketplace
+    $this->actingAs($admin)
+        ->postJson("/api/v1/seller/products/{$created->id}/review", ['decision' => 'approve'])
+        ->assertOk()
+        ->assertJsonPath('product.status', ProductStatus::Published->value);
 
     $this->getJson("/api/v1/products/{$created->slug}")
         ->assertOk()

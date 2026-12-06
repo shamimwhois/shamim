@@ -60,7 +60,7 @@ class SettingsController extends Controller
             'timezone' => ['required', 'string', 'max:80'],
             'response_sla' => ['required', 'string', 'max:100'],
             'cv_mode' => ['required', Rule::in(['uploaded', 'external', 'resume', 'hidden'])],
-            'cv_external_url' => ['nullable', 'url:http,https', 'max:500'],
+            'cv_external_url' => ['nullable', 'url:https', 'max:500'],
             'currency' => ['required', Rule::in(['USD', 'BDT', 'EUR', 'GBP'])],
             'tax_rate_bps' => ['required', 'integer', 'min:0', 'max:5000'],
             'business_name' => ['required', 'string', 'max:160'],

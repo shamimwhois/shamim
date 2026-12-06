@@ -15,7 +15,7 @@ class InvoiceController extends Controller
     {
         Gate::authorize('view', $order);
 
-        $order->load(['items.product', 'payments', 'entitlements', 'buyer']);
+        $order->load(['items.product', 'payments', 'entitlements.product', 'buyer']);
 
         return view('pages.commerce.invoice', [
             'order' => $order,
@@ -29,7 +29,7 @@ class InvoiceController extends Controller
     {
         Gate::authorize('view', $order);
 
-        $order->load(['items.product', 'payments', 'entitlements', 'buyer']);
+        $order->load(['items.product', 'payments', 'entitlements.product', 'buyer']);
 
         $html = view('pages.commerce.invoice', [
             'order' => $order,

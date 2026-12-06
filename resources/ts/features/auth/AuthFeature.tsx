@@ -42,7 +42,14 @@ export function LoginPage() {
   const { setUser, refreshBootstrap, notify } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTarget = (location.state as { from?: string } | null)?.from;
+  const rawRedirect = (location.state as { from?: unknown } | null)?.from;
+  const redirectTarget =
+    typeof rawRedirect === 'string' &&
+    rawRedirect.startsWith('/') &&
+    !rawRedirect.startsWith('//') &&
+    !rawRedirect.startsWith('/\\')
+      ? rawRedirect
+      : undefined;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

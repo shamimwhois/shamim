@@ -82,6 +82,19 @@ class ProcessPaymentWebhook
 
         $payment = $this->resolvePayment($driver, $result);
 
+        if ($result->action === 'ignore') {
+            $payment?->loadMissing('order');
+
+            return new WebhookProcessingOutcome(
+                httpStatus: 200,
+                status: 'ignored',
+                eventId: $result->eventId,
+                action: $result->action,
+                payment: $payment,
+                order: $payment?->order,
+            );
+        }
+
         if ($result->eventId !== '') {
             $existingEvent = PaymentEvent::query()
                 ->where('gateway_driver', $driver)

@@ -23,6 +23,8 @@ interface AppContextValue {
   setUser: React.Dispatch<React.SetStateAction<AuthUser | null>>;
   setCartCount: React.Dispatch<React.SetStateAction<number>>;
   hasPermission: (permission: string) => boolean;
+  hasAnyPermission: (...permissions: string[]) => boolean;
+  clearSession: () => void;
   logout: () => Promise<void>;
   notify: (text: string, kind?: Toast['kind']) => void;
 }
@@ -80,21 +82,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const hasPermission = useCallback(
     (permission: string): boolean => {
       if (!user) return false;
-      if (user.role === 'admin') return true;
       return user.permissions?.includes(permission) ?? false;
     },
     [user],
   );
 
+  const hasAnyPermission = useCallback(
+    (...permissions: string[]): boolean => permissions.some((perm) => hasPermission(perm)),
+    [hasPermission],
+  );
+
+  const clearSession = useCallback(() => {
+    setUser(null);
+    setCartCount(0);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout');
+    } catch {
+      // Session may already be expired server-side; still clear client state cleanly.
     } finally {
-      setUser(null);
-      setCartCount(0);
+      clearSession();
       notify('Signed out.', 'info');
     }
-  }, [notify]);
+  }, [clearSession, notify]);
 
   return (
     <AppContext.Provider
@@ -111,6 +123,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUser,
         setCartCount,
         hasPermission,
+        hasAnyPermission,
+        clearSession,
         logout,
         notify,
       }}

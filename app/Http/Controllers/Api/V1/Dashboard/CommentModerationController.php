@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Dashboard;
 
 use App\Actions\Comments\ApproveComment;
 use App\Actions\Comments\RejectComment;
+use App\Enums\AccountPermission;
 use App\Enums\CommentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Comment;
@@ -19,10 +20,11 @@ class CommentModerationController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $canModerateAll = $user->hasPermission(AccountPermission::ModerateComments);
         $status = trim((string) $request->query('status', ''));
 
         $query = Comment::query()
-            ->whereHas('post', fn ($pq) => ! $user->isAdmin() ? $pq->where('user_id', $user->id) : $pq)
+            ->whereHas('post', fn ($pq) => ! $canModerateAll ? $pq->where('user_id', $user->id) : $pq)
             ->with(['post', 'user'])
             ->latest();
 
@@ -92,6 +94,7 @@ class CommentModerationController extends Controller
         $user = $request->user();
         $comment->loadMissing('post');
 
-        return $user->isAdmin() || $comment->post->user_id === $user->id;
+        return $user->hasPermission(AccountPermission::ModerateComments)
+            || $comment->post->user_id === $user->id;
     }
 }

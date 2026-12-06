@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-06
+
+### Added
+
+- **Unified Capability-Driven Workspace & Live RBAC Permission Rules Engine**:
+  - Added `app/Services/PermissionRegistry.php` storing live per-role permission overrides in `site_settings` (`rbac.role_rules`) with automatic anti-lockout protection on core admin capabilities (`admin:access`, `user:manage`, `role:manage`).
+  - Added 4 granular `AccountPermission` capabilities (`post:feature`, `order:manage`, `inquiry:manage`, `settings:manage`) and wired `HasAccountRole` + `ApiPresenter` + `AppContext` strictly to server-resolved dynamic permissions (zero hardcoded role bypasses).
+  - Added `GET /api/v1/admin/rbac`, `PUT /api/v1/admin/rbac/roles/{role}`, and `POST /api/v1/admin/rbac/reset` (`Admin\RbacController`) paired with the interactive **Permission Rules Matrix** tab inside `/admin/users` (`resources/ts/features/workspace/PermissionRulesPanel.tsx`).
+  - Added `GET /api/v1/workspace/overview` (`WorkspaceOverviewController`) and `resources/ts/features/workspace/UnifiedWorkspaceHub.tsx`, unifying User, Author, Seller, and Admin dashboards into one adaptive workspace hub (`/dashboard`, with `/seller` and `/admin` routed seamlessly) and unified permission-gated sidebar.
+  - Unified Storefront Packages & Review Queue (`/seller/products`): added `POST /api/v1/seller/products/{id}/review`, `?scope=all|review|mine`, `?q=`, `?status=`, `pending_review_count`, and Approve/Reject `<ConfirmDialog />` workflows.
+  - Added Marketplace Product Category management (`POST/DELETE /api/v1/dashboard/product-categories`) inside `TaxonomyPage`.
+- **Design System & Public Editorial Polish**:
+  - Added `<Breadcrumbs />`, `<Tabs />`, `<StatGridSkeleton />`, `<TableSkeleton />`, `<ArticleSkeleton />`, and route-aware `<ErrorBoundary resetKey={location.pathname}>` to `resources/ts/design-system/Overlay.tsx`.
+  - Added **Active TOC scroll-spy highlight** (`IntersectionObserver`), **Copyable Markdown Code Blocks** (language bar + one-click Copy button), and clickable `#tag` filter chips on `BlogIndexPage` and `BlogShowPage`.
+  - Polished `HomePage` (editorial hero, numbered standards, case study anatomy, domain counts, inline `<Field />` inquiry validation, `/#hire-me` post-hydration smooth scroll), `AboutPage` (hairline career timeline), `ResumePage`, and `SocialHubPage`.
+  - Added global `:focus-visible` emerald rings, `useDocumentTitle` on 100% of views, `useDebouncedValue` on live workspace searches, full arrow-key navigation in `<CommandPalette />`, and `<ConfirmDialog />` on all remaining destructive/financial operations (orders, comments, taxonomy, inquiries, cart clear, CV removal, RBAC reset).
+  - Expanded `docs/openapi.yaml` to complete **100% coverage** of all live `/api/v1/*` routes.
+- **Automated Security & RBAC Regression Suite**:
+  - Added `tests/Feature/Api/V1/RbacAndSecurityHardeningTest.php` verifying seller review enforcement (`H1`), PAT revocation on password change (`H2`), `post:feature` gating (`H3`), peer-admin privilege escalation blocking (`H4`), Nagad `merchantId` + premature webhook idempotency (`M1`), `composer_package` command-injection validation (`M2`), email-change `current_password` requirement (`M3`), device token cap (`M5`), payment config allowlists (`M8`), dynamic RBAC rule toggling + anti-lockout, unified workspace overview, and percent-encoded protocol-relative Markdown URL blocking (`L4`).
+
+### Security
+
+- **[H1] Seller Self-Publishing Bypass Fixed:** `SellerController` now requires `product:review` or `product:manage-any` to set `published`; regular sellers submitting `published` are downgraded to `submitted` (`published_at = null`) until reviewed.
+- **[H2] Sanctum PAT Persistence Hardened:** `AuthController::updatePassword()` now revokes all active Sanctum Personal Access Tokens alongside other DB sessions, and `config/sanctum.php` configures a finite default expiration (`SANCTUM_TOKEN_EXPIRATION`, 30 days).
+- **[H3] Featured Post Privilege Escalation Fixed:** `Dashboard\PostController` now enforces `Gate::allows('feature', Post::class)` (`post:feature`) before setting `is_featured`.
+- **[H4] Admin Peer-Account Governance Hardened:** `Admin\UserController` now enforces `UserPolicy` (`viewAny`, `updateRole`, `delete`) and `AccountRole::assignableBy()`, blocking peer-admin role changes or deletions.
+- **[M1] Nagad Webhook Integrity & Idempotency Fixed:** `NagadDriver` verifies `merchantId` with `hash_equals()` and namespaces event IDs by status; `ProcessPaymentWebhook` returns early on `action === 'ignore'` so premature callbacks never block subsequent `SUCCESS` settlement.
+- **[M2] Composer Package Command Injection Guarded:** Both backend (`SellerController`) and frontend (`MarketplaceFeature`) validate `composer_package` against `/^[a-z0-9]([_.-]?[a-z0-9]+)*\/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$/`.
+- **[M3] Email Takeover Guard:** Changing email via `PUT /api/v1/account/profile` now requires `current_password`.
+- **[M4] Auth Timing & Enumeration Hardened:** `AuthController` normalizes emails to lowercase before validation, runs a constant-time dummy Argon2id `Hash::check()` on unknown login emails, and returns a generic error message on password reset failures.
+- **[M5] Login Device Token Cap:** Issuing Bearer tokens via `/api/v1/auth/login` now enforces a hard 10-token cap per user, rotating matching or oldest tokens.
+- **[M6] Dual Auth & AI Rate Limiters:** Added dual IP + `(email|IP)` auth throttling and dedicated `editor-ai` (10/min) and `editor-ai-image` (3/min) limiters.
+- **[M7] Payment Redirect Validation:** `CommerceFeature` validates gateway `redirect_url` protocol (`https:` / same-origin) before navigating.
+- **[M8] Gateway Config Key Allowlists:** `Admin\PaymentGatewayController` enforces strict per-driver key allowlists and length ceilings on `public_config` and `secret_config`.
+- **[L3/L4] Redirect & Protocol-Relative URL Hardening:** Validated relative post-login `from` paths in `AuthFeature`, blocked percent-encoded `/%5C` (`/\`) URLs in `MarkdownRenderer`, and restricted external CV URLs strictly to `https://`.
+
+### Fixed
+
+- Fixed Nagad public key field mismatch (`pg_public_key` → `nagad_public_key`) in `ApiPresenter::adminGateway()`.
+- Fixed missing eager load (`entitlements.product`) and modernized legacy v2 utility classes and inline `onclick` in `InvoiceController` and `resources/views/pages/commerce/invoice.blade.php`.
+- Fixed stale auth session state after self-account deletion in `AccountSettingsPage` via `clearSession()`.
+- Fixed admin cancellation of `processing` manual transfers (`CancelOrder` `allowProcessing: true`) and returned `422` instead of silent `200 OK` for non-cancellable order states.
+- Fixed taxonomy and product slug collisions returning `422` / unique slugs instead of database `500` errors.
+- Fixed global `Escape` key interception in `CommandPalette` when closed and aligned `Product.status` (`submitted`) across TypeScript and PHP.
+
 ## [3.1.0] - 2026-12-06
 
 ### Added

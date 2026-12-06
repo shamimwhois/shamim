@@ -31,8 +31,9 @@ class PostController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $scopeAuthorId = $user->isAdmin() ? null : $user->id;
-        $metrics = $user->isAdmin() ? PostMetrics::forAll() : PostMetrics::forAuthor($user);
+        $canManageAll = $user->hasPermission(AccountPermission::UpdateAnyPost);
+        $scopeAuthorId = $canManageAll ? null : $user->id;
+        $metrics = $canManageAll ? PostMetrics::forAll() : PostMetrics::forAuthor($user);
 
         $recentPosts = Post::query()
             ->when($scopeAuthorId !== null, fn ($q) => $q->where('user_id', $scopeAuthorId))
@@ -74,11 +75,12 @@ class PostController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $canManageAll = $user->hasPermission(AccountPermission::UpdateAnyPost);
         $search = trim((string) $request->query('q', ''));
         $status = trim((string) $request->query('status', ''));
 
         $query = Post::query()
-            ->when(! $user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))
+            ->when(! $canManageAll, fn ($q) => $q->where('user_id', $user->id))
             ->with(['user', 'category', 'tags'])
             ->latest('updated_at');
 
@@ -121,7 +123,7 @@ class PostController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        /** @var array{title: string, slug?: string|null, excerpt?: string|null, body: string, category_id?: int|null, tag_ids?: list<int>, is_featured?: bool, status?: string|null, seo_title?: string|null, seo_description?: string|null} $validated */
+        /** @var array{title: string, slug?: string|null, excerpt?: string|null, body: string, category_id?: int|null, tag_ids?: list<int>, is_featured?: bool, status?: string|null} $validated */
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:3', 'max:200'],
             'slug' => ['nullable', 'string', 'max:200', new PostSlug],
@@ -132,13 +134,12 @@ class PostController extends Controller
             'tag_ids.*' => ['integer', 'exists:tags,id'],
             'is_featured' => ['sometimes', 'boolean'],
             'status' => ['nullable', Rule::in([PostStatus::Draft->value, PostStatus::Published->value])],
-            'seo_title' => ['nullable', 'string', 'max:160'],
-            'seo_description' => ['nullable', 'string', 'max:320'],
         ]);
 
         $tagIds = array_map('intval', $validated['tag_ids'] ?? []);
         $wantsPublish = ($validated['status'] ?? PostStatus::Draft->value) === PostStatus::Published->value
             && $user->hasPermission(AccountPermission::PublishPost);
+        $canFeature = $user->can('feature', Post::class);
 
         $post = $createPost->handle($user, [
             'title' => $validated['title'],
@@ -146,11 +147,9 @@ class PostController extends Controller
             'excerpt' => $validated['excerpt'] ?? null,
             'body' => $validated['body'],
             'category_id' => $validated['category_id'] ?? null,
-            'is_featured' => (bool) ($validated['is_featured'] ?? false),
+            'is_featured' => $canFeature && (bool) ($validated['is_featured'] ?? false),
             'status' => $wantsPublish ? PostStatus::Published : PostStatus::Draft,
             'published_at' => $wantsPublish ? now() : null,
-            'seo_title' => $validated['seo_title'] ?? null,
-            'seo_description' => $validated['seo_description'] ?? null,
         ], $tagIds);
 
         $post->load(['user', 'category', 'tags']);
@@ -165,7 +164,10 @@ class PostController extends Controller
     {
         Gate::authorize('update', $post);
 
-        /** @var array{title: string, slug?: string|null, excerpt?: string|null, body: string, category_id?: int|null, tag_ids?: list<int>, is_featured?: bool, seo_title?: string|null, seo_description?: string|null} $validated */
+        /** @var User $user */
+        $user = $request->user();
+
+        /** @var array{title: string, slug?: string|null, excerpt?: string|null, body: string, category_id?: int|null, tag_ids?: list<int>, is_featured?: bool} $validated */
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:3', 'max:200'],
             'slug' => ['nullable', 'string', 'max:200', new PostSlug($post->id)],
@@ -175,13 +177,12 @@ class PostController extends Controller
             'tag_ids' => ['nullable', 'array', 'max:15'],
             'tag_ids.*' => ['integer', 'exists:tags,id'],
             'is_featured' => ['sometimes', 'boolean'],
-            'seo_title' => ['nullable', 'string', 'max:160'],
-            'seo_description' => ['nullable', 'string', 'max:320'],
         ]);
 
         $tagIds = array_key_exists('tag_ids', $validated)
             ? array_map('intval', $validated['tag_ids'])
             : null;
+        $canFeature = $user->can('feature', Post::class);
 
         $updated = $updatePost->handle($post, [
             'title' => $validated['title'],
@@ -189,9 +190,9 @@ class PostController extends Controller
             'excerpt' => $validated['excerpt'] ?? null,
             'body' => $validated['body'],
             'category_id' => $validated['category_id'] ?? null,
-            'is_featured' => (bool) ($validated['is_featured'] ?? $post->is_featured),
-            'seo_title' => $validated['seo_title'] ?? null,
-            'seo_description' => $validated['seo_description'] ?? null,
+            'is_featured' => $canFeature && array_key_exists('is_featured', $validated)
+                ? (bool) $validated['is_featured']
+                : $post->is_featured,
         ], $tagIds);
 
         $updated->load(['user', 'category', 'tags']);

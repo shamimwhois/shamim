@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  Command,
   CreditCard,
   FileText,
   FolderTree,
@@ -15,16 +16,14 @@ import {
   Package,
   Receipt,
   Settings,
-  Shield,
+  ShieldCheck,
   ShoppingBag,
-  Store,
   Sun,
   Terminal,
-  Users,
   X,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
-import { Badge, CommandPalette } from '@/design-system';
+import { Badge, Breadcrumbs, CommandPalette } from '@/design-system';
 import { useKeyboardShortcut } from '@/shared/hooks/useAsync';
 
 interface NavGroup {
@@ -32,58 +31,120 @@ interface NavGroup {
   items: Array<{ to: string; label: string; icon: React.ComponentType<{ className?: string }>; end?: boolean }>;
 }
 
+const ROUTE_LABELS: Record<string, string> = {
+  '/dashboard': 'Workspace Hub',
+  '/dashboard/posts': 'Articles',
+  '/dashboard/posts/new': 'New Article',
+  '/dashboard/comments': 'Comment Moderation',
+  '/dashboard/taxonomy': 'Categories & Tags',
+  '/dashboard/orders': 'My Orders & Licenses',
+  '/seller': 'Workspace Hub',
+  '/seller/products': 'Packages & Review Queue',
+  '/seller/products/new': 'Create Package',
+  '/admin': 'Workspace Hub',
+  '/admin/users': 'Users & Permission Rules',
+  '/admin/orders': 'Orders & Refunds',
+  '/admin/payments': 'Payment Gateways',
+  '/admin/inquiries': 'Hire Inquiries',
+  '/admin/settings': 'Site & CV Manager',
+  '/settings': 'Profile & API Tokens',
+};
+
 export function WorkspaceLayout() {
-  const { user, site, theme, toggleTheme, hasPermission, logout } = useApp();
+  const { user, site, theme, toggleTheme, hasPermission, hasAnyPermission, logout } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useKeyboardShortcut('k', () => setPaletteOpen((v) => !v), { metaOrCtrl: true });
+
+  const breadcrumbs = useMemo(() => {
+    const exact = ROUTE_LABELS[location.pathname];
+    if (location.pathname === '/dashboard' || location.pathname === '/admin' || location.pathname === '/seller') {
+      return [{ label: 'Workspace Hub' }];
+    }
+    if (exact) {
+      return [{ label: 'Workspace', to: '/dashboard' }, { label: exact }];
+    }
+    if (location.pathname.includes('/dashboard/posts/') && location.pathname.endsWith('/edit')) {
+      return [
+        { label: 'Workspace', to: '/dashboard' },
+        { label: 'Articles', to: '/dashboard/posts' },
+        { label: 'Edit Article' },
+      ];
+    }
+    if (location.pathname.includes('/seller/products/') && location.pathname.endsWith('/edit')) {
+      return [
+        { label: 'Workspace', to: '/dashboard' },
+        { label: 'Packages', to: '/seller/products' },
+        { label: 'Edit Package' },
+      ];
+    }
+    return [{ label: 'Workspace', to: '/dashboard' }];
+  }, [location.pathname]);
 
   if (!user) return null;
 
   const groups: NavGroup[] = [
     {
-      heading: 'Author & Buyer',
+      heading: 'Workspace',
       items: [
-        { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
-        { to: '/dashboard/posts', label: 'Articles', icon: FileText },
-        ...(hasPermission('comment:moderate') ? [{ to: '/dashboard/comments', label: 'Moderation', icon: MessageSquare }] : []),
-        ...(hasPermission('taxonomy:manage') ? [{ to: '/dashboard/taxonomy', label: 'Taxonomy', icon: FolderTree }] : []),
+        { to: '/dashboard', label: 'Unified Hub', icon: LayoutDashboard, end: true },
         { to: '/dashboard/orders', label: 'My Orders & Licenses', icon: ShoppingBag },
       ],
     },
   ];
 
-  if (hasPermission('product:create')) {
-    groups.push({
-      heading: 'Seller Studio',
-      items: [
-        { to: '/seller', label: 'Seller Overview', icon: Store, end: true },
-        { to: '/seller/products', label: 'My Packages', icon: Package },
-      ],
-    });
+  const publishingItems: NavGroup['items'] = [];
+  if (hasAnyPermission('post:create', 'post:update-own', 'post:update-any')) {
+    publishingItems.push({ to: '/dashboard/posts', label: 'Articles', icon: FileText });
+  }
+  if (hasPermission('comment:moderate')) {
+    publishingItems.push({ to: '/dashboard/comments', label: 'Moderation', icon: MessageSquare });
+  }
+  if (hasPermission('taxonomy:manage')) {
+    publishingItems.push({ to: '/dashboard/taxonomy', label: 'Taxonomy', icon: FolderTree });
+  }
+  if (publishingItems.length > 0) {
+    groups.push({ heading: 'Publishing', items: publishingItems });
   }
 
-  if (hasPermission('admin:access')) {
-    groups.push({
-      heading: 'Admin Console',
-      items: [
-        { to: '/admin', label: 'Platform Overview', icon: Shield, end: true },
-        { to: '/admin/users', label: 'Users & Roles', icon: Users },
-        { to: '/admin/orders', label: 'Orders & Payouts', icon: Receipt },
-        { to: '/admin/payments', label: 'Payment Gateways', icon: CreditCard },
-        { to: '/admin/inquiries', label: 'Hire Inquiries', icon: Inbox },
-        { to: '/admin/settings', label: 'Site & CV Manager', icon: Settings },
-      ],
+  const commerceItems: NavGroup['items'] = [];
+  if (hasAnyPermission('product:create', 'product:manage-any', 'product:review')) {
+    commerceItems.push({
+      to: '/seller/products',
+      label: hasAnyPermission('product:manage-any', 'product:review') ? 'Packages & Review' : 'My Packages',
+      icon: Package,
     });
+  }
+  if (hasPermission('sale:view-any')) {
+    commerceItems.push({ to: '/admin/orders', label: 'Orders & Refunds', icon: Receipt });
+  }
+  if (hasPermission('payment:configure')) {
+    commerceItems.push({ to: '/admin/payments', label: 'Payment Gateways', icon: CreditCard });
+  }
+  if (commerceItems.length > 0) {
+    groups.push({ heading: 'Store & Operations', items: commerceItems });
+  }
+
+  const governanceItems: NavGroup['items'] = [];
+  if (hasAnyPermission('user:manage', 'role:manage')) {
+    governanceItems.push({ to: '/admin/users', label: 'Users & Permissions', icon: ShieldCheck });
+  }
+  if (hasPermission('inquiry:manage')) {
+    governanceItems.push({ to: '/admin/inquiries', label: 'Hire Inquiries', icon: Inbox });
+  }
+  if (hasPermission('settings:manage')) {
+    governanceItems.push({ to: '/admin/settings', label: 'Site & CV Manager', icon: Settings });
+  }
+  if (governanceItems.length > 0) {
+    groups.push({ heading: 'Governance', items: governanceItems });
   }
 
   groups.push({
     heading: 'Account & API',
-    items: [
-      { to: '/settings', label: 'Profile & API Tokens', icon: KeyRound },
-    ],
+    items: [{ to: '/settings', label: 'Profile & API Tokens', icon: KeyRound }],
   });
 
   const handleLogout = async () => {
@@ -103,19 +164,20 @@ export function WorkspaceLayout() {
         <button
           type="button"
           onClick={() => setSidebarOpen(false)}
+          aria-label="Close navigation menu"
           className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] lg:hidden"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-5">
         {groups.map((group) => (
           <div key={group.heading}>
             <p className="mb-2 px-2.5 font-mono text-[10px] font-semibold tracking-wider uppercase text-[var(--text-muted)]">
               {group.heading}
             </p>
-            <nav className="space-y-0.5">
+            <nav className="space-y-0.5" aria-label={group.heading}>
               {group.items.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -149,10 +211,13 @@ export function WorkspaceLayout() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-[var(--text-primary)]">{user.name}</p>
-            <div className="mt-0.5">
+            <div className="mt-0.5 flex items-center gap-1.5">
               <Badge tone={user.role === 'admin' ? 'emerald' : user.role === 'seller' ? 'amber' : 'neutral'}>
                 {user.role_label}
               </Badge>
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                {user.permissions?.length ?? 0} perms
+              </span>
             </div>
           </div>
         </div>
@@ -203,18 +268,32 @@ export function WorkspaceLayout() {
 
       {/* Workspace Main */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md lg:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open workspace menu"
+              className="inline-flex items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] lg:hidden"
+            >
+              <Menu className="h-4 w-4" /> Menu
+            </button>
+            <Breadcrumbs items={breadcrumbs} className="truncate" />
+          </div>
+
           <button
             type="button"
-            onClick={() => setSidebarOpen(true)}
-            className="inline-flex items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open quick navigation (Ctrl+K)"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
-            <Menu className="h-4 w-4" /> Menu
+            <Command className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Quick Jump</span>
+            <kbd className="rounded bg-[var(--bg-subtle)] px-1 text-[10px]">K</kbd>
           </button>
-          <span className="font-mono text-xs text-[var(--text-muted)]">{user.role_label} Workspace</span>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+        <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
           <Outlet />
         </main>
       </div>

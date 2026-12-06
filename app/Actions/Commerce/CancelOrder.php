@@ -10,21 +10,25 @@ use Illuminate\Support\Facades\Log;
 
 class CancelOrder
 {
-    public function handle(Order $order, string $reason = 'Cancelled by customer'): Order
+    public function handle(Order $order, string $reason = 'Cancelled by customer', bool $allowProcessing = false): Order
     {
-        return DB::transaction(function () use ($order, $reason): Order {
+        return DB::transaction(function () use ($order, $reason, $allowProcessing): Order {
             /** @var Order $lockedOrder */
             $lockedOrder = Order::query()
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (! in_array($lockedOrder->status, [OrderStatus::Pending, OrderStatus::Failed], true)) {
+            $cancellable = $allowProcessing
+                ? [OrderStatus::Pending, OrderStatus::Failed, OrderStatus::Processing]
+                : [OrderStatus::Pending, OrderStatus::Failed];
+
+            if (! in_array($lockedOrder->status, $cancellable, true)) {
                 return $lockedOrder;
             }
 
             $lockedOrder->payments()
-                ->where('status', PaymentStatus::Initiated->value)
+                ->whereIn('status', [PaymentStatus::Initiated->value, PaymentStatus::PendingReview->value])
                 ->update([
                     'status' => PaymentStatus::Cancelled->value,
                     'failure_reason' => $reason,

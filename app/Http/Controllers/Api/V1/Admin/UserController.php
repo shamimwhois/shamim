@@ -9,6 +9,7 @@ use App\Support\ApiPresenter;
 use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -16,6 +17,8 @@ class UserController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         $search = trim((string) $request->query('q', ''));
         $role = trim((string) $request->query('role', ''));
 
@@ -49,26 +52,28 @@ class UserController extends Controller
 
     public function updateRole(Request $request, User $user): JsonResponse
     {
+        Gate::authorize('updateRole', User::class);
+
         /** @var User $actor */
         $actor = $request->user();
 
+        $assignableValues = array_column(AccountRole::assignableBy($actor->accountRole()), 'value');
+
         /** @var array{role: string} $validated */
         $validated = $request->validate([
-            'role' => ['required', Rule::enum(AccountRole::class)],
+            'role' => ['required', Rule::in($assignableValues)],
         ]);
 
         $newRole = AccountRole::from($validated['role']);
 
-        if ($user->id === $actor->id && $newRole !== AccountRole::Admin) {
+        if ($user->id === $actor->id) {
             throw ValidationException::withMessages([
-                'role' => ['You cannot demote your own administrator account.'],
+                'role' => ['You cannot modify your own administrator role.'],
             ]);
         }
 
-        if ($user->isAdmin() && $newRole !== AccountRole::Admin && User::query()->where('role', AccountRole::Admin->value)->count() <= 1) {
-            throw ValidationException::withMessages([
-                'role' => ['Cannot demote the last remaining administrator.'],
-            ]);
+        if ($user->accountRole()->isAtLeast($actor->accountRole())) {
+            abort(403, 'You cannot modify the role of a peer or higher-privileged account.');
         }
 
         $user->role = $newRole;
@@ -88,6 +93,8 @@ class UserController extends Controller
         if ($user->id === $actor->id) {
             return response()->json(['message' => 'You cannot delete your own account from User Management.'], 422);
         }
+
+        Gate::authorize('delete', $user);
 
         if ($user->isAdmin() && User::query()->where('role', AccountRole::Admin->value)->count() <= 1) {
             return response()->json(['message' => 'Cannot delete the last administrator account.'], 422);

@@ -13,6 +13,34 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentGatewayController extends Controller
 {
+    /**
+     * Explicit per-driver allowlists preventing arbitrary config key pollution.
+     *
+     * @var array<string, array{public: list<string>, secret: list<string>}>
+     */
+    private const ALLOWED_KEYS = [
+        'stripe' => [
+            'public' => ['publishable_key'],
+            'secret' => ['secret_key', 'webhook_secret'],
+        ],
+        'sslcommerz' => [
+            'public' => ['store_id'],
+            'secret' => ['store_password'],
+        ],
+        'bkash' => [
+            'public' => ['app_key', 'username'],
+            'secret' => ['app_secret', 'password'],
+        ],
+        'nagad' => [
+            'public' => ['merchant_id', 'merchant_number'],
+            'secret' => ['merchant_private_key', 'nagad_public_key'],
+        ],
+        'manual' => [
+            'public' => ['account_details', 'instructions'],
+            'secret' => [],
+        ],
+    ];
+
     public function index(PaymentGatewayManager $manager): JsonResponse
     {
         $gateways = PaymentGateway::query()
@@ -40,11 +68,16 @@ class PaymentGatewayController extends Controller
             'description' => ['nullable', 'string', 'max:400'],
             'is_enabled' => ['required', 'boolean'],
             'mode' => ['required', Rule::in(['live', 'sandbox'])],
-            'supported_currencies' => ['sometimes', 'array', 'min:1'],
+            'supported_currencies' => ['sometimes', 'array', 'min:1', 'max:10'],
             'supported_currencies.*' => ['string', 'size:3'],
-            'public_config' => ['sometimes', 'array'],
-            'secret_config' => ['sometimes', 'array'],
+            'public_config' => ['sometimes', 'array', 'max:10'],
+            'public_config.*' => ['nullable', 'string', 'max:2000'],
+            'secret_config' => ['sometimes', 'array', 'max:10'],
+            'secret_config.*' => ['nullable', 'string', 'max:8000'],
         ]);
+
+        $allowedPublic = self::ALLOWED_KEYS[$driver]['public'] ?? [];
+        $allowedSecret = self::ALLOWED_KEYS[$driver]['secret'] ?? [];
 
         if (isset($validated['display_name'])) {
             $gateway->display_name = trim($validated['display_name']);
@@ -61,7 +94,9 @@ class PaymentGatewayController extends Controller
         if (isset($validated['public_config'])) {
             $currentPublic = $gateway->public_config ?? [];
             foreach ($validated['public_config'] as $k => $v) {
-                $currentPublic[$k] = is_string($v) ? trim($v) : $v;
+                if (in_array((string) $k, $allowedPublic, true)) {
+                    $currentPublic[(string) $k] = is_string($v) ? trim($v) : null;
+                }
             }
             $gateway->public_config = $currentPublic;
         }
@@ -69,8 +104,8 @@ class PaymentGatewayController extends Controller
         if (isset($validated['secret_config'])) {
             $currentSecrets = $gateway->secret_config ?? [];
             foreach ($validated['secret_config'] as $k => $v) {
-                if (is_string($v) && trim($v) !== '') {
-                    $currentSecrets[$k] = trim($v);
+                if (in_array((string) $k, $allowedSecret, true) && is_string($v) && trim($v) !== '') {
+                    $currentSecrets[(string) $k] = trim($v);
                 }
             }
             $gateway->secret_config = $currentSecrets;

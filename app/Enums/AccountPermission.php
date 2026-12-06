@@ -22,6 +22,7 @@ enum AccountPermission: string
     case DeleteOwnPost = 'post:delete-own';
     case DeleteAnyPost = 'post:delete-any';
     case PublishPost = 'post:publish';
+    case FeaturePost = 'post:feature';
 
     case ModerateComments = 'comment:moderate';
 
@@ -40,8 +41,11 @@ enum AccountPermission: string
     case ReviewProducts = 'product:review';
     case ManageAnyProduct = 'product:manage-any';
     case ViewAnySales = 'sale:view-any';
+    case ManageOrders = 'order:manage';
     case ProcessRefunds = 'refund:process';
     case ConfigurePayments = 'payment:configure';
+    case ManageInquiries = 'inquiry:manage';
+    case ManageSettings = 'settings:manage';
 
     /**
      * Get the display label for the permission.
@@ -55,6 +59,7 @@ enum AccountPermission: string
             self::DeleteOwnPost => __('Delete own posts'),
             self::DeleteAnyPost => __('Delete any post'),
             self::PublishPost => __('Publish posts'),
+            self::FeaturePost => __('Feature posts on portfolio'),
             self::ModerateComments => __('Moderate comments'),
             self::ManageTaxonomy => __('Manage categories and tags'),
             self::CreateProduct => __('Create products'),
@@ -63,12 +68,15 @@ enum AccountPermission: string
             self::SubmitProductForReview => __('Submit products for review'),
             self::AccessAdminPanel => __('Access the admin panel'),
             self::ManageUsers => __('Manage users'),
-            self::ManageRoles => __('Manage roles'),
+            self::ManageRoles => __('Manage roles & permission rules'),
             self::ReviewProducts => __('Review submitted products'),
             self::ManageAnyProduct => __('Manage any product'),
             self::ViewAnySales => __('View all sales'),
+            self::ManageOrders => __('Verify manual transfers & cancel orders'),
             self::ProcessRefunds => __('Process refunds'),
             self::ConfigurePayments => __('Configure payment providers'),
+            self::ManageInquiries => __('Triage recruiter & hire inquiries'),
+            self::ManageSettings => __('Manage site branding & CV settings'),
         };
     }
 
@@ -83,7 +91,8 @@ enum AccountPermission: string
             self::UpdateAnyPost,
             self::DeleteOwnPost,
             self::DeleteAnyPost,
-            self::PublishPost => PermissionGroup::Content,
+            self::PublishPost,
+            self::FeaturePost => PermissionGroup::Content,
 
             self::ModerateComments,
             self::ManageTaxonomy => PermissionGroup::Moderation,
@@ -99,8 +108,11 @@ enum AccountPermission: string
             self::ReviewProducts,
             self::ManageAnyProduct,
             self::ViewAnySales,
+            self::ManageOrders,
             self::ProcessRefunds,
-            self::ConfigurePayments => PermissionGroup::Administration,
+            self::ConfigurePayments,
+            self::ManageInquiries,
+            self::ManageSettings => PermissionGroup::Administration,
         };
     }
 

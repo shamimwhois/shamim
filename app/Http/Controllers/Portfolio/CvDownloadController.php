@@ -44,7 +44,7 @@ class CvDownloadController extends Controller
         if ($mode === 'external') {
             $url = $settings->cvExternalUrl();
 
-            if ($url !== null && (str_starts_with($url, 'https://') || str_starts_with($url, 'http://'))) {
+            if ($url !== null && str_starts_with($url, 'https://')) {
                 $settings->incrementCvDownloads();
 
                 return redirect()->away($url);

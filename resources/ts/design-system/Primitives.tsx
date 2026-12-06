@@ -60,12 +60,32 @@ export function Badge({
   );
 }
 
-export function StatCard({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) {
+export function StatCard({
+  label,
+  value,
+  sub,
+  hint,
+  tone = 'neutral',
+}: {
+  label: string;
+  value: React.ReactNode;
+  sub?: string;
+  hint?: string;
+  tone?: 'neutral' | 'emerald' | 'amber' | 'danger';
+}) {
+  const caption = hint ?? sub;
+  const valueTone = {
+    neutral: 'text-[var(--text-primary)]',
+    emerald: 'text-[var(--accent)]',
+    amber: 'text-[var(--amber-ink)]',
+    danger: 'text-[var(--danger-ink)]',
+  }[tone];
+
   return (
     <div className="df-card p-5">
-      <p className="font-mono text-[11px] uppercase text-[var(--text-muted)]">{label}</p>
-      <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">{value}</p>
-      {sub && <p className="mt-1 text-xs text-[var(--text-secondary)]">{sub}</p>}
+      <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">{label}</p>
+      <p className={`mt-2 font-mono text-2xl font-bold ${valueTone}`}>{value}</p>
+      {caption && <p className="mt-1 text-xs text-[var(--text-secondary)]">{caption}</p>}
     </div>
   );
 }
@@ -187,6 +207,7 @@ export function statusTone(status: string): 'neutral' | 'emerald' | 'amber' | 'd
       return 'emerald';
     case 'pending':
     case 'processing':
+    case 'submitted':
     case 'pending_review':
     case 'initiated':
     case 'new':

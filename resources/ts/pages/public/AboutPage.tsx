@@ -1,27 +1,54 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Briefcase, MapPin } from 'lucide-react';
-import { api } from '@/shared/api/client';
+import { ArrowRight, Briefcase, MapPin, RefreshCcw } from 'lucide-react';
+import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
-import { Badge, Button, PageLoader, SectionHeader } from '@/design-system';
+import {
+  Alert,
+  Badge,
+  Breadcrumbs,
+  Button,
+  SectionHeader,
+  StatCard,
+  StatGridSkeleton,
+  TableSkeleton,
+} from '@/design-system';
 
 export function AboutPage() {
-  const [data, setData] = useState<PortfolioPayload | null>(null);
+  useDocumentTitle('About & Experience');
+  const { data, loading, error, reload } = useResource<PortfolioPayload>('/portfolio');
 
-  useEffect(() => {
-    api.get<PortfolioPayload>('/portfolio').then(setData);
-  }, []);
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-10 px-4 py-14 sm:px-6">
+        <StatGridSkeleton count={4} />
+        <TableSkeleton rows={4} />
+      </div>
+    );
+  }
 
-  if (!data) return <PageLoader label="Loading engineering profile..." />;
+  if (error || !data) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-20 sm:px-6">
+        <Alert tone="danger" title="Could not load engineering profile">
+          <p>{error ?? 'Please try again.'}</p>
+          <Button size="sm" variant="secondary" className="mt-3" onClick={reload}>
+            <RefreshCcw className="h-3.5 w-3.5" /> Retry
+          </Button>
+        </Alert>
+      </div>
+    );
+  }
 
   const { author, experience, expertise, stats } = data;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6">
+      <Breadcrumbs items={[{ label: 'Portfolio', to: '/' }, { label: 'About' }]} className="mb-8" />
+
       <div className="max-w-3xl">
-        <p className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">About</p>
-        <h1 className="mt-2 text-4xl font-bold tracking-tight text-[var(--text-primary)]">{author.name}</h1>
-        <p className="mt-1 font-mono text-sm text-[var(--text-muted)]">
+        <p className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">Engineering Profile</p>
+        <h1 className="mt-2 text-4xl font-bold tracking-[-0.03em] text-[var(--text-primary)]">{author.name}</h1>
+        <p className="mt-1.5 font-mono text-sm text-[var(--text-muted)]">
           {author.role} · <MapPin className="inline h-3.5 w-3.5" /> {author.location}
         </p>
         <div className="mt-6 space-y-4 text-base leading-relaxed text-[var(--text-secondary)]">
@@ -43,46 +70,53 @@ export function AboutPage() {
 
       <div className="mt-12 grid grid-cols-2 gap-4 sm:grid-cols-4">
         {stats.map((stat) => (
-          <div key={stat.label} className="df-card p-4">
-            <p className="font-mono text-2xl font-bold text-[var(--text-primary)]">{stat.value}</p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">{stat.label}</p>
-          </div>
+          <StatCard key={stat.label} label={stat.label} value={stat.value} />
         ))}
       </div>
 
       <section className="mt-16">
-        <SectionHeader eyebrow="Career History" title="Engineering Experience" />
-        <div className="space-y-6">
+        <SectionHeader
+          eyebrow="Career History"
+          title="Engineering Experience"
+          description="Production systems built, scaled, and hardened across backend teams."
+        />
+        <div className="relative space-y-6 before:absolute before:top-6 before:bottom-6 before:left-5 before:hidden before:w-px before:bg-[var(--border-hairline)] sm:before:block">
           {experience.map((exp) => (
-            <div key={exp.company} className="df-card p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-4">
-                <div className="flex items-center gap-2.5">
-                  <Briefcase className="h-4 w-4 text-[var(--accent)]" />
-                  <h3 className="text-lg font-bold text-[var(--text-primary)]">{exp.company}</h3>
-                </div>
-                <span className="font-mono text-xs text-[var(--text-muted)]">{exp.period}</span>
-              </div>
-              <div className="mt-5 space-y-6">
-                {exp.roles.map((role) => (
-                  <div key={role.title}>
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h4 className="font-semibold text-[var(--text-primary)]">{role.title}</h4>
-                      <span className="font-mono text-xs text-[var(--text-muted)]">{role.period}</span>
-                    </div>
-                    <ul className="mt-3 space-y-3">
-                      {role.highlights.map((hl, i) => (
-                        <li key={i} className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                          <p>{hl.text}</p>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {hl.stack.map((tech) => (
-                              <Badge key={tech}>{tech}</Badge>
-                            ))}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+            <div key={exp.company} className="relative sm:pl-14">
+              <span
+                aria-hidden="true"
+                className="absolute top-6 left-[15px] hidden h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent)] sm:block"
+              />
+              <div className="df-card p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <Briefcase className="h-4 w-4 text-[var(--accent)]" />
+                    <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">{exp.company}</h3>
                   </div>
-                ))}
+                  <span className="font-mono text-xs text-[var(--text-muted)]">{exp.period}</span>
+                </div>
+                <div className="mt-5 space-y-6">
+                  {exp.roles.map((role) => (
+                    <div key={role.title}>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4 className="font-semibold text-[var(--text-primary)]">{role.title}</h4>
+                        <span className="font-mono text-xs text-[var(--text-muted)]">{role.period}</span>
+                      </div>
+                      <ul className="mt-3 space-y-3.5">
+                        {role.highlights.map((hl, i) => (
+                          <li key={i} className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                            <p>{hl.text}</p>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {hl.stack.map((tech) => (
+                                <Badge key={tech}>{tech}</Badge>
+                              ))}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           ))}
@@ -94,9 +128,10 @@ export function AboutPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {expertise.map((item) => (
             <div key={item.title} className="df-card p-5">
-              <h3 className="font-semibold text-[var(--text-primary)]">{item.title}</h3>
-              <p className="mt-1.5 text-sm text-[var(--text-secondary)]">{item.description}</p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
+              <h3 className="mt-1 font-semibold text-[var(--text-primary)]">{item.title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
                 {item.tags.map((t) => (
                   <Badge key={t}>{t}</Badge>
                 ))}

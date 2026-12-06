@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bookmark, Check, CheckCircle2, Clock, Download, ExternalLink, Search, ShoppingCart } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, CheckCircle2, Clock, Download, ExternalLink, Search, ShoppingCart } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import {
   Alert,
   Badge,
+  Breadcrumbs,
   Button,
   CardGridSkeleton,
   CopyButton,
@@ -214,11 +215,22 @@ export function ProductDetailPage() {
       }
     });
 
+  const safeComposerPackage =
+    product.composer_package &&
+    /^[a-z0-9](?:[_.-]?[a-z0-9]+)*\/[a-z0-9](?:[._-]?[a-z0-9]+)*$/.test(product.composer_package)
+      ? product.composer_package
+      : null;
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-      <Link to="/marketplace" className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-        <ArrowLeft className="h-4 w-4" /> Back to Marketplace
-      </Link>
+      <Breadcrumbs
+        className="mb-6"
+        items={[
+          { label: 'Portfolio', to: '/' },
+          { label: 'Marketplace', to: '/marketplace' },
+          { label: product.name },
+        ]}
+      />
 
       <div className="grid gap-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-8">
@@ -231,12 +243,12 @@ export function ProductDetailPage() {
             <h1 className="text-3xl font-bold tracking-tight text-[var(--text-primary)]">{product.name}</h1>
             <p className="mt-2 text-base text-[var(--text-secondary)]">{product.tagline}</p>
 
-            {product.composer_package && (
+            {safeComposerPackage && (
               <div className="mt-5 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 pl-3.5">
                 <code className="truncate font-mono text-xs text-[var(--text-primary)]">
-                  composer require {product.composer_package}
+                  composer require {safeComposerPackage}
                 </code>
-                <CopyButton text={`composer require ${product.composer_package}`} />
+                <CopyButton text={`composer require ${safeComposerPackage}`} />
               </div>
             )}
 
@@ -263,6 +275,17 @@ export function ProductDetailPage() {
             <h2 className="mb-4 text-lg font-bold text-[var(--text-primary)]">Technical Overview</h2>
             <div className="df-prose" dangerouslySetInnerHTML={{ __html: product.description_html }} />
           </div>
+
+          {product.changelog && (
+            <div className="df-card p-6 sm:p-8">
+              <h2 className="mb-3 text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">
+                Release Changelog
+              </h2>
+              <p className="whitespace-pre-line font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
+                {product.changelog}
+              </p>
+            </div>
+          )}
 
           {(product.features.length > 0 || product.requirements.length > 0) && (
             <div className="grid gap-5 sm:grid-cols-2">

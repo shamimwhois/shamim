@@ -99,12 +99,18 @@ class OrderController extends Controller
 
     public function cancel(Request $request, Order $order, CancelOrder $cancelOrder): JsonResponse
     {
+        if (! in_array($order->status, [OrderStatus::Pending, OrderStatus::Failed, OrderStatus::Processing], true)) {
+            return response()->json([
+                'message' => "Order in {$order->status->label()} state cannot be cancelled.",
+            ], 422);
+        }
+
         /** @var array{reason?: string|null} $validated */
         $validated = $request->validate([
             'reason' => ['nullable', 'string', 'max:240'],
         ]);
 
-        $updated = $cancelOrder->handle($order, $validated['reason'] ?? 'Cancelled by administrator')
+        $updated = $cancelOrder->handle($order, $validated['reason'] ?? 'Cancelled by administrator', allowProcessing: true)
             ->load(['buyer', 'items', 'payments', 'entitlements.product']);
 
         return response()->json([

@@ -1,119 +1,72 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Edit3, PackagePlus, Trash2, Upload } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Edit3, PackagePlus, RefreshCcw, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, ConfirmDialog, EmptyState, PageLoader, SectionHeader, statusTone } from '@/design-system';
-import type { Product, ProductCategory } from '@/types/api';
+import { useDebouncedValue, useDocumentTitle } from '@/shared/hooks/useAsync';
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Pagination,
+  SectionHeader,
+  TableSkeleton,
+  Tabs,
+  statusTone,
+} from '@/design-system';
+import type { PaginationMeta, Product, ProductCategory } from '@/types/api';
 
-interface SellerOverviewPayload {
-  metrics: {
-    total_products: number;
-    published_products: number;
-    total_sales: number;
-    formatted_gross: string;
-    formatted_commission: string;
-    formatted_net: string;
-  };
-  recent_products: Product[];
-}
-
-export function SellerDashboardPage() {
-  const [data, setData] = useState<SellerOverviewPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    api
-      .get<SellerOverviewPayload>('/seller/overview')
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading || !data) return <PageLoader label="Loading Seller Studio..." />;
-
-  const stats = [
-    { label: 'Published Packages', value: `${data.metrics.published_products} / ${data.metrics.total_products}` },
-    { label: 'Completed Sales', value: data.metrics.total_sales },
-    { label: 'Gross Revenue', value: data.metrics.formatted_gross },
-    { label: 'Platform Fee', value: data.metrics.formatted_commission },
-    { label: 'Net Earnings', value: data.metrics.formatted_net },
-  ];
-
-  return (
-    <div className="space-y-8">
-      <SectionHeader
-        eyebrow="Seller Studio"
-        title="Revenue & Packages"
-        description="Track paid package settlements, release new versions, and upload private downloadable artifacts."
-        action={
-          <Link to="/seller/products/new">
-            <Button variant="primary">
-              <PackagePlus className="h-4 w-4" /> New Package
-            </Button>
-          </Link>
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {stats.map((s) => (
-          <div key={s.label} className="df-card p-5">
-            <p className="font-mono text-[11px] uppercase text-[var(--text-muted)]">{s.label}</p>
-            <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">{s.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="df-card p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-bold text-[var(--text-primary)]">Recent Packages</h2>
-          <Link to="/seller/products" className="text-xs font-medium text-[var(--accent)] hover:underline">
-            Manage all
-          </Link>
-        </div>
-        {data.recent_products.length === 0 ? (
-          <p className="text-sm text-[var(--text-muted)]">No packages listed yet.</p>
-        ) : (
-          <div className="divide-y divide-[var(--border-hairline)]">
-            {data.recent_products.map((product) => (
-              <div key={product.id} className="flex items-center justify-between gap-4 py-3">
-                <div>
-                  <Link
-                    to={`/seller/products/${product.id}/edit`}
-                    className="text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent)]"
-                  >
-                    {product.name}
-                  </Link>
-                  <p className="font-mono text-xs text-[var(--text-muted)]">
-                    v{product.version} · {product.formatted_price} · {product.sales_count} sales ·{' '}
-                    {product.has_artifact ? product.artifact_name ?? 'Artifact attached' : 'No ZIP uploaded'}
-                  </p>
-                </div>
-                <Badge tone={statusTone(product.status)}>{product.status_label}</Badge>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+type PackageScope = 'all' | 'review' | 'mine';
 
 export function SellerProductsPage() {
-  const { notify } = useApp();
+  useDocumentTitle('Packages & Review Queue');
+  const { notify, hasPermission, hasAnyPermission } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canReview = hasPermission('product:review');
+  const canManageAll = hasAnyPermission('product:manage-any', 'product:review');
+
+  const initialScope = (searchParams.get('scope') as PackageScope | null) ?? (canManageAll ? 'all' : 'mine');
+  const [scope, setScope] = useState<PackageScope>(canManageAll ? initialScope : 'mine');
+  const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 250);
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+
   const [products, setProducts] = useState<Product[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
+  const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<{ product: Product; decision: 'approve' | 'reject' } | null>(null);
+  const [mutating, setMutating] = useState(false);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
+    setError(null);
+    const params = new URLSearchParams();
+    params.set('scope', canManageAll ? scope : 'mine');
+    if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
+    if (status) params.set('status', status);
+    if (page > 1) params.set('page', String(page));
+
     try {
-      const res = await api.get<{ data: Product[] }>('/seller/products');
+      const res = await api.get<{
+        data: Product[];
+        meta: PaginationMeta;
+        pending_review_count?: number;
+      }>(`/seller/products?${params.toString()}`);
       setProducts(res.data);
+      setMeta(res.meta);
+      setPendingReviewCount(res.pending_review_count ?? 0);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load packages.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManageAll, scope, debouncedQ, status, page]);
 
   useEffect(() => {
     void loadProducts();
@@ -121,7 +74,7 @@ export function SellerProductsPage() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
+    setMutating(true);
     try {
       const res = await api.delete<{ message: string }>(`/seller/products/${deleteTarget.id}`);
       notify(res.message, 'info');
@@ -130,68 +83,204 @@ export function SellerProductsPage() {
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
     } finally {
-      setDeleting(false);
+      setMutating(false);
     }
   };
 
-  if (loading) return <PageLoader label="Loading packages..." />;
+  const confirmReview = async () => {
+    if (!reviewTarget) return;
+    setMutating(true);
+    try {
+      const res = await api.post<{ message: string }>(`/seller/products/${reviewTarget.product.id}/review`, {
+        decision: reviewTarget.decision,
+      });
+      notify(res.message);
+      setReviewTarget(null);
+      await loadProducts();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Review action failed.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const changeScope = (next: PackageScope) => {
+    setScope(next);
+    setPage(1);
+    const params = new URLSearchParams(searchParams);
+    params.set('scope', next);
+    setSearchParams(params, { replace: true });
+  };
 
   return (
-    <div>
+    <div className="space-y-6">
       <SectionHeader
-        eyebrow="Catalog Management"
-        title="My Packages"
+        eyebrow={canManageAll ? 'Unified Storefront & Review Queue' : 'Seller Catalog'}
+        title={canManageAll ? 'Packages & Review Queue' : 'My Packages'}
+        description={
+          canManageAll
+            ? 'Manage all marketplace packages, approve seller submissions before public listing, or update your own releases.'
+            : 'Build, version, and submit Laravel packages and private artifacts for marketplace listing.'
+        }
         action={
-          <Link to="/seller/products/new">
-            <Button variant="primary">
-              <PackagePlus className="h-4 w-4" /> Create Package
-            </Button>
-          </Link>
+          hasPermission('product:create') && (
+            <Link to="/seller/products/new">
+              <Button variant="primary">
+                <PackagePlus className="h-4 w-4" /> Create Package
+              </Button>
+            </Link>
+          )
         }
       />
 
-      {products.length === 0 ? (
+      {canManageAll && (
+        <Tabs<PackageScope>
+          value={scope}
+          onChange={changeScope}
+          items={[
+            { value: 'all', label: 'All Catalog' },
+            { value: 'review', label: 'Review Queue', count: pendingReviewCount },
+            { value: 'mine', label: 'My Packages' },
+          ]}
+        />
+      )}
+
+      <div className="df-card flex flex-col gap-3 p-4 sm:flex-row">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Search package name, slug, or tagline..."
+          className="df-input flex-1"
+        />
+        <select
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+          className="df-input sm:w-44"
+        >
+          <option value="">All statuses</option>
+          <option value="published">Published</option>
+          <option value="submitted">Submitted for Review</option>
+          <option value="draft">Draft</option>
+          <option value="archived">Archived</option>
+        </select>
+      </div>
+
+      {error ? (
+        <Alert tone="danger" title="Failed to load packages">
+          <p>{error}</p>
+          <Button size="sm" variant="secondary" className="mt-3" onClick={() => void loadProducts()}>
+            <RefreshCcw className="h-3.5 w-3.5" /> Retry
+          </Button>
+        </Alert>
+      ) : loading ? (
+        <TableSkeleton rows={5} />
+      ) : products.length === 0 ? (
         <EmptyState
-          title="No packages yet"
-          description="Publish your first Laravel package, CLI tool, or starter kit."
-          action={<Link to="/seller/products/new"><Button variant="primary">Create Package</Button></Link>}
+          title={scope === 'review' ? 'Review queue is clear' : 'No packages found'}
+          description={
+            scope === 'review'
+              ? 'No seller packages are currently awaiting review approval.'
+              : 'Create your first Laravel package, CLI tool, or starter kit.'
+          }
+          action={
+            hasPermission('product:create') && scope !== 'review' ? (
+              <Link to="/seller/products/new">
+                <Button variant="primary">Create Package</Button>
+              </Link>
+            ) : undefined
+          }
         />
       ) : (
-        <div className="space-y-3">
-          {products.map((product) => (
-            <div key={product.id} className="df-card flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-bold text-[var(--text-primary)]">{product.name}</span>
-                  <Badge tone={statusTone(product.status)}>{product.status_label}</Badge>
-                  <Badge>{product.formatted_price}</Badge>
+        <>
+          <div className="space-y-3">
+            {products.map((product) => (
+              <div key={product.id} className="df-card flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-base font-bold text-[var(--text-primary)]">{product.name}</span>
+                    <Badge tone={statusTone(product.status)}>{product.status_label}</Badge>
+                    <Badge>{product.formatted_price}</Badge>
+                    {product.is_featured && <Badge tone="emerald">Featured</Badge>}
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
+                    /{product.slug} · v{product.version} · {product.downloads_count} downloads
+                    {product.seller ? ` · by ${product.seller.name}` : ''} ·{' '}
+                    {product.has_artifact ? `Artifact: ${product.artifact_name}` : 'No artifact uploaded'}
+                  </p>
                 </div>
-                <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
-                  /{product.slug} · v{product.version} · {product.downloads_count} downloads ·{' '}
-                  {product.has_artifact ? `Artifact: ${product.artifact_name}` : 'No artifact uploaded'}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canReview && product.status !== 'published' && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setReviewTarget({ product, decision: 'approve' })}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Publish
+                    </Button>
+                  )}
+                  {canReview && product.status === 'submitted' && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setReviewTarget({ product, decision: 'reject' })}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Return to Draft
+                    </Button>
+                  )}
+                  <Link to={`/seller/products/${product.id}/edit`}>
+                    <Button variant="secondary" size="sm">
+                      <Edit3 className="h-3.5 w-3.5" /> Edit
+                    </Button>
+                  </Link>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    aria-label={`Delete ${product.name}`}
+                    onClick={() => setDeleteTarget(product)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Link to={`/seller/products/${product.id}/edit`}>
-                  <Button variant="secondary" size="sm"><Edit3 className="h-3.5 w-3.5" /> Edit</Button>
-                </Link>
-                <Button variant="danger" size="sm" aria-label={`Delete ${product.name}`} onClick={() => setDeleteTarget(product)}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+
+          <Pagination meta={meta} onPageChange={setPage} />
+        </>
       )}
 
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete package?"
-        description={deleteTarget ? `Permanently delete "${deleteTarget.name}" from your catalog? This cannot be undone.` : ''}
+        description={deleteTarget ? `Permanently delete "${deleteTarget.name}" from the catalog? This cannot be undone.` : ''}
         confirmLabel="Delete Package"
-        loading={deleting}
+        loading={mutating}
         onConfirm={confirmDelete}
-        onClose={() => !deleting && setDeleteTarget(null)}
+        onClose={() => !mutating && setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={reviewTarget !== null}
+        title={reviewTarget?.decision === 'approve' ? 'Approve & publish package?' : 'Return package to draft?'}
+        description={
+          reviewTarget
+            ? reviewTarget.decision === 'approve'
+              ? `Publish "${reviewTarget.product.name}" (v${reviewTarget.product.version}) live to the public Marketplace?`
+              : `Return "${reviewTarget.product.name}" to draft so the seller can revise before listing?`
+            : ''
+        }
+        confirmLabel={reviewTarget?.decision === 'approve' ? 'Approve & Publish' : 'Return to Draft'}
+        tone={reviewTarget?.decision === 'approve' ? 'primary' : 'danger'}
+        loading={mutating}
+        onConfirm={confirmReview}
+        onClose={() => !mutating && setReviewTarget(null)}
       />
     </div>
   );
@@ -200,47 +289,55 @@ export function SellerProductsPage() {
 export function SellerProductEditPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
+  useDocumentTitle(isEditing ? 'Edit Package' : 'Create Package');
   const navigate = useNavigate();
-  const { user, notify } = useApp();
+  const { notify, hasPermission, hasAnyPermission } = useApp();
+
+  const canPublishDirect = hasAnyPermission('product:review', 'product:manage-any');
+  const canFeature = hasPermission('product:manage-any');
 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [tagline, setTagline] = useState('');
   const [description, setDescription] = useState('');
+  const [changelog, setChangelog] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [pricingModel, setPricingModel] = useState<'free' | 'one_time' | 'subscription'>('one_time');
   const [priceDollars, setPriceDollars] = useState('49');
   const [currency, setCurrency] = useState('USD');
   const [licenseType, setLicenseType] = useState<'personal' | 'commercial' | 'enterprise' | 'mit'>('commercial');
   const [version, setVersion] = useState('1.0.0');
-  const [status, setStatus] = useState<'draft' | 'pending_review' | 'published' | 'archived'>('draft');
+  const [status, setStatus] = useState<'draft' | 'submitted' | 'published' | 'archived'>('draft');
   const [composerPackage, setComposerPackage] = useState('');
   const [demoUrl, setDemoUrl] = useState('');
   const [docsUrl, setDocsUrl] = useState('');
   const [repoUrl, setRepoUrl] = useState('');
   const [featuresText, setFeaturesText] = useState('');
-  const [requirementsText, setRequirementsText] = useState('PHP ^8.5\nLaravel ^13.0');
+  const [requirementsText, setRequirementsText] = useState('PHP 8.5+\nLaravel 13+');
   const [isFeatured, setIsFeatured] = useState(false);
   const [artifactFile, setArtifactFile] = useState<File | null>(null);
   const [existingArtifact, setExistingArtifact] = useState<string | null>(null);
 
   useEffect(() => {
     const loaders: Promise<unknown>[] = [
-      api.get<{ categories: ProductCategory[] }>('/seller/products').then((res) => setCategories(res.categories)),
+      api.get<{ product_categories?: ProductCategory[] }>('/dashboard/taxonomy').then((res) => {
+        setCategories(res.product_categories ?? []);
+      }),
     ];
 
     if (id) {
       loaders.push(
-        api.get<{ product: Product }>(`/seller/products/${id}`).then((res) => {
-          const p = res.product;
+        api.get<{ product: Product }>(`/seller/products/${id}`).then(({ product: p }) => {
           setName(p.name);
           setSlug(p.slug);
           setTagline(p.tagline);
           setDescription(p.description);
+          setChangelog(p.changelog ?? '');
           setCategoryId(p.product_category_id ? String(p.product_category_id) : '');
           setPricingModel(p.pricing_model);
           setPriceDollars((p.price_cents / 100).toFixed(2));
@@ -260,7 +357,11 @@ export function SellerProductEditPage() {
       );
     }
 
-    Promise.all(loaders).finally(() => setLoading(false));
+    Promise.all(loaders)
+      .catch((err: unknown) => {
+        setLoadError(err instanceof ApiError ? err.firstError() : 'Unable to load package editor.');
+      })
+      .finally(() => setLoading(false));
   }, [id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -272,6 +373,7 @@ export function SellerProductEditPage() {
       if (slug.trim()) fd.append('slug', slug.trim());
       fd.append('tagline', tagline);
       fd.append('description', description);
+      if (changelog.trim()) fd.append('changelog', changelog.trim());
       if (categoryId) fd.append('product_category_id', categoryId);
       fd.append('pricing_model', pricingModel);
       fd.append('price_cents', String(pricingModel === 'free' ? 0 : Math.round(Number(priceDollars || '0') * 100)));
@@ -283,7 +385,7 @@ export function SellerProductEditPage() {
       if (demoUrl.trim()) fd.append('demo_url', demoUrl.trim());
       if (docsUrl.trim()) fd.append('docs_url', docsUrl.trim());
       if (repoUrl.trim()) fd.append('repo_url', repoUrl.trim());
-      if (user?.role === 'admin') fd.append('is_featured', isFeatured ? '1' : '0');
+      if (canFeature) fd.append('is_featured', isFeatured ? '1' : '0');
 
       featuresText
         .split('\n')
@@ -312,13 +414,28 @@ export function SellerProductEditPage() {
     }
   };
 
-  if (loading) return <PageLoader label="Loading package editor..." />;
+  if (loading) return <TableSkeleton rows={6} />;
+  if (loadError) {
+    return (
+      <Alert tone="danger" title="Package unavailable">
+        <p>{loadError}</p>
+        <Link to="/seller/products" className="mt-3 inline-block">
+          <Button variant="secondary" size="sm">Back to Packages</Button>
+        </Link>
+      </Alert>
+    );
+  }
 
   return (
     <div>
       <SectionHeader
-        eyebrow="Seller Studio"
+        eyebrow="Storefront Catalog"
         title={isEditing ? 'Edit Package' : 'Create Package'}
+        description={
+          canPublishDirect
+            ? 'Configure package metadata, pricing, changelog, and private downloadable artifacts.'
+            : 'Draft your package and submit it for administrator review before public marketplace listing.'
+        }
         action={<Link to="/seller/products"><Button variant="ghost" size="sm">Back</Button></Link>}
       />
 
@@ -383,10 +500,14 @@ export function SellerProductEditPage() {
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Status</label>
-            <select value={status} onChange={(e) => setStatus(e.target.value as 'draft' | 'pending_review' | 'published' | 'archived')} className="df-input">
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as 'draft' | 'submitted' | 'published' | 'archived')}
+              className="df-input"
+            >
               <option value="draft">Draft</option>
-              <option value="pending_review">Pending Review</option>
-              <option value="published">Published</option>
+              <option value="submitted">Submit for Review</option>
+              {canPublishDirect && <option value="published">Published</option>}
               <option value="archived">Archived</option>
             </select>
           </div>
@@ -407,8 +528,14 @@ export function SellerProductEditPage() {
             </select>
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Composer Package</label>
-            <input value={composerPackage} onChange={(e) => setComposerPackage(e.target.value)} placeholder="shamim/package-name" className="df-input font-mono text-xs" />
+            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Composer Package (`vendor/name`)</label>
+            <input
+              value={composerPackage}
+              onChange={(e) => setComposerPackage(e.target.value)}
+              placeholder="shamim/package-name"
+              pattern="^[a-z0-9](?:[_.-]?[a-z0-9]+)*/[a-z0-9](?:[._-]?[a-z0-9]+)*$"
+              className="df-input font-mono text-xs"
+            />
           </div>
         </div>
 
@@ -438,6 +565,17 @@ export function SellerProductEditPage() {
           </div>
         </div>
 
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Release Changelog (optional)</label>
+          <textarea
+            rows={3}
+            value={changelog}
+            onChange={(e) => setChangelog(e.target.value)}
+            placeholder="v1.0.0 — Initial PHP 8.5 + Laravel 13 release..."
+            className="df-input font-mono text-xs"
+          />
+        </div>
+
         <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4">
           <label className="flex cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2.5 text-sm text-[var(--text-primary)]">
@@ -459,7 +597,7 @@ export function SellerProductEditPage() {
           </label>
         </div>
 
-        {user?.role === 'admin' && (
+        {canFeature && (
           <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
             <input type="checkbox" checked={isFeatured} onChange={(e) => setIsFeatured(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
             Feature this package on homepage & marketplace

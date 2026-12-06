@@ -9,6 +9,7 @@ import {
   FileText,
   FolderPlus,
   MessageSquare,
+  Package,
   Send,
   Tag as TagIcon,
   Trash2,
@@ -16,148 +17,41 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, ConfirmDialog, EmptyState, formatDate, PageLoader, SectionHeader, statusTone } from '@/design-system';
-import type { Category, CommentItem, PaginationMeta, PostDetail, PostSummary, Tag } from '@/types/api';
-
-interface OverviewPayload {
-  metrics: {
-    total_posts: number;
-    published_posts: number;
-    draft_posts: number;
-    archived_posts: number;
-    total_views: number;
-    total_comments: number;
-    pending_comments: number;
-  };
-  recent_posts: PostSummary[];
-  pending_comments: CommentItem[];
-}
-
-export function DashboardOverviewPage() {
-  const { hasPermission } = useApp();
-  const [data, setData] = useState<OverviewPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    api
-      .get<OverviewPayload>('/dashboard/overview')
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading || !data) return <PageLoader label="Loading dashboard..." />;
-
-  const stats = [
-    { label: 'Total Articles', value: data.metrics.total_posts },
-    { label: 'Published', value: data.metrics.published_posts },
-    { label: 'Drafts', value: data.metrics.draft_posts },
-    { label: 'Total Views', value: data.metrics.total_views.toLocaleString() },
-    { label: 'Pending Comments', value: data.metrics.pending_comments },
-  ];
-
-  return (
-    <div className="space-y-8">
-      <SectionHeader
-        eyebrow="Author Workspace"
-        title="Editorial Overview"
-        description="Manage engineering articles, review reader discussions, and track readership metrics."
-        action={
-          hasPermission('post:create') && (
-            <Link to="/dashboard/posts/new">
-              <Button variant="primary">
-                <FilePlus2 className="h-4 w-4" /> New Article
-              </Button>
-            </Link>
-          )
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {stats.map((s) => (
-          <div key={s.label} className="df-card p-5">
-            <p className="font-mono text-[11px] uppercase text-[var(--text-muted)]">{s.label}</p>
-            <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">{s.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="df-card p-6 lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-[var(--text-primary)]">Recent Articles</h2>
-            <Link to="/dashboard/posts" className="text-xs font-medium text-[var(--accent)] hover:underline">
-              View all
-            </Link>
-          </div>
-          {data.recent_posts.length === 0 ? (
-            <p className="text-sm text-[var(--text-muted)]">No articles authored yet.</p>
-          ) : (
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {data.recent_posts.map((post) => (
-                <div key={post.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <Link
-                      to={`/dashboard/posts/${post.id}/edit`}
-                      className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent)]"
-                    >
-                      {post.title}
-                    </Link>
-                    <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                      {post.reading_time} min · {post.view_count} views · {formatDate(post.updated_at)}
-                    </p>
-                  </div>
-                  <Badge tone={statusTone(post.status)}>{post.status_label}</Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="df-card p-6 lg:col-span-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-[var(--text-primary)]">Pending Moderation</h2>
-            {hasPermission('comment:moderate') && (
-              <Link to="/dashboard/comments" className="text-xs font-medium text-[var(--accent)] hover:underline">
-                Open queue
-              </Link>
-            )}
-          </div>
-          {data.pending_comments.length === 0 ? (
-            <p className="text-sm text-[var(--text-muted)]">All reader comments have been reviewed.</p>
-          ) : (
-            <div className="space-y-3">
-              {data.pending_comments.map((comment) => (
-                <div key={comment.id} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3.5">
-                  <p className="text-xs font-semibold text-[var(--text-primary)]">{comment.author_name}</p>
-                  <p className="mt-1 line-clamp-2 text-xs text-[var(--text-secondary)]">{comment.body}</p>
-                  {comment.post_title && (
-                    <p className="mt-1.5 font-mono text-[11px] text-[var(--text-muted)]">on {comment.post_title}</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
+import { useDebouncedValue, useDocumentTitle } from '@/shared/hooks/useAsync';
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageLoader,
+  Pagination,
+  SectionHeader,
+  TableSkeleton,
+  formatDate,
+  statusTone,
+} from '@/design-system';
+import type { Category, CommentItem, PaginationMeta, PostDetail, PostSummary, ProductCategory, Tag } from '@/types/api';
 
 export function PostsListPage() {
+  useDocumentTitle('Articles');
   const { hasPermission, notify } = useApp();
   const [posts, setPosts] = useState<PostSummary[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 250);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PostSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
+    setError(null);
     const params = new URLSearchParams();
-    if (q.trim()) params.set('q', q.trim());
+    if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
     if (status) params.set('status', status);
     if (page > 1) params.set('page', String(page));
 
@@ -165,10 +59,12 @@ export function PostsListPage() {
       const res = await api.get<{ data: PostSummary[]; meta: PaginationMeta }>(`/dashboard/posts?${params.toString()}`);
       setPosts(res.data);
       setMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load articles.');
     } finally {
       setLoading(false);
     }
-  }, [q, status, page]);
+  }, [debouncedQ, status, page]);
 
   useEffect(() => {
     void loadPosts();
@@ -242,8 +138,10 @@ export function PostsListPage() {
         </select>
       </div>
 
-      {loading ? (
-        <PageLoader label="Loading articles..." />
+      {error ? (
+        <Alert tone="danger" title="Could not load articles">{error}</Alert>
+      ) : loading ? (
+        <TableSkeleton rows={5} />
       ) : posts.length === 0 ? (
         <EmptyState
           title="No articles found"
@@ -309,19 +207,7 @@ export function PostsListPage() {
             </div>
           ))}
 
-          {meta && meta.last_page > 1 && (
-            <div className="flex justify-center gap-3 pt-4">
-              <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                Previous
-              </Button>
-              <span className="self-center font-mono text-xs text-[var(--text-muted)]">
-                {meta.current_page} / {meta.last_page}
-              </span>
-              <Button variant="secondary" size="sm" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>
-                Next
-              </Button>
-            </div>
-          )}
+          <Pagination meta={meta} onPageChange={setPage} />
         </div>
       )}
 
@@ -341,6 +227,7 @@ export function PostsListPage() {
 export function PostEditorPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
+  useDocumentTitle(isEditing ? 'Edit Article' : 'New Article');
   const navigate = useNavigate();
   const { hasPermission, notify } = useApp();
 
@@ -545,20 +432,22 @@ export function PostEditorPage() {
         </div>
 
         <aside className="space-y-4 lg:col-span-4">
-          <div className="df-card space-y-4 p-5">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-              <FileText className="h-4 w-4 text-[var(--accent)]" /> Publishing Options
-            </h3>
-            <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--text-secondary)]">
-              <input
-                type="checkbox"
-                checked={isFeatured}
-                onChange={(e) => setIsFeatured(e.target.checked)}
-                className="h-4 w-4 accent-[var(--accent)]"
-              />
-              Feature on Portfolio homepage
-            </label>
-          </div>
+          {hasPermission('post:feature') && (
+            <div className="df-card space-y-4 p-5">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                <FileText className="h-4 w-4 text-[var(--accent)]" /> Publishing Options
+              </h3>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={isFeatured}
+                  onChange={(e) => setIsFeatured(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+                Feature on Portfolio homepage
+              </label>
+            </div>
+          )}
 
           <div className="df-card space-y-3 p-5">
             <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
@@ -595,38 +484,61 @@ export function PostEditorPage() {
 }
 
 export function CommentsModerationPage() {
+  useDocumentTitle('Comment Moderation');
   const { notify } = useApp();
   const [comments, setComments] = useState<CommentItem[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [status, setStatus] = useState('pending');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CommentItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadComments = useCallback(async () => {
     setLoading(true);
+    setError(null);
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (page > 1) params.set('page', String(page));
     try {
-      const qs = status ? `?status=${status}` : '';
-      const res = await api.get<{ data: CommentItem[] }>(`/dashboard/comments${qs}`);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await api.get<{ data: CommentItem[]; meta: PaginationMeta }>(`/dashboard/comments${qs}`);
       setComments(res.data);
+      setMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load comments.');
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [status, page]);
 
   useEffect(() => {
     void loadComments();
   }, [loadComments]);
 
-  const moderate = async (id: number, action: 'approve' | 'reject' | 'delete') => {
+  const moderate = async (id: number, action: 'approve' | 'reject') => {
     try {
-      if (action === 'delete') {
-        await api.delete(`/dashboard/comments/${id}`);
-        notify('Comment deleted.', 'info');
-      } else {
-        const res = await api.post<{ message: string }>(`/dashboard/comments/${id}/${action}`);
-        notify(res.message);
-      }
+      const res = await api.post<{ message: string }>(`/dashboard/comments/${id}/${action}`);
+      notify(res.message);
       await loadComments();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Moderation failed.', 'error');
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/dashboard/comments/${deleteTarget.id}`);
+      notify('Comment deleted.', 'info');
+      setDeleteTarget(null);
+      await loadComments();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -637,7 +549,14 @@ export function CommentsModerationPage() {
         title="Reader Comments"
         description="Approve, reject, or remove comments submitted on engineering articles."
         action={
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="df-input w-44">
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+            className="df-input w-44"
+          >
             <option value="">All statuses</option>
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
@@ -646,67 +565,107 @@ export function CommentsModerationPage() {
         }
       />
 
-      {loading ? (
-        <PageLoader label="Loading comments..." />
+      {error ? (
+        <Alert tone="danger" title="Could not load comments">{error}</Alert>
+      ) : loading ? (
+        <TableSkeleton rows={5} />
       ) : comments.length === 0 ? (
         <EmptyState title="Queue is clear" description="No comments match the selected status filter." />
       ) : (
-        <div className="space-y-3">
-          {comments.map((comment) => (
-            <div key={comment.id} className="df-card p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">{comment.author_name}</span>
-                    <Badge tone={statusTone(comment.status)}>{comment.status_label}</Badge>
+        <>
+          <div className="space-y-3">
+            {comments.map((comment) => (
+              <div key={comment.id} className="df-card p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
+                      <span className="text-sm font-semibold text-[var(--text-primary)]">{comment.author_name}</span>
+                      <Badge tone={statusTone(comment.status)}>{comment.status_label}</Badge>
+                    </div>
+                    {comment.post_title && (
+                      <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
+                        Article: {comment.post_title} · {formatDate(comment.created_at)}
+                      </p>
+                    )}
                   </div>
-                  {comment.post_title && (
-                    <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
-                      Article: {comment.post_title} · {formatDate(comment.created_at)}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {comment.status !== 'approved' && (
-                    <Button variant="primary" size="sm" onClick={() => void moderate(comment.id, 'approve')}>
-                      <Check className="h-3.5 w-3.5" /> Approve
+                  <div className="flex items-center gap-2">
+                    {comment.status !== 'approved' && (
+                      <Button variant="primary" size="sm" onClick={() => void moderate(comment.id, 'approve')}>
+                        <Check className="h-3.5 w-3.5" /> Approve
+                      </Button>
+                    )}
+                    {comment.status !== 'rejected' && (
+                      <Button variant="secondary" size="sm" onClick={() => void moderate(comment.id, 'reject')}>
+                        <X className="h-3.5 w-3.5" /> Reject
+                      </Button>
+                    )}
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      aria-label={`Delete comment by ${comment.author_name}`}
+                      onClick={() => setDeleteTarget(comment)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
-                  )}
-                  {comment.status !== 'rejected' && (
-                    <Button variant="secondary" size="sm" onClick={() => void moderate(comment.id, 'reject')}>
-                      <X className="h-3.5 w-3.5" /> Reject
-                    </Button>
-                  )}
-                  <Button variant="danger" size="sm" onClick={() => void moderate(comment.id, 'delete')}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  </div>
                 </div>
+                <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{comment.body}</p>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{comment.body}</p>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+
+          <Pagination meta={meta} onPageChange={setPage} />
+        </>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete reader comment?"
+        description={deleteTarget ? `Permanently delete comment by "${deleteTarget.author_name}"?` : ''}
+        confirmLabel="Delete Comment"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }
 
 export function TaxonomyPage() {
+  useDocumentTitle('Categories & Tags');
   const { notify } = useApp();
   const [categories, setCategories] = useState<Category[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
+  const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
   const [tagName, setTagName] = useState('');
+  const [prodCatName, setProdCatName] = useState('');
+  const [prodCatDesc, setProdCatDesc] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: 'category' | 'tag' | 'product-category';
+    id: number;
+    name: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadTaxonomy = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const res = await api.get<{ categories: Category[]; tags: Tag[] }>('/dashboard/taxonomy');
+      const res = await api.get<{
+        categories: Category[];
+        tags: Tag[];
+        product_categories?: ProductCategory[];
+      }>('/dashboard/taxonomy');
       setCategories(res.categories);
       setTags(res.tags);
+      setProductCategories(res.product_categories ?? []);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load taxonomy.');
     } finally {
       setLoading(false);
     }
@@ -744,35 +703,62 @@ export function TaxonomyPage() {
     }
   };
 
-  if (loading) return <PageLoader label="Loading taxonomy..." />;
+  const createProductCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await api.post<{ message: string }>('/dashboard/product-categories', {
+        name: prodCatName,
+        description: prodCatDesc || null,
+      });
+      setProdCatName('');
+      setProdCatDesc('');
+      notify(res.message);
+      await loadTaxonomy();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Could not create marketplace category.', 'error');
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const endpoint =
+        deleteTarget.kind === 'category'
+          ? `/dashboard/categories/${deleteTarget.id}`
+          : deleteTarget.kind === 'tag'
+            ? `/dashboard/tags/${deleteTarget.id}`
+            : `/dashboard/product-categories/${deleteTarget.id}`;
+      await api.delete(endpoint);
+      notify(`Deleted "${deleteTarget.name}".`, 'info');
+      setDeleteTarget(null);
+      await loadTaxonomy();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (loading) return <TableSkeleton rows={5} />;
+  if (error) return <Alert tone="danger" title="Could not load taxonomy">{error}</Alert>;
 
   return (
     <div className="space-y-8">
       <SectionHeader
-        eyebrow="Content Architecture"
-        title="Categories & Tags"
-        description="Maintain clean editorial taxonomy for filtering, RSS feeds, and sitemaps."
+        eyebrow="Content & Catalog Architecture"
+        title="Unified Taxonomy"
+        description="Manage editorial blog categories, article tags, and marketplace package categories from one place."
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="df-card space-y-5 p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
-            <FolderPlus className="h-4 w-4 text-[var(--accent)]" /> Categories ({categories.length})
+            <FolderPlus className="h-4 w-4 text-[var(--accent)]" /> Blog Categories ({categories.length})
           </h2>
           <form onSubmit={(e) => void createCategory(e)} className="space-y-3">
-            <input
-              required
-              value={catName}
-              onChange={(e) => setCatName(e.target.value)}
-              placeholder="New category name"
-              className="df-input"
-            />
-            <input
-              value={catDesc}
-              onChange={(e) => setCatDesc(e.target.value)}
-              placeholder="Short description (optional)"
-              className="df-input"
-            />
+            <input required value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="New category name" className="df-input" />
+            <input value={catDesc} onChange={(e) => setCatDesc(e.target.value)} placeholder="Short description (optional)" className="df-input" />
             <Button type="submit" variant="primary" size="sm">Add Category</Button>
           </form>
 
@@ -781,16 +767,15 @@ export function TaxonomyPage() {
               <div key={cat.id} className="flex items-center justify-between py-2.5">
                 <div>
                   <p className="text-sm font-semibold text-[var(--text-primary)]">{cat.name}</p>
-                  <p className="font-mono text-xs text-[var(--text-muted)]">/{cat.slug}</p>
+                  <p className="font-mono text-xs text-[var(--text-muted)]">
+                    /{cat.slug} · {cat.posts_count ?? 0} posts
+                  </p>
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={async () => {
-                    await api.delete(`/dashboard/categories/${cat.id}`);
-                    notify('Category deleted.', 'info');
-                    await loadTaxonomy();
-                  }}
+                  aria-label={`Delete category ${cat.name}`}
+                  onClick={() => setDeleteTarget({ kind: 'category', id: cat.id, name: cat.name })}
                 >
                   <Trash2 className="h-3.5 w-3.5 text-[var(--danger-ink)]" />
                 </Button>
@@ -801,16 +786,10 @@ export function TaxonomyPage() {
 
         <div className="df-card space-y-5 p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
-            <TagIcon className="h-4 w-4 text-[var(--accent)]" /> Tags ({tags.length})
+            <TagIcon className="h-4 w-4 text-[var(--accent)]" /> Article Tags ({tags.length})
           </h2>
           <form onSubmit={(e) => void createTag(e)} className="flex gap-2">
-            <input
-              required
-              value={tagName}
-              onChange={(e) => setTagName(e.target.value)}
-              placeholder="New tag name"
-              className="df-input flex-1"
-            />
+            <input required value={tagName} onChange={(e) => setTagName(e.target.value)} placeholder="New tag name" className="df-input flex-1" />
             <Button type="submit" variant="primary" size="sm">Add Tag</Button>
           </form>
 
@@ -823,11 +802,7 @@ export function TaxonomyPage() {
                 #{tag.name}
                 <button
                   type="button"
-                  onClick={async () => {
-                    await api.delete(`/dashboard/tags/${tag.id}`);
-                    notify('Tag deleted.', 'info');
-                    await loadTaxonomy();
-                  }}
+                  onClick={() => setDeleteTarget({ kind: 'tag', id: tag.id, name: `#${tag.name}` })}
                   className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--danger-ink)]"
                   aria-label={`Delete tag ${tag.name}`}
                 >
@@ -838,6 +813,51 @@ export function TaxonomyPage() {
           </div>
         </div>
       </div>
+
+      {/* Marketplace Product Categories */}
+      <div className="df-card space-y-5 p-6">
+        <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
+          <Package className="h-4 w-4 text-[var(--accent)]" /> Marketplace Package Categories ({productCategories.length})
+        </h2>
+        <form onSubmit={(e) => void createProductCategory(e)} className="grid gap-3 sm:grid-cols-3">
+          <input required value={prodCatName} onChange={(e) => setProdCatName(e.target.value)} placeholder="e.g. Starter Kits" className="df-input" />
+          <input value={prodCatDesc} onChange={(e) => setProdCatDesc(e.target.value)} placeholder="Short description (optional)" className="df-input" />
+          <div>
+            <Button type="submit" variant="primary" size="sm" className="h-full">Add Marketplace Category</Button>
+          </div>
+        </form>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {productCategories.map((pc) => (
+            <div key={pc.id} className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{pc.name}</p>
+                <p className="font-mono text-xs text-[var(--text-muted)]">
+                  /{pc.slug} · {pc.products_count ?? 0} packages
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Delete marketplace category ${pc.name}`}
+                onClick={() => setDeleteTarget({ kind: 'product-category', id: pc.id, name: pc.name })}
+              >
+                <Trash2 className="h-3.5 w-3.5 text-[var(--danger-ink)]" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete taxonomy term?"
+        description={deleteTarget ? `Remove "${deleteTarget.name}"? Linked posts or packages will become uncategorized.` : ''}
+        confirmLabel="Delete"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }

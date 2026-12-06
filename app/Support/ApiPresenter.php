@@ -42,13 +42,9 @@ final class ApiPresenter
         if ($includePermissions) {
             $payload['permissions'] = array_map(
                 static fn (AccountPermission $p): string => $p->value,
-                $user->role->permissions(),
+                $user->resolvedPermissions(),
             );
-            $payload['dashboard_path'] = match ($user->role->value) {
-                'admin' => '/admin',
-                'seller' => '/seller',
-                default => '/dashboard',
-            };
+            $payload['dashboard_path'] = '/dashboard';
         }
 
         return $payload;
@@ -250,7 +246,7 @@ final class ApiPresenter
             'stripe' => ['secret_key', 'webhook_secret'],
             'sslcommerz' => ['store_password'],
             'bkash' => ['app_secret', 'password'],
-            'nagad' => ['merchant_private_key', 'pg_public_key'],
+            'nagad' => ['merchant_private_key', 'nagad_public_key'],
             default => [],
         };
 

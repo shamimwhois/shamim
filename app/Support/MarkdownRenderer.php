@@ -442,8 +442,16 @@ class MarkdownRenderer
             return false;
         }
 
-        // Reject protocol-relative URLs (//evil.com) and backslash tricks.
-        if (str_starts_with($trimmed, '//') || str_starts_with($trimmed, '\\')) {
+        // Reject protocol-relative URLs (//evil.com) and backslash tricks (\, /\evil.com, /%5Cevil.com).
+        $normalizedPrefix = rawurldecode($trimmed);
+        if (
+            str_starts_with($trimmed, '//')
+            || str_starts_with($trimmed, '\\')
+            || str_starts_with($trimmed, '/\\')
+            || str_starts_with($normalizedPrefix, '//')
+            || str_starts_with($normalizedPrefix, '\\')
+            || str_starts_with($normalizedPrefix, '/\\')
+        ) {
             return false;
         }
 

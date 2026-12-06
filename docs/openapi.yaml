@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: DevFolio v3 REST API
-  version: 3.1.0
+  version: 3.2.0
   description: >
     Complete JSON REST API powering the DevFolio v3 React 19 + TypeScript SPA and headless CLI/CI clients.
-    Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token).
+    Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token)
+    with a live database-backed RBAC Permission Rules engine (PermissionRegistry).
 servers:
   - url: /api/v1
     description: Relative v1 API base path
@@ -28,7 +29,7 @@ paths:
           description: Healthy runtime telemetry
   /bootstrap:
     get:
-      summary: Initial SPA hydration (site config, authenticated user, cart count, enabled gateways)
+      summary: Initial SPA hydration (site config, authenticated user + resolved RBAC permissions, cart count, enabled gateways)
       tags: [System]
       responses:
         '200':
@@ -42,32 +43,90 @@ paths:
           description: Portfolio payload
   /social:
     get:
-      summary: Verified social channels, dispatches, and recent releases
+      summary: Verified social channels, published dispatches, and recent marketplace releases
       tags: [Portfolio]
       responses:
         '200':
           description: Social hub payload
   /inquiries:
     post:
-      summary: Submit a recruiter or consulting inquiry
+      summary: Submit a recruiter or architecture consulting inquiry (rate-limited)
       tags: [Portfolio]
       responses:
         '201':
           description: Inquiry recorded
+  /posts:
+    get:
+      summary: Paginated published articles with search (?q=), category (?category=), tag (?tag=), and sort filters
+      tags: [Blog]
+      responses:
+        '200':
+          description: Post collection with category & tag facets
+  /posts/{slug}:
+    get:
+      summary: Article detail with server-sanitized HTML, extracted TOC, related posts, and approved comments
+      tags: [Blog]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Article detail
+  /posts/{slug}/comments:
+    post:
+      summary: Submit reader comment (auto-approved if caller holds comment:moderate; otherwise enters pending queue)
+      tags: [Blog]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Comment created
+  /products:
+    get:
+      summary: Published marketplace packages catalog with search, category, pricing, and sort filters
+      tags: [Marketplace]
+      responses:
+        '200':
+          description: Product collection with category facets
+  /products/{slug}:
+    get:
+      summary: Published package detail, capabilities, requirements, ownership status, and live-ready gateways
+      tags: [Marketplace]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Product detail
+  /gateways:
+    get:
+      summary: Real enabled and readiness-verified payment gateways for currency
+      tags: [Commerce]
+      responses:
+        '200':
+          description: Enabled gateways (empty by default under zero-simulation policy)
   /auth/register:
     post:
-      summary: Register a new user account (Argon2id)
+      summary: Register a new user account (Argon2id, normalized lowercase email)
       tags: [Auth]
       responses:
         '201':
           description: Account created
   /auth/login:
     post:
-      summary: Sign in via SPA session cookie and/or issue Bearer token
+      summary: Sign in via SPA session cookie and/or issue finite-TTL Bearer token (constant-time unknown-email check; max 10 tokens)
       tags: [Auth]
       responses:
         '200':
-          description: Authenticated user (+ optional token)
+          description: Authenticated user (+ optional Bearer token)
   /auth/forgot-password:
     post:
       summary: Request password reset email (non-enumerating response)
@@ -77,7 +136,7 @@ paths:
           description: Generic reset dispatch acknowledgement
   /auth/reset-password:
     post:
-      summary: Reset password with signed broker token (revokes active tokens and sessions)
+      summary: Reset password with signed broker token (rotates remember_token and revokes all Sanctum tokens & DB sessions)
       tags: [Auth]
       responses:
         '200':
@@ -92,83 +151,718 @@ paths:
           description: Signed out
   /auth/me:
     get:
-      summary: Return current user profile and resolved RBAC permissions
+      summary: Return current user profile and dynamically resolved RBAC permissions
       tags: [Auth]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
           description: User object
+  /workspace/overview:
+    get:
+      summary: Unified adaptive workspace telemetry returning personal, commerce, and platform slices based on live RBAC permissions
+      tags: [Workspace]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Permission-scoped workspace overview
+  /account/profile:
+    put:
+      summary: Update account name and email (requires current_password when changing email)
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Profile updated
+  /account/password:
+    put:
+      summary: Rotate password (Argon2id), revoke all Sanctum PATs and other DB sessions
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Password updated
   /account/tokens:
     get:
-      summary: List Sanctum Personal Access Tokens
+      summary: List active Sanctum Personal Access Tokens
       tags: [Account]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
           description: Token list
     post:
-      summary: Issue a new Sanctum Bearer token (plaintext returned once)
+      summary: Issue a new Sanctum Bearer token (max 10 active; plaintext returned once)
       tags: [Account]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '201':
           description: Created token
-  /posts:
-    get:
-      summary: Paginated published articles with search, category, tag, and sort filters
-      tags: [Blog]
+  /account/tokens/{tokenId}:
+    delete:
+      summary: Immediately revoke a Sanctum Personal Access Token
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: integer }
       responses:
         '200':
-          description: Post collection
-  /posts/{slug}:
-    get:
-      summary: Article detail with rendered HTML, extracted TOC, related posts, and approved comments
-      tags: [Blog]
+          description: Token revoked
+  /account:
+    delete:
+      summary: Permanently delete own account (password confirmation required; blocks last administrator)
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
-          description: Article detail
-  /products:
+          description: Account deleted
+  /cart:
     get:
-      summary: Published marketplace packages catalog
-      tags: [Marketplace]
-      responses:
-        '200':
-          description: Product collection
-  /gateways:
-    get:
-      summary: Real enabled and readiness-verified payment gateways for currency
+      summary: Retrieve active cart items, saved-for-later items, and monetary totals
       tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
-          description: Enabled gateways (empty by default under zero-simulation policy)
+          description: Cart summary
+    post:
+      summary: Add package to cart or toggle saved_for_later
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Item added or updated
+    delete:
+      summary: Clear active cart
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Cart cleared
+  /cart/{productId}:
+    delete:
+      summary: Remove a specific package from cart or saved list
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Item removed
   /orders:
     get:
-      summary: Buyer orders, invoices, and active licenses
+      summary: Paginated buyer orders, invoices, and active licenses
       tags: [Commerce]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
           description: Order collection
     post:
-      summary: Create order (free, direct, cart, or pay_later)
+      summary: Create order (free, direct, cart, or pay_later) with sequential INV-YYYY-NNNNN invoice
       tags: [Commerce]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '201':
           description: Order created
+  /orders/{orderNumber}:
+    get:
+      summary: Inspect order detail, line items, payments, entitlements, and enabled gateways
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order detail
+  /orders/{orderNumber}/pay:
+    post:
+      summary: Initiate real payment against an enabled & readiness-verified gateway
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Payment initiation response (redirect URL or manual pending verification)
+  /orders/{orderNumber}/cancel:
+    post:
+      summary: Cancel an unpaid pending order (returns 422 if already paid/processing)
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order cancelled
+  /dashboard/overview:
+    get:
+      summary: Author editorial telemetry (posts, views, pending moderation count)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Author overview
+  /dashboard/posts:
+    get:
+      summary: List authored articles (or all articles for post:update-any holders)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Paginated articles
+    post:
+      summary: Create draft or published article (requires post:create; post:publish & post:feature gated)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Article created
+  /dashboard/posts/{id}:
+    get:
+      summary: Retrieve article source Markdown and taxonomy for editing
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Article detail
+    put:
+      summary: Update article metadata and Markdown body (PostPolicy enforced; is_featured gated by post:feature)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Article updated
+    delete:
+      summary: Soft-delete article (PostPolicy enforced)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Article deleted
+  /dashboard/posts/{id}/publish:
+    post:
+      summary: Publish article (requires post:publish)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Article published
+  /dashboard/posts/{id}/unpublish:
+    post:
+      summary: Revert published article to draft (requires post:publish)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Article unpublished
+  /dashboard/posts/{id}/archive:
+    post:
+      summary: Archive article
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Article archived
+  /dashboard/editor/preview:
+    post:
+      summary: Server-sanitized Markdown preview with word and reading-time count
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Sanitized HTML preview
+  /dashboard/editor/ai/capabilities:
+    get:
+      summary: Inspect optional AI editor provider availability (requires post:create)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: AI capabilities
+  /dashboard/editor/ai/preview:
+    post:
+      summary: Server-sanitized Markdown preview via editor service (requires post:create)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Preview HTML
+  /dashboard/editor/ai/generate:
+    post:
+      summary: AI draft generation (requires post:publish, throttle:editor-ai 10/min)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Generated Markdown
+  /dashboard/editor/ai/correct:
+    post:
+      summary: AI technical proofreading (requires post:publish, throttle:editor-ai 10/min)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Corrected Markdown
+  /dashboard/editor/ai/image-prompt:
+    post:
+      summary: AI cover image prompt suggestion (requires post:publish, throttle:editor-ai 10/min)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Image prompt suggestion
+  /dashboard/editor/ai/image:
+    post:
+      summary: AI cover image generation (requires post:publish, throttle:editor-ai-image 3/min)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Generated image payload
+  /dashboard/comments:
+    get:
+      summary: Paginated comment moderation queue (requires comment:moderate)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Comment collection
+  /dashboard/comments/{comment}/approve:
+    post:
+      summary: Approve pending reader comment (requires comment:moderate)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: comment
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Comment approved
+  /dashboard/comments/{comment}/reject:
+    post:
+      summary: Reject reader comment (requires comment:moderate)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: comment
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Comment rejected
+  /dashboard/comments/{comment}:
+    delete:
+      summary: Delete reader comment (requires comment:moderate)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: comment
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Comment deleted
+  /dashboard/taxonomy:
+    get:
+      summary: Retrieve blog categories, tags, and marketplace product categories
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Taxonomy lists
+  /dashboard/categories:
+    post:
+      summary: Create blog category (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Category created
+  /dashboard/categories/{id}:
+    delete:
+      summary: Delete blog category (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Category deleted
+  /dashboard/tags:
+    post:
+      summary: Create blog tag (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Tag created
+  /dashboard/tags/{id}:
+    delete:
+      summary: Delete blog tag (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Tag deleted
+  /dashboard/product-categories:
+    post:
+      summary: Create marketplace product category (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Product category created
+  /dashboard/product-categories/{id}:
+    delete:
+      summary: Delete marketplace product category (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Product category deleted
+  /seller/overview:
+    get:
+      summary: Seller commerce metrics (gross/commission/net revenue, sales, packages)
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Seller overview
+  /seller/products:
+    get:
+      summary: Unified package list supporting ?scope=mine|all|review, ?q=, ?status=, and pending_review_count
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Paginated package list
+    post:
+      summary: Create marketplace package (multipart artifact upload; non-reviewers downgrade published -> submitted)
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Package created
+  /seller/products/{id}:
+    get:
+      summary: Retrieve package for editing (ProductPolicy enforced)
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Package detail
+    post:
+      summary: Update package via multipart/form-data (supports artifact replacement)
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Package updated
+    put:
+      summary: Update package metadata via JSON
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Package updated
+    delete:
+      summary: Delete package (ProductPolicy enforced)
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Package deleted
+  /seller/products/{id}/review:
+    post:
+      summary: Approve (publish) or reject (return to draft) a submitted package (requires product:review)
+      tags: [Packages]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Package review decision applied
   /admin/overview:
     get:
-      summary: Platform telemetry and live PHP 8.5 runtime metrics
+      summary: Platform telemetry and live PHP 8.5 runtime metrics (requires admin:access)
       tags: [Admin]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
           description: Admin overview
-  /admin/payments/{driver}:
-    put:
-      summary: Configure encrypted real credentials for stripe, sslcommerz, bkash, nagad, or manual
+  /admin/users:
+    get:
+      summary: Searchable, paginated user directory (requires user:manage)
       tags: [Admin]
       security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
       responses:
         '200':
+          description: User list
+  /admin/users/{user}/role:
+    patch:
+      summary: Update user role (requires role:manage; enforces UserPolicy & peer-admin / last-admin protection)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: User role updated
+  /admin/users/{user}:
+    delete:
+      summary: Delete user account (requires user:manage; blocks self, peer admins, and last administrator)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: User deleted
+  /admin/rbac:
+    get:
+      summary: Inspect full RBAC Permission Rules Matrix (roles, permission groups, defaults, custom overrides, locked admin keys)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: RBAC matrix
+  /admin/rbac/roles/{role}:
+    put:
+      summary: Update live permission rules for user, seller, or admin role (enforces anti-lockout admin core keys)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema: { type: string, enum: [user, seller, admin] }
+      responses:
+        '200':
+          description: Role permission rules updated
+  /admin/rbac/reset:
+    post:
+      summary: Reset all custom RBAC permission overrides back to enum defaults
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: RBAC defaults restored
+  /admin/orders:
+    get:
+      summary: Searchable, paginated platform orders ledger (requires sale:view-any)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Order list
+  /admin/orders/{orderNumber}/verify-manual:
+    post:
+      summary: Verify manual bank/MFS transfer and issue license entitlements (requires order:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order verified and marked paid
+  /admin/orders/{orderNumber}/refund:
+    post:
+      summary: Refund paid order and automatically revoke license entitlements (requires refund:process)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order refunded
+  /admin/orders/{orderNumber}/cancel:
+    post:
+      summary: Cancel pending or processing manual order (requires order:manage; returns 422 on non-cancellable states)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order cancelled
+  /admin/payments:
+    get:
+      summary: Inspect all 5 real payment gateways, readiness diagnostics, and masked secret indicators (requires payment:configure)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Payment gateway list
+  /admin/payments/{driver}:
+    put:
+      summary: Configure AES-256 encrypted real credentials with strict per-driver key allowlists (requires payment:configure)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: driver
+          in: path
+          required: true
+          schema: { type: string, enum: [stripe, sslcommerz, bkash, nagad, manual] }
+      responses:
+        '200':
           description: Gateway configuration updated
+  /admin/inquiries:
+    get:
+      summary: Paginated recruiter & consulting inquiries inbox (requires inquiry:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Inquiry list
+  /admin/inquiries/{inquiry}:
+    patch:
+      summary: Update inquiry status and internal admin notes (requires inquiry:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: inquiry
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Inquiry updated
+    delete:
+      summary: Delete inquiry record (requires inquiry:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: inquiry
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Inquiry deleted
+  /admin/settings:
+    get:
+      summary: Read site branding, availability, CV manager state, and billing settings (requires settings:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Site settings
+    put:
+      summary: Update site settings and HTTPS-only external CV URL (requires settings:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Settings saved
+  /admin/settings/cv:
+    post:
+      summary: Upload genuine %PDF- resume into private storage (requires settings:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: CV PDF uploaded
+    delete:
+      summary: Remove uploaded CV PDF and revert to web Resume mode (requires settings:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: CV PDF removed

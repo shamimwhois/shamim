@@ -90,16 +90,31 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by((string) ($user !== null ? $user->id : $request->ip()));
         });
 
-        RateLimiter::for('auth', function (Request $request): Limit {
+        RateLimiter::for('auth', function (Request $request): array {
             $email = strtolower(trim((string) $request->input('email', '')));
 
-            return Limit::perMinute(10)->by($email.'|'.$request->ip());
+            return [
+                Limit::perMinute(10)->by($email.'|'.$request->ip()),
+                Limit::perMinute(30)->by((string) $request->ip()),
+            ];
         });
 
         RateLimiter::for('public-writes', function (Request $request): Limit {
             $user = $request->user();
 
             return Limit::perMinute(12)->by((string) ($user !== null ? $user->id : $request->ip()));
+        });
+
+        RateLimiter::for('editor-ai', function (Request $request): Limit {
+            $user = $request->user();
+
+            return Limit::perMinute(10)->by('ai:'.($user !== null ? $user->id : $request->ip()));
+        });
+
+        RateLimiter::for('editor-ai-image', function (Request $request): Limit {
+            $user = $request->user();
+
+            return Limit::perMinute(3)->by('ai-img:'.($user !== null ? $user->id : $request->ip()));
         });
     }
 }

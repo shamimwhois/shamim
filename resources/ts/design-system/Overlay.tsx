@@ -1,5 +1,6 @@
 import React, { Component, useEffect } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ChevronRight, X } from 'lucide-react';
 import { Button } from './Primitives';
 import type { PaginationMeta } from '@/types/api';
 
@@ -91,6 +92,81 @@ export function ConfirmDialog({
   );
 }
 
+export function Breadcrumbs({
+  items,
+  className = '',
+}: {
+  items: Array<{ label: string; to?: string }>;
+  className?: string;
+}) {
+  return (
+    <nav aria-label="Breadcrumb" className={`flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--text-muted)] ${className}`}>
+      {items.map((item, idx) => (
+        <React.Fragment key={`${item.label}-${idx}`}>
+          {idx > 0 && <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
+          {item.to && idx < items.length - 1 ? (
+            <Link to={item.to} className="transition-colors hover:text-[var(--accent)]">
+              {item.label}
+            </Link>
+          ) : (
+            <span className="text-[var(--text-primary)] font-medium">{item.label}</span>
+          )}
+        </React.Fragment>
+      ))}
+    </nav>
+  );
+}
+
+export function Tabs<T extends string>({
+  value,
+  onChange,
+  items,
+  className = '',
+}: {
+  value: T;
+  onChange: (next: T) => void;
+  items: Array<{ value: T; label: string; count?: number }>;
+  className?: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      className={`inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1 ${className}`}
+    >
+      {items.map((item) => {
+        const active = item.value === value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.value)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+              active
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span>{item.label}</span>
+            {typeof item.count === 'number' && (
+              <span
+                className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                  active
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                }`}
+              >
+                {item.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Skeleton({ className = '' }: { className?: string }) {
   return <div aria-hidden="true" className={`animate-pulse rounded-lg bg-[var(--bg-subtle)] ${className}`} />;
 }
@@ -106,6 +182,66 @@ export function CardGridSkeleton({ count = 3 }: { count?: number }) {
           <Skeleton className="h-4 w-1/2" />
         </div>
       ))}
+    </div>
+  );
+}
+
+export function StatGridSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className="df-card space-y-2.5 p-5">
+          <Skeleton className="h-3.5 w-24" />
+          <Skeleton className="h-7 w-20" />
+          <Skeleton className="h-3 w-32" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TableSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="df-card divide-y divide-[var(--border-hairline)] overflow-hidden">
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="flex items-center justify-between gap-4 px-5 py-4">
+          <div className="space-y-2 flex-1">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-3 w-72 max-w-full" />
+          </div>
+          <Skeleton className="h-8 w-24 shrink-0" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ArticleSkeleton() {
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <Skeleton className="h-4 w-40" />
+      <div className="mt-6 grid gap-10 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-8">
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-10 w-5/6" />
+          <Skeleton className="h-6 w-3/4" />
+          <div className="space-y-3 pt-6">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-32 w-full" />
+            <Skeleton className="h-4 w-5/6" />
+          </div>
+        </div>
+        <div className="space-y-4 lg:col-span-4">
+          <div className="df-card space-y-3 p-5">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-4/5" />
+            <Skeleton className="h-3.5 w-5/6" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -140,16 +276,22 @@ export function Pagination({
 }
 
 export class ErrorBoundary extends Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; resetKey?: string },
   { hasError: boolean; message: string }
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: { children: React.ReactNode; resetKey?: string }) {
     super(props);
     this.state = { hasError: false, message: '' };
   }
 
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, message: error.message || 'Unexpected rendering error.' };
+  }
+
+  override componentDidUpdate(prevProps: { resetKey?: string }) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: '' });
+    }
   }
 
   override render() {
@@ -161,8 +303,8 @@ export class ErrorBoundary extends Component<
             <h2 className="mt-3 text-lg font-bold text-[var(--text-primary)]">View Recovery</h2>
             <p className="mt-1.5 text-sm text-[var(--text-secondary)]">{this.state.message}</p>
             <div className="mt-5 flex justify-center gap-2.5">
-              <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
-                Reload View
+              <Button variant="primary" size="sm" onClick={() => this.setState({ hasError: false, message: '' })}>
+                Retry View
               </Button>
               <Button variant="secondary" size="sm" onClick={() => window.location.assign('/')}>
                 Back to Home

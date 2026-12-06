@@ -184,6 +184,17 @@ class NagadDriver implements PaymentGatewayDriver
             return new WebhookResult(verified: false, eventId: $refId, eventType: 'nagad.verify', reason: 'Nagad verification API request failed.');
         }
 
+        $expectedMerchantId = trim((string) $gateway->publicValue('merchant_id', ''));
+        $verifiedMerchantId = trim((string) $verify->json('merchantId', ''));
+        if ($expectedMerchantId !== '' && $verifiedMerchantId !== '' && ! hash_equals($expectedMerchantId, $verifiedMerchantId)) {
+            return new WebhookResult(
+                verified: false,
+                eventId: $refId,
+                eventType: 'nagad.merchant_mismatch',
+                reason: 'Nagad verification merchantId does not match configured merchant_id.',
+            );
+        }
+
         // Derive action strictly from Nagad's server-verified response — never trust caller query status or payment_id.
         $verifiedStatus = strtoupper(trim((string) $verify->json('status', '')));
         $action = match (true) {
@@ -207,7 +218,7 @@ class NagadDriver implements PaymentGatewayDriver
 
         return new WebhookResult(
             verified: true,
-            eventId: $refId,
+            eventId: $refId.':'.($verifiedStatus !== '' ? $verifiedStatus : 'UNKNOWN'),
             eventType: 'nagad.'.$verifiedStatus,
             action: $action,
             providerReference: $issuerRef ?? $refId,

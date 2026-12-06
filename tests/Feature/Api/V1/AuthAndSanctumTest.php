@@ -174,13 +174,24 @@ test('reset password updates Argon2id hash, rotates remember token, revokes Sanc
     ])->assertOk();
 });
 
-test('user can update profile and delete their own non-admin account', function () {
+test('user can update profile (requiring current_password for email changes) and delete their own non-admin account', function () {
     $user = User::factory()->create(['name' => 'Old Name', 'email' => 'old@example.com']);
 
+    // Email change without current_password must be rejected (M3)
     $this->actingAs($user)
         ->putJson('/api/v1/account/profile', [
             'name' => 'Updated Name',
             'email' => 'updated@example.com',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('current_password');
+
+    // Providing current_password confirms the email change cleanly
+    $this->actingAs($user)
+        ->putJson('/api/v1/account/profile', [
+            'name' => 'Updated Name',
+            'email' => 'updated@example.com',
+            'current_password' => 'password',
         ])
         ->assertOk()
         ->assertJsonPath('user.name', 'Updated Name')

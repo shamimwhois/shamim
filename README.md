@@ -32,35 +32,35 @@
 
 ## System Architecture
 
-Every user interface surface—public portfolio, ATS resume, technical blog, social hub, marketplace, buyer portal, author studio, seller studio, admin console, and account security—operates exclusively over versioned `/api/v1/*` JSON endpoints. External CLI scripts, CI jobs, and mobile apps consume the exact same contract via Sanctum Bearer Personal Access Tokens.
+Every user interface surface—public portfolio, ATS resume, technical blog, social hub, marketplace, buyer portal, and the **Unified Adaptive Workspace** (merging user, author, seller, and admin capabilities behind live RBAC permission rules)—operates exclusively over versioned `/api/v1/*` JSON endpoints. External CLI scripts, CI jobs, and mobile apps consume the exact same contract via Sanctum Bearer Personal Access Tokens.
 
 ```mermaid
 flowchart LR
   subgraph Client["React 19 + TypeScript (Strict) SPA — Vite 8"]
-    UI["Design System\n(Primitives, FormControls, Overlay, Cmd+K)"]
-    Features["Feature & Workspace Views\n(Portfolio, Blog, Social, Marketplace,\nAuth, Author, Seller, Admin, Settings)"]
+    UI["Design System\n(Primitives, FormControls, Overlay, Tabs,\nBreadcrumbs, Skeletons, Cmd+K)"]
+    Features["Public & Unified Workspace Views\n(Portfolio, Blog + Active TOC + Copyable Code,\nSocial, Marketplace, Commerce, Unified Hub,\nRBAC Rules Matrix, Packages Review Queue)"]
     HttpClient["Typed HTTP Client\n(X-XSRF-TOKEN + AbortController\n+ ApiError Field Mapping)"]
     UI --> Features --> HttpClient
   end
 
   subgraph Edge["HTTP Security & Auth Layer (Laravel 13 / PHP 8.5)"]
     SecHeaders["SecurityHeaders Middleware\n(Strict CSP, HSTS, COOP, no-store)"]
-    Throttle["Rate Limiters\n(api · auth · public-writes)"]
-    Sanctum["Sanctum 4 + AuthenticateWebSession\n(SPA Cookie or Bearer PAT)"]
-    RBAC["Additive Enum RBAC\n(AccountRole · AccountPermission · Policies)"]
+    Throttle["Rate Limiters\n(api · dual auth · public-writes · editor-ai)"]
+    Sanctum["Sanctum 4 + AuthenticateWebSession\n(SPA Cookie or Finite-TTL Bearer PAT)"]
+    RBAC["Live DB-Backed RBAC Engine\n(AccountRole · AccountPermission ·\nPermissionRegistry · Model Policies)"]
     SecHeaders --> Throttle --> Sanctum --> RBAC
   end
 
   subgraph Api["Modular API v1 Controllers"]
-    PubCtrl["Public & Auth\n(Bootstrap, Portfolio, Auth,\nBlog, Marketplace)"]
-    ComCtrl["Commerce & Seller\n(Commerce, Seller)"]
+    PubCtrl["Public & Auth\n(Bootstrap, Portfolio, Auth,\nBlog, Marketplace, WorkspaceOverview)"]
+    ComCtrl["Commerce & Unified Packages\n(Commerce, Seller + Review Queue)"]
     DashCtrl["Dashboard/*\n(Post, CommentModeration, Taxonomy)"]
-    AdmCtrl["Admin/*\n(Overview, User, Order,\nPaymentGateway, Inquiry, Settings)"]
+    AdmCtrl["Admin/*\n(Overview, User, Rbac, Order,\nPaymentGateway, Inquiry, Settings)"]
   end
 
   subgraph Domain["Domain Services & Persistence"]
-    Services["Markdown, ContentCache, OrderService,\nPaymentManager, EntitlementService,\nInvoiceService, CvManager"]
-    DB[("SQLite / MySQL 8\n(Encrypted Sessions &\nAES-256 Gateway Secrets)")]
+    Services["PermissionRegistry, Markdown, ContentCache,\nOrderService, PaymentManager, EntitlementService,\nInvoiceService, CvManager"]
+    DB[("SQLite / MySQL 8\n(Encrypted Sessions, RBAC Rules &\nAES-256 Gateway Secrets)")]
     Storage[("Private Storage\n(CV PDFs & Digital Artifacts)")]
     Gateways["Real Payment Providers\n(Stripe · SSLCommerz · bKash · Nagad · Manual)"]
     Services --> DB
@@ -78,13 +78,13 @@ flowchart LR
 
 | Domain | Key Capabilities |
 | --- | --- |
-| **Senior Portfolio & HR Pipeline** | Pure-CSS 3D system architecture blueprint (`SystemsBlueprint3D`), measurable engineering highlights, deep architectural case studies, ATS-ready `/resume`, **3-mode CV Manager** (private uploaded `%PDF-` with magic-byte validation, verified HTTPS external URL, or web Resume), tracked CV download counter, and recruiter inquiry submission + admin triage (`/admin/inquiries`). |
-| **Technical Publishing Studio** | Searchable & filterable `/blog` with server-sanitized Markdown rendering, automatic Table of Contents, scroll **Reading Progress Bar**, related reading, moderated discussion comments, RSS (`/feed.xml`), XML sitemap (`/sitemap.xml`), live split-pane Markdown preview, draft/publish/archive workflow, and category/tag taxonomy management. |
-| **Unified Social Hub** | Consolidated `/social` hub (with permanent `301` redirect from `/feed`) uniting verified developer profiles, technical dispatches, and recent marketplace releases. |
-| **Digital Marketplace & Commerce** | Filterable storefront (`/marketplace`) with skeleton loaders and pagination, package detail with one-click `CopyButton` for `composer require`, persistent Cart & Save-for-Later, Direct Buy / Pay Later / Free Checkout, sequential `INV-YYYY-NNNNN` printable invoices, automatic license entitlement issuance, private artifact download verification, and Seller Studio (`/seller`) with gross/commission/net analytics. |
-| **Zero-Simulation Real Payments** | 5 real gateway drivers (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual Bank/MFS`), AES-256 encrypted database credentials, webhook signature verification, and strict default-disabled live posture (`is_enabled = false`, `mode = live`, zero mock/fake payment buttons). |
-| **Authentication & Password Recovery** | Argon2id password hashing, stateful SPA cookie sessions + stateless Sanctum Bearer PAT management (up to 10 tokens), **non-enumerating Forgot Password** (`/forgot-password`), **Password Reset** (`/reset-password/:token`) with automatic `remember_token` rotation + full Sanctum token & DB session revocation, password visibility toggle, and 4-level real-time password strength meter. |
-| **Modern UX & Accessibility** | Global `Cmd+K` / `Ctrl+K` RBAC-aware Command Palette, accessible `<ConfirmDialog />` modals (zero native `window.confirm`), inline field validation (`<Field />`), `<ErrorBoundary />`, warm paper-ivory light mode & obsidian-slate dark mode, skip-to-content landmark, and `prefers-reduced-motion` support. |
+| **Senior Portfolio & HR Pipeline** | Editorial landing hero with pure-CSS 3D system architecture blueprint (`SystemsBlueprint3D`), numbered engineering standards, architectural case studies with domain filter counts, hairline career timeline on `/about`, ATS-ready `/resume`, **3-mode CV Manager** (private uploaded `%PDF-` with magic-byte validation, HTTPS-only external URL, or web Resume), tracked CV download counter, and inline-validated recruiter inquiry submission + admin triage (`/admin/inquiries`). |
+| **Technical Publishing Studio** | Searchable & filterable `/blog` with topic + `#tag` filter chips, server-sanitized Markdown rendering, **Copyable Code Blocks** with language bar, **Active TOC scroll-spy highlight**, scroll **Reading Progress Bar**, related reading, moderated discussion comments, RSS (`/feed.xml`), XML sitemap (`/sitemap.xml`), live split-pane Markdown preview, draft/publish/archive workflow, and blog + marketplace taxonomy management. |
+| **Unified Adaptive Workspace & Live RBAC** | Single capability-driven hub (`/dashboard`, with `/seller` and `/admin` unified seamlessly) presenting Personal Activity, Store & Packages, and Platform Governance slices dynamically based on the user's resolved permissions. Powered by a **DB-backed Live RBAC Permission Rules Matrix** (`/admin/users` → *Permission Rules Matrix* tab, `/api/v1/admin/rbac*`) with anti-lockout admin core key protection and one-click reset to enum defaults. |
+| **Unified Storefront Packages & Review Queue** | Filterable storefront (`/marketplace`) with skeletons, breadcrumbs, changelog, and one-click `CopyButton` for `composer require`. Sellers submit packages into a governed `submitted` review queue; reviewers (`product:review`) approve/reject directly inside the unified `/seller/products` workspace (`All Catalog`, `Review Queue`, `My Packages` tabs). Includes persistent Cart, Save-for-Later, sequential `INV-YYYY-NNNNN` printable v3 invoices, automatic license entitlement issuance, and private artifact downloads. |
+| **Zero-Simulation Real Payments** | 5 real gateway drivers (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual Bank/MFS`), AES-256 encrypted database credentials with strict per-driver key allowlists, cryptographic webhook signature & `merchantId` verification, safe redirect origin checks, and strict default-disabled live posture (`is_enabled = false`, `mode = live`, zero mock/fake payment buttons). |
+| **Authentication & Password Recovery** | Argon2id password hashing with constant-time unknown-email login resistance, stateful SPA cookie sessions + finite-TTL Sanctum Bearer PATs (hard 10-token cap), **non-enumerating Forgot Password** (`/forgot-password`), **Password Reset** (`/reset-password/:token`), current-password check on email changes, automatic `remember_token` rotation + full Sanctum PAT & DB session revocation on password change/reset, and 4-level real-time password strength meter. |
+| **Modern UX & Accessibility** | Global `Cmd+K` / `Ctrl+K` RBAC-aware Command Palette with full arrow-key navigation, accessible `<ConfirmDialog />` modals on every destructive/financial action (zero native `window.confirm`), `<Breadcrumbs />`, `<Tabs />`, route-aware `<ErrorBoundary />`, `:focus-visible` emerald focus rings, warm paper-ivory light mode & obsidian-slate dark mode, skip-to-content landmark, and `prefers-reduced-motion` support. |
 
 ---
 
@@ -97,7 +97,7 @@ flowchart LR
 | **Frontend Library** | React + TypeScript | **React 19** + **TypeScript 5.8** (`strict: true`, zero `any`) |
 | **Routing & Styling** | React Router + Tailwind CSS | **React Router v7** (`React.lazy` code splitting) + **Tailwind CSS v4** |
 | **Bundler** | Vite (Rolldown) | **Vite 8** with manual vendor/icon chunking (`vite.config.js`) |
-| **API Specification** | OpenAPI | **OpenAPI 3.1.0** (`docs/openapi.yaml`) + `docs/API.md` |
+| **API Specification** | OpenAPI | **OpenAPI 3.1.0** (`docs/openapi.yaml` — 100% route coverage) + `docs/API.md` |
 | **Database** | SQLite / MySQL | SQLite 3 locally & in CI; MySQL 8 in production |
 | **Quality & Testing** | Pest + Larastan + Pint | **Pest 4**, **Larastan Level 7**, **Laravel Pint**, `tsc --noEmit` |
 
@@ -110,7 +110,7 @@ flowchart LR
 ```text
 app/
 ├── Console/Commands/            # orders:expire-stale scheduler command
-├── Enums/                       # AccountRole, AccountPermission, PostStatus, OrderStatus, PaymentGatewayDriver...
+├── Enums/                       # AccountRole, AccountPermission (20 granular keys), PostStatus, OrderStatus, PaymentGatewayDriver...
 ├── Http/
 │   ├── Controllers/
 │   │   ├── Api/V1/
@@ -119,26 +119,28 @@ app/
 │   │   │   │   ├── OrderController.php
 │   │   │   │   ├── OverviewController.php
 │   │   │   │   ├── PaymentGatewayController.php
+│   │   │   │   ├── RbacController.php
 │   │   │   │   ├── SettingsController.php
 │   │   │   │   └── UserController.php
-│   │   │   ├── Dashboard/       # Single-responsibility author studio controllers
+│   │   │   ├── Dashboard/       # Single-responsibility publishing controllers
 │   │   │   │   ├── CommentModerationController.php
 │   │   │   │   ├── PostController.php
 │   │   │   │   └── TaxonomyController.php
-│   │   │   ├── AuthController.php        # register, login, logout, me, forgot/reset password, profile, PATs
+│   │   │   ├── AuthController.php             # register, login, logout, me, forgot/reset password, profile, PATs
 │   │   │   ├── BlogController.php
 │   │   │   ├── BootstrapController.php
 │   │   │   ├── CommerceController.php
 │   │   │   ├── MarketplaceController.php
 │   │   │   ├── PortfolioController.php
-│   │   │   └── SellerController.php
+│   │   │   ├── SellerController.php           # unified package CRUD + reviewer approval workflow
+│   │   │   └── WorkspaceOverviewController.php # capability-driven unified hub telemetry
 │   │   ├── Commerce/            # Invoice HTML/download, entitled artifact downloads, payment callbacks/webhooks
 │   │   └── ...                  # SpaController, CvDownloadController, FeedController, SitemapController
-│   ├── Middleware/              # SecurityHeaders, AuthenticateWebSession, EnsureUserHasPermission, EnsureUserHasRole
-│   └── Presenters/              # ApiPresenter (strictly typed API payload projection)
+│   └── Middleware/              # SecurityHeaders, AuthenticateWebSession, EnsureUserHasPermission, EnsureUserHasRole
 ├── Models/                      # User, Post, Category, Tag, Comment, Product, Order, Payment, Entitlement, ContactInquiry...
-├── Policies/                    # PostPolicy, CommentPolicy, ProductPolicy, OrderPolicy
-└── Services/                    # PaymentManager + 5 real drivers, OrderService, EntitlementService, ContentCache, MarkdownService...
+├── Policies/                    # PostPolicy, CommentPolicy, ProductPolicy, OrderPolicy, UserPolicy
+├── Services/                    # PermissionRegistry, PaymentManager + 5 real drivers, OrderService, EntitlementService, ContentCache, CvManager...
+└── Support/                     # ApiPresenter, MarkdownRenderer (strict URL & HTML sanitization)
 ```
 
 ### Frontend (`resources/ts/`)
@@ -146,25 +148,28 @@ app/
 ```text
 resources/ts/
 ├── design-system/               # Reusable, accessible UI foundation
-│   ├── CommandPalette.tsx       # Cmd+K / Ctrl+K RBAC-aware quick switcher
+│   ├── CommandPalette.tsx       # Cmd+K / Ctrl+K RBAC-aware switcher with arrow-key navigation
 │   ├── FormControls.tsx         # Field (inline errors), PasswordInput (show/hide + strength meter)
-│   ├── Overlay.tsx              # Modal, ConfirmDialog, Skeleton, CardGridSkeleton, Pagination, ErrorBoundary
+│   ├── Overlay.tsx              # Modal, ConfirmDialog, Breadcrumbs, Tabs, Skeletons, Pagination, route-aware ErrorBoundary
 │   ├── Primitives.tsx           # Button, Badge, StatCard, Alert, CopyButton, SectionHeader, EmptyState, PageLoader
 │   └── index.ts                 # Barrel exports
 ├── shared/
 │   ├── api/client.ts            # Typed fetch client (X-XSRF-TOKEN, AbortSignal, ApiError.fieldMap())
 │   └── hooks/useAsync.ts        # useResource<T>, useDebouncedValue, useDocumentTitle, useKeyboardShortcut
-├── features/                    # Cohesive feature modules
-│   ├── auth/AuthFeature.tsx     # Login, Register, Forgot Password, Reset Password
-│   ├── commerce/CommerceFeature.tsx      # Cart, Checkout, Buyer Orders
-│   └── marketplace/MarketplaceFeature.tsx # Marketplace Catalog & Package Detail
+├── features/                    # Cohesive domain modules
+│   ├── auth/AuthFeature.tsx     # Login, Register, Forgot Password, Reset Password (safe relative redirects)
+│   ├── commerce/CommerceFeature.tsx       # Cart, Checkout (safe payment redirect), Buyer Orders
+│   ├── marketplace/MarketplaceFeature.tsx # Marketplace Catalog & Package Detail
+│   └── workspace/
+│       ├── UnifiedWorkspaceHub.tsx        # Single capability-driven User + Seller + Admin workspace hub
+│       └── PermissionRulesPanel.tsx       # Interactive live RBAC Permission Rules Matrix UI
 ├── components/
-│   ├── layout/                  # PublicLayout (skip-link + Cmd+K), WorkspaceLayout (sidebar + Cmd+K)
+│   ├── layout/                  # PublicLayout (skip-link + Cmd+K), WorkspaceLayout (unified RBAC sidebar + breadcrumbs)
 │   └── ui/SystemsBlueprint3D.tsx
 ├── pages/                       # Public Portfolio/About/Resume/Blog/Social, Dashboard, Seller, Admin, AccountSettings
-├── context/AppContext.tsx       # Global auth/site/theme/cart/toast state
+├── context/AppContext.tsx       # Global auth/site/theme/cart/toast state (strict server-resolved permissions)
 ├── types/api.ts                 # Strict TypeScript contracts for every /api/v1/* response
-├── App.tsx                      # Lazy-loaded routes wrapped in ErrorBoundary & RBAC guards
+├── App.tsx                      # Lazy-loaded routes wrapped in route-aware ErrorBoundary & RBAC guards
 └── main.tsx                     # React 19 entry point
 ```
 
@@ -287,13 +292,13 @@ Every payment gateway ships **strictly disabled** (`is_enabled = false`, `mode =
 
 | Security Control | Implementation |
 | --- | --- |
-| **Password Cryptography** | Argon2id (`HASHING_DRIVER=argon2id`), minimum strength enforcement, and real-time client strength feedback. |
-| **Anti-Enumeration Password Recovery** | `POST /api/v1/auth/forgot-password` returns an identical `200 OK` message regardless of whether the email exists. Resetting via `POST /api/v1/auth/reset-password` rotates `remember_token` and revokes **all** Sanctum tokens and database sessions. |
-| **Sanctum & Session Hardening** | Encrypted DB sessions, `AuthenticateWebSession` pinned explicitly to the `web` guard (Octane/Sanctum-safe), and password-change invalidation of other active sessions. |
+| **Password Cryptography** | Argon2id (`HASHING_DRIVER=argon2id`), constant-time unknown-email login resistance, current-password verification on email changes, and real-time 4-level client strength feedback. |
+| **Anti-Enumeration Password Recovery** | `POST /api/v1/auth/forgot-password` returns an identical `200 OK` message regardless of whether the email exists. Resetting via `POST /api/v1/auth/reset-password` returns generic errors, rotates `remember_token`, and revokes **all** Sanctum tokens and database sessions. |
+| **Sanctum & Session Hardening** | Encrypted DB sessions, finite-TTL Sanctum PATs (`SANCTUM_TOKEN_EXPIRATION`, 30-day default, hard 10-token cap), `AuthenticateWebSession` pinned explicitly to `web`, and full PAT + sibling session revocation on password rotation. |
 | **Strict HTTP Headers** | `SecurityHeaders` enforces strict CSP (no `'unsafe-eval'` outside local HMR), HSTS (when HTTPS), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, and `Cache-Control: no-store` on authenticated `/api/v1/*` routes. |
-| **Authorization & IDOR Prevention** | Additive enum-derived RBAC (`AccountRole` → `AccountPermission`), route middleware (`permission:*`, `role:*`), model policies (`PostPolicy`, `ProductPolicy`, `OrderPolicy`, `CommentPolicy`), and last-administrator deletion/demotion lock. |
-| **Input, Upload & SSRF Guards** | Strict Markdown HTML sanitization (`html_input => strip`, `allow_unsafe_links => false`), private `%PDF-` magic-byte validation on CV uploads (served with CSP `sandbox`), private disk isolation for digital artifacts, and SSRF-safe HTTPS URL validation blocking private/loopback IP ranges. |
-| **Penetration Testing Suite** | Automated `PenetrationHardeningTest`, `ZeroSimulationPaymentTest`, `AuthAndSanctumTest`, and `ApiV1EndToEndTest` run on every commit. |
+| **Live RBAC & IDOR Prevention** | DB-backed dynamic RBAC rules (`PermissionRegistry` over `AccountRole` → 20 granular `AccountPermission` keys) with anti-lockout admin core guards, route middleware (`permission:*`, `role:*`), model policies (`PostPolicy`, `ProductPolicy`, `OrderPolicy`, `CommentPolicy`, `UserPolicy`), seller review gating, and peer/last-administrator protection. |
+| **Input, Upload & SSRF Guards** | Strict Markdown HTML & percent-encoded protocol-relative URL (`/%5C`) sanitization, strict Composer package regex validation, per-driver gateway credential allowlists, private `%PDF-` magic-byte validation on CV uploads (served with CSP `sandbox`), HTTPS-only external CV URLs, private disk isolation for digital artifacts, and SSRF-safe URL validation. |
+| **Penetration Testing Suite** | Automated `RbacAndSecurityHardeningTest`, `PenetrationHardeningTest`, `ZeroSimulationPaymentTest`, `AuthAndSanctumTest`, and `ApiV1EndToEndTest` run on every commit. |
 
 ---
 
@@ -354,12 +359,12 @@ See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for full Hostinger secret setup, 
 | Document | Purpose |
 | --- | --- |
 | [`docs/API.md`](docs/API.md) | Complete `/api/v1/*` JSON REST API reference & authentication guide |
-| [`docs/openapi.yaml`](docs/openapi.yaml) | Machine-readable **OpenAPI 3.1.0** specification |
+| [`docs/openapi.yaml`](docs/openapi.yaml) | Machine-readable **OpenAPI 3.1.0** specification (100% endpoint coverage) |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | PHP 8.5 CI/CD, Auto-PR workflow, Hostinger zero-downtime deploy & rollback |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Domain boundaries, caching strategy, and architectural decisions |
 | [`docs/SCHEMA.md`](docs/SCHEMA.md) & [`docs/ERD.md`](docs/ERD.md) | Database tables, composite indexes, and entity relationships |
-| [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Additive enum-derived RBAC matrix (`AccountRole`, `AccountPermission`) |
-| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v3.1.0`, `v3.0.0`, `v2.0.0`, `v1.0.0`) |
+| [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Live DB-backed RBAC matrix (`AccountRole`, `AccountPermission`, `PermissionRegistry`) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v3.2.0`, `v3.1.0`, `v3.0.0`, `v2.0.0`, `v1.0.0`) |
 
 ---
 

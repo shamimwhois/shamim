@@ -12,38 +12,75 @@ import {
   CopyButton,
   EmptyState,
   PageLoader,
+  Pagination,
   SectionHeader,
+  TableSkeleton,
   formatDate,
   statusTone,
 } from '@/design-system';
-import type { CartResponse, OrderRecord, PublicGateway } from '@/types/api';
+import type { CartResponse, OrderRecord, PaginationMeta, PublicGateway } from '@/types/api';
+
+function isSafePaymentRedirect(url: string): boolean {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.origin === window.location.origin) return true;
+    return parsed.protocol === 'http:' && parsed.hostname === 'sandbox.mynagad.com';
+  } catch {
+    return false;
+  }
+}
 
 export function CartPage() {
   useDocumentTitle('Shopping Cart');
   const navigate = useNavigate();
   const { setCartCount, notify } = useApp();
-  const { data: cart, loading, reload } = useResource<CartResponse>('/cart');
+  const { data: cart, loading, error, reload } = useResource<CartResponse>('/cart');
   const [busy, setBusy] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
 
   useEffect(() => {
     if (cart) setCartCount(cart.summary.count);
   }, [cart, setCartCount]);
 
   const removeItem = async (productId: number) => {
-    const res = await api.delete<{ message: string; cart_count: number }>(`/cart/${productId}`);
-    setCartCount(res.cart_count);
-    notify(res.message, 'info');
-    reload();
+    try {
+      const res = await api.delete<{ message: string; cart_count: number }>(`/cart/${productId}`);
+      setCartCount(res.cart_count);
+      notify(res.message, 'info');
+      reload();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Could not remove item.', 'error');
+    }
+  };
+
+  const clearCart = async () => {
+    setBusy(true);
+    try {
+      const res = await api.delete<{ message: string }>('/cart');
+      setCartCount(0);
+      setClearOpen(false);
+      notify(res.message, 'info');
+      reload();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Could not clear cart.', 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const moveItem = async (productId: number, savedForLater: boolean) => {
-    const res = await api.post<{ message: string; cart_count: number }>('/cart', {
-      product_id: productId,
-      saved_for_later: savedForLater,
-    });
-    setCartCount(res.cart_count);
-    notify(res.message);
-    reload();
+    try {
+      const res = await api.post<{ message: string; cart_count: number }>('/cart', {
+        product_id: productId,
+        saved_for_later: savedForLater,
+      });
+      setCartCount(res.cart_count);
+      notify(res.message);
+      reload();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Could not update cart.', 'error');
+    }
   };
 
   const checkout = async (flow: 'cart' | 'pay_later') => {
@@ -60,7 +97,14 @@ export function CartPage() {
     }
   };
 
-  if (loading || !cart) return <PageLoader label="Loading cart..." />;
+  if (loading) return <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6"><TableSkeleton rows={4} /></div>;
+  if (error || !cart) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+        <Alert tone="danger" title="Could not load cart">{error ?? 'Please try again.'}</Alert>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
@@ -68,7 +112,16 @@ export function CartPage() {
         eyebrow="Commerce"
         title="Shopping Cart"
         description="Review selected packages, move items to Saved for Later, or issue an official invoice."
-        action={<Link to="/marketplace"><Button variant="secondary" size="sm">Continue Browsing</Button></Link>}
+        action={
+          <div className="flex items-center gap-2">
+            {cart.items.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => setClearOpen(true)}>
+                <Trash2 className="h-3.5 w-3.5" /> Clear Cart
+              </Button>
+            )}
+            <Link to="/marketplace"><Button variant="secondary" size="sm">Continue Browsing</Button></Link>
+          </div>
+        }
       />
 
       {cart.items.length === 0 ? (
@@ -91,7 +144,7 @@ export function CartPage() {
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{item.product.formatted_price}</span>
                   <Button variant="ghost" size="sm" onClick={() => void moveItem(item.product_id, true)}>Save later</Button>
-                  <Button variant="danger" size="sm" onClick={() => void removeItem(item.product_id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  <Button variant="danger" size="sm" aria-label={`Remove ${item.product.name}`} onClick={() => void removeItem(item.product_id)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>
             ))}
@@ -126,13 +179,23 @@ export function CartPage() {
                 </div>
                 <div className="flex gap-2">
                   <Button variant="secondary" size="sm" onClick={() => void moveItem(item.product_id, false)}>Move to Cart</Button>
-                  <Button variant="ghost" size="sm" onClick={() => void removeItem(item.product_id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  <Button variant="ghost" size="sm" aria-label={`Remove ${item.product.name}`} onClick={() => void removeItem(item.product_id)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={clearOpen}
+        title="Clear shopping cart?"
+        description="Remove all active packages from your cart? Items in Saved for Later will not be affected."
+        confirmLabel="Clear Cart"
+        loading={busy}
+        onConfirm={clearCart}
+        onClose={() => !busy && setClearOpen(false)}
+      />
     </div>
   );
 }
@@ -191,7 +254,13 @@ export function CheckoutPage() {
       );
       setData((prev) => (prev ? { ...prev, order: res.order } : prev));
       notify(res.message);
-      if (res.redirect_url) window.location.assign(res.redirect_url);
+      if (res.redirect_url) {
+        if (isSafePaymentRedirect(res.redirect_url)) {
+          window.location.assign(res.redirect_url);
+        } else {
+          notify('Blocked unsafe payment redirect URL.', 'error');
+        }
+      }
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Payment initiation failed.', 'error');
     } finally {
@@ -218,10 +287,13 @@ export function CheckoutPage() {
           <h1 className="mt-1 font-mono text-2xl font-bold text-[var(--text-primary)]">{order.order_number}</h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">Invoice {order.invoice_number} · Issued {formatDate(order.created_at)}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
           <a href={order.invoice_url} target="_blank" rel="noopener noreferrer">
             <Button variant="secondary" size="sm"><FileText className="h-3.5 w-3.5" /> Printable Invoice</Button>
+          </a>
+          <a href={order.invoice_download_url}>
+            <Button variant="ghost" size="sm"><Download className="h-3.5 w-3.5" /> Download HTML</Button>
           </a>
         </div>
       </div>
@@ -366,10 +438,15 @@ export function CheckoutPage() {
 
 export function BuyerOrdersPage() {
   useDocumentTitle('My Orders & Licenses');
-  const { data, loading } = useResource<{ data: OrderRecord[] }>('/orders');
+  const [page, setPage] = useState(1);
+  const { data, loading, error } = useResource<{ data: OrderRecord[]; meta: PaginationMeta }>(
+    `/orders${page > 1 ? `?page=${page}` : ''}`,
+  );
   const orders = data?.data ?? [];
+  const meta = data?.meta ?? null;
 
-  if (loading) return <PageLoader label="Loading your orders..." />;
+  if (loading) return <TableSkeleton rows={4} />;
+  if (error) return <Alert tone="danger" title="Could not load orders">{error}</Alert>;
 
   return (
     <div>
@@ -387,50 +464,63 @@ export function BuyerOrdersPage() {
           action={<Link to="/marketplace"><Button variant="primary">Browse Packages</Button></Link>}
         />
       ) : (
-        <div className="space-y-4">
-          {orders.map((order) => (
-            <div key={order.id} className="df-card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3.5">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <Link to={`/checkout/${order.order_number}`} className="font-mono text-sm font-bold text-[var(--text-primary)] hover:text-[var(--accent)]">
-                      {order.order_number}
-                    </Link>
-                    <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
-                  </div>
-                  <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
-                    {order.invoice_number} · {formatDate(order.created_at)} · {order.formatted_total}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <a href={order.invoice_url} target="_blank" rel="noopener noreferrer"><Button variant="secondary" size="sm">Invoice</Button></a>
-                  {order.is_payable && <Link to={`/checkout/${order.order_number}`}><Button variant="primary" size="sm">Pay Now</Button></Link>}
-                </div>
-              </div>
-
-              {order.entitlements.length > 0 && (
-                <div className="mt-4 space-y-2">
-                  {order.entitlements.map((ent) => (
-                    <div key={ent.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2.5">
-                      <div>
-                        <p className="text-sm font-medium text-[var(--text-primary)]">{ent.product_name}</p>
-                        <code className="font-mono text-xs text-[var(--text-muted)]">{ent.license_key}</code>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <CopyButton text={ent.license_key} label="Key" />
-                        {ent.status === 'active' ? (
-                          <a href={ent.download_url}><Button variant="secondary" size="sm"><Download className="h-3.5 w-3.5" /> Download</Button></a>
-                        ) : (
-                          <Badge tone="danger">{ent.status}</Badge>
-                        )}
-                      </div>
+        <>
+          <div className="space-y-4">
+            {orders.map((order) => (
+              <div key={order.id} className="df-card p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3.5">
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <Link to={`/checkout/${order.order_number}`} className="font-mono text-sm font-bold text-[var(--text-primary)] hover:text-[var(--accent)]">
+                        {order.order_number}
+                      </Link>
+                      <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
                     </div>
-                  ))}
+                    <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
+                      {order.invoice_number} · {formatDate(order.created_at)} · {order.formatted_total}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a href={order.invoice_url} target="_blank" rel="noopener noreferrer"><Button variant="secondary" size="sm">Invoice</Button></a>
+                    <a href={order.invoice_download_url}><Button variant="ghost" size="sm"><Download className="h-3.5 w-3.5" /></Button></a>
+                    {order.is_payable && <Link to={`/checkout/${order.order_number}`}><Button variant="primary" size="sm">Pay Now</Button></Link>}
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
-        </div>
+
+                {order.entitlements.length > 0 ? (
+                  <div className="mt-4 space-y-2">
+                    {order.entitlements.map((ent) => (
+                      <div key={ent.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2.5">
+                        <div>
+                          <p className="text-sm font-medium text-[var(--text-primary)]">{ent.product_name}</p>
+                          <code className="font-mono text-xs text-[var(--text-muted)]">{ent.license_key}</code>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <CopyButton text={ent.license_key} label="Key" />
+                          {ent.status === 'active' ? (
+                            <a href={ent.download_url}><Button variant="secondary" size="sm"><Download className="h-3.5 w-3.5" /> Download</Button></a>
+                          ) : (
+                            <Badge tone="danger">{ent.status}</Badge>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : order.items.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {order.items.map((item) => (
+                      <Badge key={item.id}>
+                        {item.product_name} (v{item.product_version}) · {item.formatted_line_total}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <Pagination meta={meta} onPageChange={setPage} />
+        </>
       )}
     </div>
   );

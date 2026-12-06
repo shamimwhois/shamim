@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,7 +15,22 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, ConfirmDialog, EmptyState, formatDate, PageLoader, SectionHeader, statusTone } from '@/design-system';
+import { useDebouncedValue, useDocumentTitle } from '@/shared/hooks/useAsync';
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageLoader,
+  Pagination,
+  SectionHeader,
+  TableSkeleton,
+  Tabs,
+  formatDate,
+  statusTone,
+} from '@/design-system';
+import { PermissionRulesPanel } from '@/features/workspace/PermissionRulesPanel';
 import type {
   AccountRole,
   AdminGateway,
@@ -22,98 +38,67 @@ import type {
   AuthUser,
   ContactInquiryRecord,
   OrderRecord,
+  PaginationMeta,
 } from '@/types/api';
 
-interface AdminOverviewPayload {
-  metrics: {
-    total_users: number;
-    users_by_role: Record<string, number>;
-    total_posts: number;
-    published_posts: number;
-    total_products: number;
-    total_orders: number;
-    pending_orders: number;
-    formatted_revenue: string;
-    unread_inquiries: number;
-    enabled_gateways: number;
-    total_gateways: number;
-    cv_downloads: number;
-    php_version: string;
-    laravel_version: string;
-  };
-}
-
-export function AdminDashboardPage() {
-  const [data, setData] = useState<AdminOverviewPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    api
-      .get<AdminOverviewPayload>('/admin/overview')
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading || !data) return <PageLoader label="Loading platform telemetry..." />;
-
-  const m = data.metrics;
-  const tiles = [
-    { label: 'Paid Revenue', value: m.formatted_revenue, sub: `${m.total_orders} total · ${m.pending_orders} pending` },
-    { label: 'Active Gateways', value: `${m.enabled_gateways} / ${m.total_gateways}`, sub: 'Zero simulation policy' },
-    { label: 'Users', value: m.total_users, sub: `${m.users_by_role.admin ?? 0} admin · ${m.users_by_role.seller ?? 0} seller` },
-    { label: 'Published Posts', value: `${m.published_posts} / ${m.total_posts}`, sub: 'Editorial catalog' },
-    { label: 'Marketplace Packages', value: m.total_products, sub: 'Digital licenses' },
-    { label: 'Unread Inquiries', value: m.unread_inquiries, sub: 'Recruiter & consulting leads' },
-    { label: 'CV Downloads', value: m.cv_downloads, sub: 'Tracked PDF downloads' },
-    { label: 'Runtime', value: `PHP ${m.php_version}`, sub: `Laravel ${m.laravel_version}` },
-  ];
-
-  return (
-    <div className="space-y-8">
-      <SectionHeader
-        eyebrow="Platform Governance"
-        title="Admin Console"
-        description="Monitor live PHP 8.5 runtime health, real payment gateway readiness, RBAC roles, commerce revenue, and recruiter leads."
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {tiles.map((t) => (
-          <div key={t.label} className="df-card p-5">
-            <p className="font-mono text-[11px] uppercase text-[var(--text-muted)]">{t.label}</p>
-            <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">{t.value}</p>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">{t.sub}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+type UsersTab = 'accounts' | 'rules';
 
 export function AdminUsersPage() {
-  const { user: currentUser, notify } = useApp();
+  useDocumentTitle('Users & Permission Rules');
+  const { user: currentUser, hasPermission, notify } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canManageUsers = hasPermission('user:manage');
+  const canManageRoles = hasPermission('role:manage');
+
+  const requestedTab = searchParams.get('tab') === 'rules' && canManageRoles ? 'rules' : canManageUsers ? 'accounts' : 'rules';
+  const [activeTab, setActiveTab] = useState<UsersTab>(requestedTab);
+
   const [users, setUsers] = useState<AuthUser[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 250);
   const [roleFilter, setRoleFilter] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const loadUsers = useCallback(async () => {
+    if (!canManageUsers) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setError(null);
     const params = new URLSearchParams();
-    if (q.trim()) params.set('q', q.trim());
+    if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
     if (roleFilter) params.set('role', roleFilter);
+    if (page > 1) params.set('page', String(page));
     try {
-      const res = await api.get<{ data: AuthUser[] }>(`/admin/users?${params.toString()}`);
+      const res = await api.get<{ data: AuthUser[]; meta: PaginationMeta }>(`/admin/users?${params.toString()}`);
       setUsers(res.data);
+      setMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load users.');
     } finally {
       setLoading(false);
     }
-  }, [q, roleFilter]);
+  }, [canManageUsers, debouncedQ, roleFilter, page]);
 
   useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+    if (activeTab === 'accounts') {
+      void loadUsers();
+    }
+  }, [activeTab, loadUsers]);
+
+  const switchTab = (tab: UsersTab) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'rules') next.set('tab', 'rules');
+    else next.delete('tab');
+    setSearchParams(next, { replace: true });
+  };
 
   const updateRole = async (target: AuthUser, role: AccountRole) => {
     try {
@@ -141,83 +126,125 @@ export function AdminUsersPage() {
   };
 
   return (
-    <div>
+    <div className="space-y-6">
       <SectionHeader
-        eyebrow="Access Control"
-        title="Users & RBAC Roles"
-        description="Assign User, Seller, or Administrator permissions with built-in last-administrator protection."
+        eyebrow="Access Control & RBAC"
+        title="Users & Permission Rules"
+        description="Manage account roles with peer-admin protection and tune granular role permissions across the unified workspace."
       />
 
-      <div className="df-card mb-6 flex flex-col gap-3 p-4 sm:flex-row">
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name or email..."
-          className="df-input flex-1"
+      {canManageUsers && canManageRoles && (
+        <Tabs<UsersTab>
+          value={activeTab}
+          onChange={switchTab}
+          items={[
+            { value: 'accounts', label: 'Accounts & Roles' },
+            { value: 'rules', label: 'Permission Rules Matrix' },
+          ]}
         />
-        <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="df-input sm:w-44">
-          <option value="">All roles</option>
-          <option value="admin">Admin</option>
-          <option value="seller">Seller</option>
-          <option value="user">User</option>
-        </select>
-      </div>
+      )}
 
-      {loading ? (
-        <PageLoader label="Loading users..." />
+      {activeTab === 'rules' && canManageRoles ? (
+        <PermissionRulesPanel />
       ) : (
-        <div className="df-card overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-mono text-xs uppercase text-[var(--text-muted)]">
-                <th className="px-4 py-3">User</th>
-                <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Joined</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {users.map((u) => {
-                const isSelf = u.id === currentUser?.id;
-                return (
-                  <tr key={u.id}>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-[var(--text-primary)]">
-                        {u.name} {isSelf && <span className="font-mono text-xs text-[var(--accent)]">(you)</span>}
-                      </p>
-                      <p className="font-mono text-xs text-[var(--text-muted)]">{u.email}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={u.role}
-                        disabled={isSelf}
-                        onChange={(e) => void updateRole(u, e.target.value as AccountRole)}
-                        className="df-input w-36 py-1.5 text-xs"
-                      >
-                        <option value="user">User</option>
-                        <option value="seller">Seller</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-[var(--text-muted)]">{formatDate(u.created_at)}</td>
-                    <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        disabled={isSelf}
-                        aria-label={`Delete ${u.name}`}
-                        onClick={() => setDeleteTarget(u)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="df-card flex flex-col gap-3 p-4 sm:flex-row">
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search name or email..."
+              className="df-input flex-1"
+            />
+            <select
+              value={roleFilter}
+              onChange={(e) => {
+                setRoleFilter(e.target.value);
+                setPage(1);
+              }}
+              className="df-input sm:w-44"
+            >
+              <option value="">All roles</option>
+              <option value="admin">Admin</option>
+              <option value="seller">Seller</option>
+              <option value="user">User</option>
+            </select>
+          </div>
+
+          {error ? (
+            <Alert tone="danger" title="Could not load users">{error}</Alert>
+          ) : loading ? (
+            <TableSkeleton rows={5} />
+          ) : users.length === 0 ? (
+            <EmptyState title="No matching accounts" description="Adjust your search term or role filter." />
+          ) : (
+            <>
+              <div className="df-card overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-mono text-xs uppercase text-[var(--text-muted)]">
+                      <th className="px-4 py-3">User</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Joined</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)]">
+                    {users.map((u) => {
+                      const isSelf = u.id === currentUser?.id;
+                      const isPeerAdmin = u.role === 'admin';
+                      const lockedRow = isSelf || isPeerAdmin;
+                      return (
+                        <tr key={u.id}>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[var(--text-primary)]">
+                              {u.name} {isSelf && <span className="font-mono text-xs text-[var(--accent)]">(you)</span>}
+                            </p>
+                            <p className="font-mono text-xs text-[var(--text-muted)]">{u.email}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            {lockedRow || !canManageRoles ? (
+                              <Badge tone={u.role === 'admin' ? 'emerald' : u.role === 'seller' ? 'amber' : 'neutral'}>
+                                {u.role_label}
+                              </Badge>
+                            ) : (
+                              <select
+                                value={u.role}
+                                aria-label={`Role for ${u.name}`}
+                                onChange={(e) => void updateRole(u, e.target.value as AccountRole)}
+                                className="df-input w-36 py-1.5 text-xs"
+                              >
+                                <option value="user">User</option>
+                                <option value="seller">Seller</option>
+                              </select>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-[var(--text-muted)]">{formatDate(u.created_at)}</td>
+                          <td className="px-4 py-3 text-right">
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={lockedRow}
+                              aria-label={`Delete ${u.name}`}
+                              onClick={() => setDeleteTarget(u)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <Pagination meta={meta} onPageChange={setPage} />
+            </>
+          )}
+        </>
       )}
 
       <ConfirmDialog
@@ -238,36 +265,63 @@ export function AdminUsersPage() {
 }
 
 export function AdminOrdersPage() {
-  const { notify } = useApp();
+  useDocumentTitle('Orders & Refunds');
+  const { notify, hasPermission } = useApp();
+  const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [status, setStatus] = useState('');
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 250);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    order: OrderRecord;
+    action: 'verify-manual' | 'refund' | 'cancel';
+  } | null>(null);
+  const [acting, setActing] = useState(false);
+
+  const canManageOrders = hasPermission('order:manage');
+  const canRefund = hasPermission('refund:process');
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
+    setError(null);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
-    if (q.trim()) params.set('q', q.trim());
+    if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
+    if (page > 1) params.set('page', String(page));
     try {
-      const res = await api.get<{ data: OrderRecord[] }>(`/admin/orders?${params.toString()}`);
+      const res = await api.get<{ data: OrderRecord[]; meta: PaginationMeta }>(`/admin/orders?${params.toString()}`);
       setOrders(res.data);
+      setMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load orders.');
     } finally {
       setLoading(false);
     }
-  }, [status, q]);
+  }, [status, debouncedQ, page]);
 
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
 
-  const act = async (orderNumber: string, action: 'verify-manual' | 'refund' | 'cancel') => {
+  const confirmOrderAction = async () => {
+    if (!pendingAction) return;
+    setActing(true);
     try {
-      const res = await api.post<{ message: string }>(`/admin/orders/${orderNumber}/${action}`, {});
+      const res = await api.post<{ message: string }>(
+        `/admin/orders/${pendingAction.order.order_number}/${pendingAction.action}`,
+        {},
+      );
       notify(res.message);
+      setPendingAction(null);
       await loadOrders();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Order action failed.', 'error');
+    } finally {
+      setActing(false);
     }
   };
 
@@ -283,11 +337,21 @@ export function AdminOrdersPage() {
         <input
           type="search"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
           placeholder="Search order #, invoice #, or buyer..."
           className="df-input flex-1"
         />
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="df-input sm:w-44">
+        <select
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+          className="df-input sm:w-44"
+        >
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
           <option value="processing">Processing</option>
@@ -297,61 +361,111 @@ export function AdminOrdersPage() {
         </select>
       </div>
 
-      {loading ? (
-        <PageLoader label="Loading orders..." />
+      {error ? (
+        <Alert tone="danger" title="Could not load orders">{error}</Alert>
+      ) : loading ? (
+        <TableSkeleton rows={5} />
       ) : orders.length === 0 ? (
         <EmptyState title="No matching orders" description="Orders placed through the Marketplace will appear here." />
       ) : (
-        <div className="space-y-3">
-          {orders.map((order) => {
-            const pendingManual = order.payments.find(
-              (p) => p.gateway_driver === 'manual' && p.status === 'pending_review',
-            );
-            return (
-              <div key={order.id} className="df-card p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{order.order_number}</span>
-                      <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
-                      <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">{order.formatted_total}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                      {order.billing_name} ({order.billing_email}) · {order.invoice_number} · {formatDate(order.created_at)}
-                    </p>
-                    {pendingManual && (
-                      <p className="mt-2 rounded-md border border-amber-500/30 bg-[var(--amber-soft)] px-2.5 py-1.5 font-mono text-xs text-[var(--amber-ink)]">
-                        Manual Ref: {pendingManual.manual_reference} · Sender: {pendingManual.manual_sender}
+        <>
+          <div className="space-y-3">
+            {orders.map((order) => {
+              const pendingManual = order.payments.find(
+                (p) => p.gateway_driver === 'manual' && p.status === 'pending_review',
+              );
+              const cancellable = order.is_payable || order.status === 'processing';
+              return (
+                <div key={order.id} className="df-card p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{order.order_number}</span>
+                        <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
+                        <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">{order.formatted_total}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                        {order.billing_name} ({order.billing_email}) · {order.invoice_number} · {formatDate(order.created_at)}
                       </p>
-                    )}
-                  </div>
+                      {pendingManual && (
+                        <p className="mt-2 rounded-md border border-amber-500/30 bg-[var(--amber-soft)] px-2.5 py-1.5 font-mono text-xs text-[var(--amber-ink)]">
+                          Manual Ref: {pendingManual.manual_reference} · Sender: {pendingManual.manual_sender}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a href={order.invoice_url} target="_blank" rel="noopener noreferrer">
-                      <Button variant="secondary" size="sm"><FileText className="h-3.5 w-3.5" /> Invoice</Button>
-                    </a>
-                    {pendingManual && (
-                      <Button variant="primary" size="sm" onClick={() => void act(order.order_number, 'verify-manual')}>
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Verify Manual Transfer
-                      </Button>
-                    )}
-                    {order.is_paid && order.total_cents > 0 && (
-                      <Button variant="danger" size="sm" onClick={() => void act(order.order_number, 'refund')}>
-                        <RefreshCcw className="h-3.5 w-3.5" /> Refund
-                      </Button>
-                    )}
-                    {order.is_payable && (
-                      <Button variant="ghost" size="sm" onClick={() => void act(order.order_number, 'cancel')}>
-                        Cancel
-                      </Button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a href={order.invoice_url} target="_blank" rel="noopener noreferrer">
+                        <Button variant="secondary" size="sm"><FileText className="h-3.5 w-3.5" /> Invoice</Button>
+                      </a>
+                      {canManageOrders && pendingManual && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setPendingAction({ order, action: 'verify-manual' })}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Verify Manual Transfer
+                        </Button>
+                      )}
+                      {canRefund && order.is_paid && order.total_cents > 0 && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => setPendingAction({ order, action: 'refund' })}
+                        >
+                          <RefreshCcw className="h-3.5 w-3.5" /> Refund
+                        </Button>
+                      )}
+                      {canManageOrders && cancellable && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPendingAction({ order, action: 'cancel' })}
+                        >
+                          {order.status === 'processing' ? 'Reject & Cancel' : 'Cancel'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+
+          <Pagination meta={meta} onPageChange={setPage} />
+        </>
       )}
+
+      <ConfirmDialog
+        open={pendingAction !== null}
+        title={
+          pendingAction?.action === 'refund'
+            ? 'Issue refund & revoke licenses?'
+            : pendingAction?.action === 'verify-manual'
+              ? 'Verify manual transfer & fulfill order?'
+              : 'Cancel this order?'
+        }
+        description={
+          pendingAction
+            ? pendingAction.action === 'refund'
+              ? `Refund ${pendingAction.order.formatted_total} for order ${pendingAction.order.order_number} and immediately revoke all granted licenses & downloads?`
+              : pendingAction.action === 'verify-manual'
+                ? `Confirm receipt of manual transfer for ${pendingAction.order.order_number} (${pendingAction.order.formatted_total}) and issue license entitlements?`
+                : `Cancel order ${pendingAction.order.order_number} (${pendingAction.order.status_label})?`
+            : ''
+        }
+        confirmLabel={
+          pendingAction?.action === 'refund'
+            ? 'Confirm Refund'
+            : pendingAction?.action === 'verify-manual'
+              ? 'Verify & Fulfill'
+              : 'Cancel Order'
+        }
+        tone={pendingAction?.action === 'verify-manual' ? 'primary' : 'danger'}
+        loading={acting}
+        onConfirm={confirmOrderAction}
+        onClose={() => !acting && setPendingAction(null)}
+      />
     </div>
   );
 }
@@ -558,17 +672,21 @@ function GatewayConfigCard({
 }
 
 export function AdminPaymentsPage() {
+  useDocumentTitle('Payment Gateways');
   const [gateways, setGateways] = useState<AdminGateway[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api
       .get<{ gateways: AdminGateway[] }>('/admin/payments')
       .then((res) => setGateways(res.gateways))
+      .catch((err: unknown) => setError(err instanceof ApiError ? err.firstError() : 'Could not load gateways.'))
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <PageLoader label="Loading real payment gateways..." />;
+  if (loading) return <TableSkeleton rows={5} />;
+  if (error) return <Alert tone="danger" title="Could not load payment gateways">{error}</Alert>;
 
   return (
     <div className="space-y-6">
@@ -603,21 +721,34 @@ export function AdminPaymentsPage() {
 }
 
 export function AdminInquiriesPage() {
+  useDocumentTitle('Hire Inquiries');
   const { notify } = useApp();
   const [inquiries, setInquiries] = useState<ContactInquiryRecord[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ContactInquiryRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (page > 1) params.set('page', String(page));
     try {
-      const qs = status ? `?status=${status}` : '';
-      const res = await api.get<{ data: ContactInquiryRecord[] }>(`/admin/inquiries${qs}`);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await api.get<{ data: ContactInquiryRecord[]; meta: PaginationMeta }>(`/admin/inquiries${qs}`);
       setInquiries(res.data);
+      setMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load inquiries.');
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [status, page]);
 
   useEffect(() => {
     void load();
@@ -633,13 +764,35 @@ export function AdminInquiriesPage() {
     }
   };
 
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/admin/inquiries/${deleteTarget.id}`);
+      notify('Inquiry deleted.', 'info');
+      setDeleteTarget(null);
+      await load();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div>
       <SectionHeader
         eyebrow="Recruiter & Consulting Inbox"
         title="Hire Inquiries"
         action={
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="df-input w-44">
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+            className="df-input w-44"
+          >
             <option value="">All statuses</option>
             <option value="new">New</option>
             <option value="read">Read</option>
@@ -649,70 +802,91 @@ export function AdminInquiriesPage() {
         }
       />
 
-      {loading ? (
-        <PageLoader label="Loading inquiries..." />
+      {error ? (
+        <Alert tone="danger" title="Could not load inquiries">{error}</Alert>
+      ) : loading ? (
+        <TableSkeleton rows={5} />
       ) : inquiries.length === 0 ? (
         <EmptyState title="Inbox clear" description="Hiring and consulting inquiries submitted on the portfolio appear here." />
       ) : (
-        <div className="space-y-3">
-          {inquiries.map((inq) => (
-            <div key={inq.id} className="df-card p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-[var(--text-primary)]">{inq.subject}</span>
-                    <Badge tone={statusTone(inq.status)}>{inq.status_label}</Badge>
-                    <Badge>{inq.type_label}</Badge>
+        <>
+          <div className="space-y-3">
+            {inquiries.map((inq) => (
+              <div key={inq.id} className="df-card p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[var(--text-primary)]">{inq.subject}</span>
+                      <Badge tone={statusTone(inq.status)}>{inq.status_label}</Badge>
+                      <Badge>{inq.type_label}</Badge>
+                    </div>
+                    <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
+                      {inq.name} &lt;{inq.email}&gt; {inq.company ? `· ${inq.company}` : ''} · {formatDate(inq.created_at)}
+                    </p>
                   </div>
-                  <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
-                    {inq.name} &lt;{inq.email}&gt; {inq.company ? `· ${inq.company}` : ''} · {formatDate(inq.created_at)}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={inq.status}
+                      aria-label={`Status for ${inq.subject}`}
+                      onChange={(e) => void setInquiryStatus(inq.id, e.target.value as ContactInquiryRecord['status'])}
+                      className="df-input w-32 py-1 text-xs"
+                    >
+                      <option value="new">New</option>
+                      <option value="read">Read</option>
+                      <option value="replied">Replied</option>
+                      <option value="archived">Archived</option>
+                    </select>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      aria-label={`Delete inquiry ${inq.subject}`}
+                      onClick={() => setDeleteTarget(inq)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={inq.status}
-                    onChange={(e) => void setInquiryStatus(inq.id, e.target.value as ContactInquiryRecord['status'])}
-                    className="df-input w-32 py-1 text-xs"
-                  >
-                    <option value="new">New</option>
-                    <option value="read">Read</option>
-                    <option value="replied">Replied</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={async () => {
-                      await api.delete(`/admin/inquiries/${inq.id}`);
-                      notify('Inquiry deleted.', 'info');
-                      await load();
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
+                <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-[var(--text-secondary)]">{inq.message}</p>
               </div>
-              <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-[var(--text-secondary)]">{inq.message}</p>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+
+          <Pagination meta={meta} onPageChange={setPage} />
+        </>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete inquiry?"
+        description={deleteTarget ? `Permanently delete inquiry "${deleteTarget.subject}" from ${deleteTarget.name}?` : ''}
+        confirmLabel="Delete Inquiry"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }
 
 export function AdminSettingsPage() {
+  useDocumentTitle('Site & CV Settings');
   const { refreshBootstrap, notify } = useApp();
   const [form, setForm] = useState<AdminSettingsPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingCv, setUploadingCv] = useState(false);
+  const [confirmRemoveCv, setConfirmRemoveCv] = useState(false);
+  const [removingCv, setRemovingCv] = useState(false);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api.get<{ settings: AdminSettingsPayload }>('/admin/settings');
       setForm(res.settings);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.firstError() : 'Could not load settings.');
     } finally {
       setLoading(false);
     }
@@ -722,7 +896,8 @@ export function AdminSettingsPage() {
     void loadSettings();
   }, [loadSettings]);
 
-  if (loading || !form) return <PageLoader label="Loading platform settings..." />;
+  if (loading) return <PageLoader label="Loading platform settings..." />;
+  if (error || !form) return <Alert tone="danger" title="Could not load settings">{error ?? 'Unavailable.'}</Alert>;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -770,13 +945,17 @@ export function AdminSettingsPage() {
     }
   };
 
-  const handleDeleteCv = async () => {
+  const confirmDeleteCv = async () => {
+    setRemovingCv(true);
     try {
       const res = await api.delete<{ message: string }>('/admin/settings/cv');
       notify(res.message, 'info');
+      setConfirmRemoveCv(false);
       await Promise.all([loadSettings(), refreshBootstrap()]);
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Could not remove CV.', 'error');
+    } finally {
+      setRemovingCv(false);
     }
   };
 
@@ -805,7 +984,7 @@ export function AdminSettingsPage() {
               <a href="/cv/download">
                 <Button variant="secondary" size="sm">Test PDF Download</Button>
               </a>
-              <Button variant="danger" size="sm" onClick={() => void handleDeleteCv()}>
+              <Button variant="danger" size="sm" onClick={() => setConfirmRemoveCv(true)}>
                 Remove PDF
               </Button>
             </div>
@@ -961,6 +1140,16 @@ export function AdminSettingsPage() {
           </Button>
         </div>
       </form>
+
+      <ConfirmDialog
+        open={confirmRemoveCv}
+        title="Remove uploaded PDF resume?"
+        description="Delete the private CV PDF file from storage and revert public CV links to the interactive web Resume?"
+        confirmLabel="Remove PDF"
+        loading={removingCv}
+        onConfirm={confirmDeleteCv}
+        onClose={() => !removingCv && setConfirmRemoveCv(false)}
+      />
     </div>
   );
 }

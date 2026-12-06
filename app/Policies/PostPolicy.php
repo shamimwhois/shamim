@@ -107,6 +107,6 @@ class PostPolicy
      */
     public function feature(User $user): bool
     {
-        return $user->hasPermission(AccountPermission::AccessAdminPanel);
+        return $user->hasPermission(AccountPermission::FeaturePost);
     }
 }

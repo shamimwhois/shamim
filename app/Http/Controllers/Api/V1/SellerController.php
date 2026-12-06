@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\AccountPermission;
 use App\Enums\LicenseType;
 use App\Enums\OrderStatus;
 use App\Enums\PricingModel;
@@ -14,12 +15,12 @@ use App\Models\User;
 use App\Support\ApiPresenter;
 use App\Support\MarkdownRenderer;
 use App\Support\Money;
+use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class SellerController extends Controller
@@ -28,15 +29,16 @@ class SellerController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $scopeSellerId = $user->isAdmin() ? null : $user->id;
+        $canManageAll = $user->hasAnyPermission(AccountPermission::ManageAnyProduct, AccountPermission::ReviewProducts);
+        $scopeSellerId = $canManageAll ? null : $user->id;
 
-        /** @var object{total: int|string|null, published: int|string|null}|null $productStats */
+        /** @var object{total: int|string|null, published: int|string|null, pending_review: int|string|null}|null $productStats */
         $productStats = Product::query()
             ->when($scopeSellerId !== null, fn ($q) => $q->where('user_id', $scopeSellerId))
             ->toBase()
             ->selectRaw(
-                'COUNT(*) as total, SUM(CASE WHEN status = ? AND published_at IS NOT NULL THEN 1 ELSE 0 END) as published',
-                [ProductStatus::Published->value],
+                'COUNT(*) as total, SUM(CASE WHEN status = ? AND published_at IS NOT NULL THEN 1 ELSE 0 END) as published, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_review',
+                [ProductStatus::Published->value, ProductStatus::Submitted->value],
             )
             ->first();
 
@@ -67,6 +69,7 @@ class SellerController extends Controller
             'metrics' => [
                 'total_products' => (int) ($productStats->total ?? 0),
                 'published_products' => (int) ($productStats->published ?? 0),
+                'pending_review_products' => (int) ($productStats->pending_review ?? 0),
                 'total_sales' => (int) ($salesStats->sales ?? 0),
                 'gross_cents' => $gross,
                 'formatted_gross' => Money::format($gross),
@@ -83,12 +86,26 @@ class SellerController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $canManageAll = $user->hasAnyPermission(AccountPermission::ManageAnyProduct, AccountPermission::ReviewProducts);
+        $scope = trim((string) $request->query('scope', $canManageAll ? 'all' : 'mine'));
+        $search = trim((string) $request->query('q', ''));
+        $status = trim((string) $request->query('status', ''));
 
-        $products = Product::query()
-            ->when(! $user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))
+        $query = Product::query()
+            ->when(! $canManageAll || $scope === 'mine', fn ($q) => $q->where('user_id', $user->id))
+            ->when($canManageAll && $scope === 'review', fn ($q) => $q->where('status', ProductStatus::Submitted->value))
             ->with(['category', 'seller'])
-            ->latest('updated_at')
-            ->paginate(20);
+            ->latest('updated_at');
+
+        if ($search !== '') {
+            SqlLike::whereContains($query, ['name', 'slug', 'tagline'], $search);
+        }
+
+        if ($status !== '' && ProductStatus::tryFrom($status) !== null) {
+            $query->where('status', $status);
+        }
+
+        $products = $query->paginate(20);
 
         $categories = ProductCategory::query()
             ->orderBy('sort_order')
@@ -97,6 +114,10 @@ class SellerController extends Controller
             ->map(fn (ProductCategory $c): array => ApiPresenter::productCategory($c))
             ->values()
             ->all();
+
+        $pendingReviewCount = $canManageAll
+            ? Product::query()->where('status', ProductStatus::Submitted->value)->count()
+            : Product::query()->where('user_id', $user->id)->where('status', ProductStatus::Submitted->value)->count();
 
         return response()->json([
             'data' => collect($products->items())
@@ -109,6 +130,7 @@ class SellerController extends Controller
                 'per_page' => $products->perPage(),
                 'total' => $products->total(),
             ],
+            'pending_review_count' => $pendingReviewCount,
             'categories' => $categories,
         ]);
     }
@@ -134,13 +156,15 @@ class SellerController extends Controller
 
         $product = new Product;
         $product->user_id = $user->id;
-        $this->hydrateProduct($product, $validated, $renderer, $user->isAdmin());
+        $downgraded = $this->hydrateProduct($product, $validated, $renderer, $user);
         $this->handleArtifactUpload($request, $product);
         $product->save();
         $product->load(['category', 'seller']);
 
         return response()->json([
-            'message' => 'Package created.',
+            'message' => $downgraded
+                ? 'Package submitted for administrator review before public listing.'
+                : 'Package created.',
             'product' => ApiPresenter::product($product, includeSellerFields: true),
         ], 201);
     }
@@ -154,13 +178,51 @@ class SellerController extends Controller
 
         $validated = $this->validateProductPayload($request, $product->id);
 
-        $this->hydrateProduct($product, $validated, $renderer, $user->isAdmin());
+        $downgraded = $this->hydrateProduct($product, $validated, $renderer, $user);
         $this->handleArtifactUpload($request, $product);
         $product->save();
         $product->load(['category', 'seller']);
 
         return response()->json([
-            'message' => 'Package updated.',
+            'message' => $downgraded
+                ? 'Package submitted for administrator review.'
+                : 'Package updated.',
+            'product' => ApiPresenter::product($product, includeSellerFields: true),
+        ]);
+    }
+
+    public function reviewProduct(Request $request, Product $product): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! $user->hasAnyPermission(AccountPermission::ReviewProducts, AccountPermission::ManageAnyProduct)) {
+            abort(403, 'You do not have permission to review marketplace packages.');
+        }
+
+        /** @var array{decision: string} $validated */
+        $validated = $request->validate([
+            'decision' => ['required', Rule::in(['approve', 'reject', 'archive'])],
+        ]);
+
+        if ($validated['decision'] === 'approve') {
+            $product->status = ProductStatus::Published;
+            $product->published_at ??= now()->toImmutable();
+            $message = 'Package approved and published to the marketplace.';
+        } elseif ($validated['decision'] === 'archive') {
+            $product->status = ProductStatus::Archived;
+            $message = 'Package archived.';
+        } else {
+            $product->status = ProductStatus::Draft;
+            $product->published_at = null;
+            $message = 'Package returned to draft for seller revisions.';
+        }
+
+        $product->save();
+        $product->load(['category', 'seller']);
+
+        return response()->json([
+            'message' => $message,
             'product' => ApiPresenter::product($product, includeSellerFields: true),
         ]);
     }
@@ -194,7 +256,7 @@ class SellerController extends Controller
             'demo_url' => ['nullable', 'url:http,https', 'max:500'],
             'docs_url' => ['nullable', 'url:http,https', 'max:500'],
             'repo_url' => ['nullable', 'url:http,https', 'max:500'],
-            'composer_package' => ['nullable', 'string', 'max:160'],
+            'composer_package' => ['nullable', 'string', 'max:160', 'regex:/^[a-z0-9](?:[_.-]?[a-z0-9]+)*\/[a-z0-9](?:[._-]?[a-z0-9]+)*$/'],
             'features' => ['nullable', 'array', 'max:20'],
             'features.*' => ['string', 'max:200'],
             'requirements' => ['nullable', 'array', 'max:20'],
@@ -210,18 +272,39 @@ class SellerController extends Controller
     /**
      * @param  array<string, mixed>  $validated
      */
-    private function hydrateProduct(Product $product, array $validated, MarkdownRenderer $renderer, bool $isAdmin): void
+    private function hydrateProduct(Product $product, array $validated, MarkdownRenderer $renderer, User $actor): bool
     {
+        $canReviewOrManageAll = $actor->hasAnyPermission(
+            AccountPermission::ReviewProducts,
+            AccountPermission::ManageAnyProduct,
+        );
+
         $pricingModel = PricingModel::from((string) $validated['pricing_model']);
         $priceCents = $pricingModel === PricingModel::Free ? 0 : (int) $validated['price_cents'];
-        $status = ProductStatus::from((string) $validated['status']);
+        $requestedStatus = ProductStatus::from((string) $validated['status']);
+        $downgraded = false;
 
-        $slug = is_string($validated['slug'] ?? null) && trim($validated['slug']) !== ''
-            ? trim($validated['slug'])
-            : Str::slug((string) $validated['name']);
+        if ($requestedStatus === ProductStatus::Published && ! $canReviewOrManageAll) {
+            // Preserve already-published packages on metadata updates only if the product was already published;
+            // newly submitted or non-published packages require explicit reviewer approval.
+            if ($product->exists && $product->status === ProductStatus::Published) {
+                $status = ProductStatus::Published;
+            } else {
+                $status = ProductStatus::Submitted;
+                $downgraded = true;
+            }
+        } else {
+            $status = $requestedStatus;
+        }
+
+        $name = trim((string) $validated['name']);
+        $explicitSlug = is_string($validated['slug'] ?? null) ? trim($validated['slug']) : '';
+        $slug = $explicitSlug !== ''
+            ? $explicitSlug
+            : Product::generateUniqueSlug($name, $product->exists ? $product->id : null);
 
         $product->product_category_id = isset($validated['product_category_id']) ? (int) $validated['product_category_id'] : null;
-        $product->name = trim((string) $validated['name']);
+        $product->name = $name;
         $product->slug = $slug;
         $product->tagline = trim((string) $validated['tagline']);
         $product->description = (string) $validated['description'];
@@ -235,7 +318,9 @@ class SellerController extends Controller
         $product->demo_url = is_string($validated['demo_url'] ?? null) ? $validated['demo_url'] : null;
         $product->docs_url = is_string($validated['docs_url'] ?? null) ? $validated['docs_url'] : null;
         $product->repo_url = is_string($validated['repo_url'] ?? null) ? $validated['repo_url'] : null;
-        $product->composer_package = is_string($validated['composer_package'] ?? null) ? $validated['composer_package'] : null;
+        $product->composer_package = is_string($validated['composer_package'] ?? null) && trim($validated['composer_package']) !== ''
+            ? strtolower(trim($validated['composer_package']))
+            : null;
         /** @var array<int, string> $features */
         $features = is_array($validated['features'] ?? null) ? array_values($validated['features']) : [];
         /** @var array<int, string> $requirements */
@@ -248,9 +333,11 @@ class SellerController extends Controller
             $product->published_at = now()->toImmutable();
         }
 
-        if ($isAdmin && array_key_exists('is_featured', $validated)) {
+        if ($actor->hasPermission(AccountPermission::ManageAnyProduct) && array_key_exists('is_featured', $validated)) {
             $product->is_featured = (bool) $validated['is_featured'];
         }
+
+        return $downgraded;
     }
 
     private function handleArtifactUpload(Request $request, Product $product): void

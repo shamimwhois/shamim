@@ -19,7 +19,7 @@ import type { AuthUser, PersonalToken } from '@/types/api';
 
 export function AccountSettingsPage() {
   useDocumentTitle('Account & API Tokens');
-  const { user, setUser, theme, setTheme, logout, notify } = useApp();
+  const { user, setUser, theme, setTheme, clearSession, notify } = useApp();
   const navigate = useNavigate();
 
   const { data: tokenPayload, reload: reloadTokens } = useResource<{ tokens: PersonalToken[] }>('/account/tokens');
@@ -27,8 +27,11 @@ export function AccountSettingsPage() {
 
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
+  const [profilePassword, setProfilePassword] = useState('');
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
   const [savingProfile, setSavingProfile] = useState(false);
+
+  const emailChanged = email.trim().toLowerCase() !== (user?.email ?? '').toLowerCase();
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
@@ -50,8 +53,13 @@ export function AccountSettingsPage() {
     setSavingProfile(true);
     setProfileErrors({});
     try {
-      const res = await api.put<{ message: string; user: AuthUser }>('/account/profile', { name, email });
+      const payload: Record<string, string> = { name, email };
+      if (emailChanged) {
+        payload.current_password = profilePassword;
+      }
+      const res = await api.put<{ message: string; user: AuthUser }>('/account/profile', payload);
       setUser(res.user);
+      setProfilePassword('');
       notify(res.message);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -76,6 +84,8 @@ export function AccountSettingsPage() {
       setCurrentPassword('');
       setPassword('');
       setPasswordConfirmation('');
+      setRevealedToken(null);
+      reloadTokens();
       notify(res.message);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -122,10 +132,10 @@ export function AccountSettingsPage() {
     setDeleting(true);
     try {
       const res = await api.delete<{ message: string }>('/account', { password: deletePassword });
-      notify(res.message, 'info');
       setConfirmDeleteOpen(false);
-      await logout();
-      navigate('/');
+      clearSession();
+      notify(res.message, 'info');
+      navigate('/', { replace: true });
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Could not delete account.', 'error');
       setConfirmDeleteOpen(false);
@@ -139,7 +149,7 @@ export function AccountSettingsPage() {
       <SectionHeader
         eyebrow="Account & API Access"
         title="Profile, Security & Sanctum Tokens"
-        description="Update credentials with Argon2id session rotation, switch display theme, and issue Bearer tokens for /api/v1 automation."
+        description="Update credentials with Argon2id session & token rotation, switch display theme, and issue Bearer tokens for /api/v1 automation."
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -153,6 +163,19 @@ export function AccountSettingsPage() {
           <Field label="Email Address" error={profileErrors.email}>
             <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="df-input" />
           </Field>
+          {emailChanged && (
+            <Field
+              label="Current Password (required to confirm email change)"
+              error={profileErrors.current_password}
+            >
+              <PasswordInput
+                required
+                value={profilePassword}
+                onChange={(e) => setProfilePassword(e.target.value)}
+                placeholder="Verify current password"
+              />
+            </Field>
+          )}
           <Button type="submit" variant="primary" loading={savingProfile}>Save Profile</Button>
         </form>
 

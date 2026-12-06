@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   Clock,
   FileDown,
@@ -9,22 +10,34 @@ import {
   Mail,
   MapPin,
   Package,
+  RefreshCcw,
   Send,
   ShieldCheck,
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
+import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
-import { Badge, Button, PageLoader, SectionHeader, formatDate } from '@/design-system';
-import { SystemsBlueprint3D } from '@/components/ui/SystemsBlueprint3D';
+import {
+  Alert,
+  Badge,
+  Button,
+  CardGridSkeleton,
+  Field,
+  SectionHeader,
+  Skeleton,
+  StatGridSkeleton,
+  SystemsBlueprint3D,
+  formatDate,
+} from '@/design-system';
 
 export function HomePage() {
+  useDocumentTitle('Senior Laravel Engineer & Systems Architect');
   const { site, notify } = useApp();
-  const [data, setData] = useState<PortfolioPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const location = useLocation();
+  const { data, loading, error, reload } = useResource<PortfolioPayload>('/portfolio');
   const [domainFilter, setDomainFilter] = useState<string>('all');
 
-  // Hire / Contact inquiry form state
   const [inquiry, setInquiry] = useState({
     name: '',
     email: '',
@@ -35,17 +48,51 @@ export function HomePage() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [formBanner, setFormBanner] = useState<string | null>(null);
 
+  // Honor /#hire-me anchor scroll after asynchronous portfolio hydration completes
   useEffect(() => {
-    api
-      .get<PortfolioPayload>('/portfolio')
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
+    if (!loading && data && location.hash) {
+      const targetId = location.hash.slice(1);
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [loading, data, location.hash]);
 
-  if (loading || !data) {
-    return <PageLoader label="Loading portfolio telemetry..." />;
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-12 px-4 py-16 sm:px-6">
+        <div className="grid gap-10 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-14 w-3/4" />
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+          <div className="lg:col-span-5">
+            <Skeleton className="h-72 w-full" />
+          </div>
+        </div>
+        <StatGridSkeleton count={4} />
+        <CardGridSkeleton count={3} />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-20 sm:px-6">
+        <Alert tone="danger" title="Could not load portfolio">
+          <p>{error ?? 'Unable to fetch portfolio telemetry.'}</p>
+          <Button size="sm" variant="secondary" className="mt-3" onClick={reload}>
+            <RefreshCcw className="h-3.5 w-3.5" /> Retry
+          </Button>
+        </Alert>
+      </div>
+    );
   }
 
   const { author, engineering_standards, expertise, projects, stats, featured_posts, featured_products } = data;
@@ -55,14 +102,20 @@ export function HomePage() {
   const handleInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setFormError(null);
+    setFormErrors({});
+    setFormBanner(null);
     try {
       const res = await api.post<{ message: string }>('/inquiries', inquiry);
       setSubmitted(true);
       setInquiry({ name: '', email: '', company: '', type: 'hiring', subject: '', message: '' });
       notify(res.message, 'success');
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.firstError() : 'Could not send inquiry. Please check all fields.');
+      if (err instanceof ApiError) {
+        setFormErrors(err.fieldMap());
+        setFormBanner(err.firstError());
+      } else {
+        setFormBanner('Could not send inquiry. Please check all fields.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -70,11 +123,12 @@ export function HomePage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
-      {/* Hero */}
-      <section className="grid items-center gap-10 py-14 lg:grid-cols-12 lg:py-20">
+      {/* Editorial Hero */}
+      <section className="grid items-center gap-12 py-16 lg:grid-cols-12 lg:py-24">
         <div className="lg:col-span-7">
-          <div className="mb-5 flex flex-wrap items-center gap-2.5 text-xs font-medium text-[var(--text-secondary)]">
-            <Badge tone="emerald">{author.availability_text}</Badge>
+          <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border-hairline)] pb-4 text-xs text-[var(--text-secondary)]">
+            <span className="font-mono font-semibold text-[var(--accent)]">{author.availability_text}</span>
+            <span className="text-[var(--border-strong)]" aria-hidden="true">/</span>
             <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
               <MapPin className="h-3.5 w-3.5" /> {author.location}
             </span>
@@ -83,10 +137,10 @@ export function HomePage() {
             </span>
           </div>
 
-          <h1 className="text-4xl font-bold tracking-tight text-[var(--text-primary)] sm:text-5xl lg:text-[3.25rem] lg:leading-[1.08]">
+          <h1 className="text-4xl font-bold tracking-[-0.03em] text-[var(--text-primary)] sm:text-5xl lg:text-[3.5rem] lg:leading-[1.06]">
             {author.name}
           </h1>
-          <p className="mt-2 font-mono text-sm font-medium text-[var(--accent)]">{author.role}</p>
+          <p className="mt-3 font-mono text-sm font-medium tracking-tight text-[var(--accent)]">{author.role}</p>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
             {author.tagline}
           </p>
@@ -125,12 +179,14 @@ export function HomePage() {
             </Link>
           </div>
 
-          {/* Crisp Telemetry Strip */}
-          <div className="mt-10 grid grid-cols-2 gap-4 border-t border-[var(--border-hairline)] pt-6 sm:grid-cols-4">
+          {/* Crisp Architectural Telemetry Strip */}
+          <div className="mt-12 grid grid-cols-2 gap-6 border-t border-[var(--border-hairline)] pt-7 sm:grid-cols-4">
             {stats.map((stat) => (
               <div key={stat.label}>
-                <p className="font-mono text-2xl font-bold tracking-tight text-[var(--text-primary)]">{stat.value}</p>
-                <p className="mt-0.5 text-xs text-[var(--text-muted)]">{stat.label}</p>
+                <p className="font-mono text-2xl font-bold tabular-nums tracking-tight text-[var(--text-primary)] sm:text-[1.7rem]">
+                  {stat.value}
+                </p>
+                <p className="mt-1 text-xs leading-snug text-[var(--text-muted)]">{stat.label}</p>
               </div>
             ))}
           </div>
@@ -142,29 +198,34 @@ export function HomePage() {
       </section>
 
       {/* Verifiable Production Standards */}
-      <section className="border-t border-[var(--border-hairline)] py-14">
+      <section className="border-t border-[var(--border-hairline)] py-16">
         <SectionHeader
           eyebrow="Live Proof in This Codebase"
           title="Production Engineering Standards"
           description="Every architectural claim below is verified continuously in CI on PHP 8.5, Larastan Level 7, strict TypeScript, and Pest."
         />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {engineering_standards.map((std) => (
-            <div key={std.label} className="df-card p-5">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">{std.label}</p>
-              <p className="mt-1.5 text-base font-bold tracking-tight text-[var(--text-primary)]">{std.value}</p>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{std.detail}</p>
+          {engineering_standards.map((std, idx) => (
+            <div key={std.label} className="df-card flex flex-col justify-between p-5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">{std.label}</p>
+                  <span className="font-mono text-[10px] text-[var(--accent)]">0{idx + 1}</span>
+                </div>
+                <p className="mt-2 text-base font-bold tracking-tight text-[var(--text-primary)]">{std.value}</p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{std.detail}</p>
+              </div>
             </div>
           ))}
         </div>
       </section>
 
       {/* Production Case Studies */}
-      <section className="border-t border-[var(--border-hairline)] py-14">
+      <section className="border-t border-[var(--border-hairline)] py-16">
         <SectionHeader
           eyebrow="Selected Systems"
           title="Production Architecture Case Studies"
-          description="Outcome first, mechanism second — real throughput, latency, and reliability work."
+          description="Outcome first, mechanism second — real throughput, latency, payment integrity, and reliability work."
           action={
             <Link to="/about">
               <Button variant="secondary" size="sm">
@@ -173,21 +234,25 @@ export function HomePage() {
             </Link>
           }
         />
-        <div className="grid gap-5 md:grid-cols-2">
-          {projects.map((project) => (
-            <article key={project.name} className="df-card df-card-hover flex flex-col justify-between p-6">
+        <div className="grid gap-6 md:grid-cols-2">
+          {projects.map((project, idx) => (
+            <article key={project.name} className="df-card df-card-hover flex flex-col justify-between p-6 sm:p-7">
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">{project.name}</h3>
-                    <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                      {project.role} · {project.scale}
+                    <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                      Case Study 0{idx + 1} · {project.scale}
                     </p>
+                    <h3 className="mt-1 text-lg font-bold tracking-tight text-[var(--text-primary)]">{project.name}</h3>
+                    <p className="mt-0.5 font-mono text-xs text-[var(--accent)]">{project.role}</p>
                   </div>
-                  <Badge tone="emerald">{project.metric}</Badge>
+                  <Badge tone="emerald" className="shrink-0">{project.metric}</Badge>
                 </div>
-                <p className="mt-4 text-sm font-medium text-[var(--text-primary)]">{project.outcome}</p>
-                <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">{project.architecture_notes}</p>
+
+                <div className="mt-5 space-y-3 border-t border-[var(--border-hairline)] pt-4">
+                  <p className="text-sm font-medium leading-relaxed text-[var(--text-primary)]">{project.outcome}</p>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{project.architecture_notes}</p>
+                </div>
               </div>
               <div className="mt-5 flex flex-wrap gap-1.5 border-t border-[var(--border-hairline)] pt-4">
                 {project.stack.map((tech) => (
@@ -200,35 +265,42 @@ export function HomePage() {
       </section>
 
       {/* Capabilities Matrix */}
-      <section className="border-t border-[var(--border-hairline)] py-14">
+      <section className="border-t border-[var(--border-hairline)] py-16">
         <SectionHeader
           eyebrow="Technical Depth"
           title="Core Engineering Capabilities"
+          description="Filter by engineering domain to inspect production backend, database, security, and frontend fluency."
           action={
             <div className="flex flex-wrap gap-1.5">
-              {domains.map((domain) => (
-                <button
-                  key={domain}
-                  type="button"
-                  onClick={() => setDomainFilter(domain)}
-                  className={`cursor-pointer rounded-md border px-2.5 py-1 font-mono text-xs capitalize transition-colors ${
-                    domainFilter === domain
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {domain}
-                </button>
-              ))}
+              {domains.map((domain) => {
+                const count = domain === 'all' ? expertise.length : expertise.filter((e) => e.domain === domain).length;
+                return (
+                  <button
+                    key={domain}
+                    type="button"
+                    onClick={() => setDomainFilter(domain)}
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1 font-mono text-xs capitalize transition-colors ${
+                      domainFilter === domain
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {domain} ({count})
+                  </button>
+                );
+              })}
             </div>
           }
         />
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredExpertise.map((item) => (
-            <div key={item.title} className="df-card p-5">
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">{item.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>
-              <div className="mt-4 flex flex-wrap gap-1.5">
+            <div key={item.title} className="df-card flex flex-col justify-between p-5">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
+                <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{item.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[var(--border-hairline)] pt-3.5">
                 {item.tags.map((tag) => (
                   <Badge key={tag}>{tag}</Badge>
                 ))}
@@ -240,7 +312,7 @@ export function HomePage() {
 
       {/* Featured Marketplace Packages */}
       {featured_products.length > 0 && (
-        <section className="border-t border-[var(--border-hairline)] py-14">
+        <section className="border-t border-[var(--border-hairline)] py-16">
           <SectionHeader
             eyebrow="Digital Storefront"
             title="Production Packages & Kits"
@@ -258,7 +330,7 @@ export function HomePage() {
               <Link
                 key={product.id}
                 to={`/marketplace/${product.slug}`}
-                className="df-card df-card-hover flex flex-col justify-between p-6"
+                className="df-card df-card-hover group flex flex-col justify-between p-6"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -268,12 +340,16 @@ export function HomePage() {
                     </span>
                     <Badge tone={product.is_free ? 'emerald' : 'amber'}>{product.formatted_price}</Badge>
                   </div>
-                  <h3 className="mt-3 text-lg font-bold text-[var(--text-primary)]">{product.name}</h3>
-                  <p className="mt-1.5 text-sm text-[var(--text-secondary)]">{product.tagline}</p>
+                  <h3 className="mt-3 text-lg font-bold tracking-tight text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">
+                    {product.name}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{product.tagline}</p>
                 </div>
-                <div className="mt-5 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3 text-xs text-[var(--text-muted)]">
+                <div className="mt-5 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3.5 text-xs text-[var(--text-muted)]">
                   <span>{product.license_label}</span>
-                  <span className="font-mono text-[var(--accent)]">Inspect package →</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[var(--accent)]">
+                    Inspect package <ArrowUpRight className="h-3.5 w-3.5" />
+                  </span>
                 </div>
               </Link>
             ))}
@@ -283,10 +359,11 @@ export function HomePage() {
 
       {/* Recent Engineering Articles */}
       {featured_posts.length > 0 && (
-        <section className="border-t border-[var(--border-hairline)] py-14">
+        <section className="border-t border-[var(--border-hairline)] py-16">
           <SectionHeader
             eyebrow="Technical Writing"
             title="Recent Engineering Notes"
+            description="Deep dives into query performance, Sanctum authentication, payment ledger safety, and PHP 8.5 architecture."
             action={
               <Link to="/blog">
                 <Button variant="secondary" size="sm">
@@ -297,20 +374,24 @@ export function HomePage() {
           />
           <div className="grid gap-5 md:grid-cols-3">
             {featured_posts.slice(0, 3).map((post) => (
-              <Link key={post.id} to={`/blog/${post.slug}`} className="df-card df-card-hover flex flex-col justify-between p-5">
+              <Link key={post.id} to={`/blog/${post.slug}`} className="df-card df-card-hover group flex flex-col justify-between p-5">
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                    <span className="font-mono">{post.category?.name ?? 'Engineering'}</span>
+                    <span className="font-mono text-[var(--accent)]">{post.category?.name ?? 'Engineering'}</span>
                     <span className="inline-flex items-center gap-1 font-mono">
                       <Clock className="h-3 w-3" /> {post.reading_time}m
                     </span>
                   </div>
-                  <h3 className="mt-2.5 text-base font-bold leading-snug text-[var(--text-primary)]">{post.title}</h3>
+                  <h3 className="mt-2.5 text-base font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">
+                    {post.title}
+                  </h3>
                   {post.excerpt && (
-                    <p className="mt-2 line-clamp-3 text-sm text-[var(--text-secondary)]">{post.excerpt}</p>
+                    <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[var(--text-secondary)]">{post.excerpt}</p>
                   )}
                 </div>
-                <p className="mt-4 font-mono text-[11px] text-[var(--text-muted)]">{formatDate(post.published_at)}</p>
+                <p className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-[11px] text-[var(--text-muted)]">
+                  {formatDate(post.published_at)}
+                </p>
               </Link>
             ))}
           </div>
@@ -318,8 +399,8 @@ export function HomePage() {
       )}
 
       {/* Direct Recruiter / Architecture Inquiry */}
-      <section id="hire-me" className="border-t border-[var(--border-hairline)] py-14">
-        <div className="grid gap-8 lg:grid-cols-12">
+      <section id="hire-me" className="scroll-mt-20 border-t border-[var(--border-hairline)] py-16">
+        <div className="grid gap-10 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <p className="font-mono text-xs font-medium uppercase tracking-wider text-[var(--accent)]">Direct Contact</p>
             <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
@@ -343,12 +424,12 @@ export function HomePage() {
               </div>
             </dl>
             <div className="mt-6 flex items-center gap-2 text-xs text-[var(--text-muted)]">
-              <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-              <span>Submitted via rate-limited REST endpoint <code>POST /api/v1/inquiries</code>.</span>
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>Submitted via rate-limited REST endpoint <code className="font-mono">POST /api/v1/inquiries</code>.</span>
             </div>
           </div>
 
-          <div className="df-card p-6 lg:col-span-7">
+          <div className="df-card p-6 sm:p-7 lg:col-span-7">
             {submitted ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
                 <CheckCircle2 className="h-10 w-10 text-[var(--accent)]" />
@@ -362,16 +443,9 @@ export function HomePage() {
               </div>
             ) : (
               <form onSubmit={(e) => void handleInquirySubmit(e)} className="space-y-4">
-                {formError && (
-                  <div className="rounded-lg border border-red-500/30 bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger-ink)]">
-                    {formError}
-                  </div>
-                )}
+                {formBanner && <Alert tone="danger">{formBanner}</Alert>}
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]" htmlFor="inq-name">
-                      Your Name *
-                    </label>
+                  <Field label="Your Name *" htmlFor="inq-name" error={formErrors.name}>
                     <input
                       id="inq-name"
                       required
@@ -380,11 +454,8 @@ export function HomePage() {
                       onChange={(e) => setInquiry({ ...inquiry, name: e.target.value })}
                       placeholder="Alex Rivera"
                     />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]" htmlFor="inq-email">
-                      Work Email *
-                    </label>
+                  </Field>
+                  <Field label="Work Email *" htmlFor="inq-email" error={formErrors.email}>
                     <input
                       id="inq-email"
                       type="email"
@@ -394,14 +465,11 @@ export function HomePage() {
                       onChange={(e) => setInquiry({ ...inquiry, email: e.target.value })}
                       placeholder="alex@company.com"
                     />
-                  </div>
+                  </Field>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]" htmlFor="inq-company">
-                      Company / Team
-                    </label>
+                  <Field label="Company / Team" htmlFor="inq-company" error={formErrors.company}>
                     <input
                       id="inq-company"
                       className="df-input"
@@ -409,11 +477,8 @@ export function HomePage() {
                       onChange={(e) => setInquiry({ ...inquiry, company: e.target.value })}
                       placeholder="Acme Cloud"
                     />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]" htmlFor="inq-type">
-                      Inquiry Type
-                    </label>
+                  </Field>
+                  <Field label="Inquiry Type" htmlFor="inq-type" error={formErrors.type}>
                     <select
                       id="inq-type"
                       className="df-input"
@@ -425,13 +490,10 @@ export function HomePage() {
                       <option value="support">Package / Commercial License</option>
                       <option value="general">General Engineering Inquiry</option>
                     </select>
-                  </div>
+                  </Field>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]" htmlFor="inq-subject">
-                    Subject *
-                  </label>
+                <Field label="Subject *" htmlFor="inq-subject" error={formErrors.subject}>
                   <input
                     id="inq-subject"
                     required
@@ -440,12 +502,9 @@ export function HomePage() {
                     onChange={(e) => setInquiry({ ...inquiry, subject: e.target.value })}
                     placeholder="Senior Laravel Backend Engineer — Remote"
                   />
-                </div>
+                </Field>
 
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]" htmlFor="inq-message">
-                    Details *
-                  </label>
+                <Field label="Details *" htmlFor="inq-message" error={formErrors.message}>
                   <textarea
                     id="inq-message"
                     required
@@ -455,7 +514,7 @@ export function HomePage() {
                     onChange={(e) => setInquiry({ ...inquiry, message: e.target.value })}
                     placeholder="Share role scope, stack, team size, or timeline..."
                   />
-                </div>
+                </Field>
 
                 <Button type="submit" loading={submitting} className="w-full sm:w-auto">
                   <Send className="h-4 w-4" /> Send Inquiry

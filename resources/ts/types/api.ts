@@ -145,7 +145,7 @@ export interface Product {
   composer_package: string | null;
   requirements: string[];
   features: string[];
-  status: 'draft' | 'pending_review' | 'published' | 'archived';
+  status: 'draft' | 'submitted' | 'published' | 'archived';
   status_label: string;
   is_featured: boolean;
   downloads_count: number;
@@ -369,4 +369,75 @@ export interface AdminSettingsPayload {
   business_address: string;
   tax_id: string;
   invoice_footer: string;
+}
+
+export interface WorkspaceOverviewPayload {
+  personal: {
+    metrics: {
+      total_posts: number;
+      published_posts: number;
+      draft_posts: number;
+      archived_posts: number;
+      total_views: number;
+      total_comments: number;
+      pending_comments: number;
+      buyer_orders: number;
+      active_licenses: number;
+    };
+    recent_posts: PostSummary[];
+    pending_comments: CommentItem[];
+  };
+  commerce: {
+    scope: 'seller' | 'platform';
+    metrics: {
+      total_products: number;
+      published_products: number;
+      pending_review_products: number;
+      total_sales: number;
+      gross_cents: number;
+      formatted_gross: string;
+      commission_cents: number;
+      formatted_commission: string;
+      net_cents: number;
+      formatted_net: string;
+    };
+    recent_products: Product[];
+  } | null;
+  platform: {
+    metrics: {
+      total_users: number;
+      users_by_role: Record<string, number>;
+      published_posts: number;
+      total_products: number;
+      paid_orders: number;
+      total_orders: number;
+      pending_manual_verifications: number;
+      revenue_cents: number;
+      formatted_revenue: string;
+      enabled_gateways: number;
+      unread_inquiries: number;
+      cv_downloads: number;
+      php_version: string;
+      laravel_version: string;
+    };
+  } | null;
+}
+
+export interface RbacMatrixPayload {
+  has_custom_rules: boolean;
+  groups: Array<{
+    key: string;
+    label: string;
+    permissions: Array<{ value: string; label: string }>;
+  }>;
+  roles: Array<{
+    value: AccountRole;
+    label: string;
+    description: string;
+    users_count: number;
+    is_customized: boolean;
+    permissions: string[];
+    default_permissions: string[];
+    locked_permissions: string[];
+  }>;
 }

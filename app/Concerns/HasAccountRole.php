@@ -5,6 +5,7 @@ namespace App\Concerns;
 use App\Enums\AccountPermission;
 use App\Enums\AccountRole;
 use App\Enums\RolePlan;
+use App\Services\PermissionRegistry;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -46,11 +47,21 @@ trait HasAccountRole
     }
 
     /**
+     * Resolve all effective permissions granted to this account.
+     *
+     * @return list<AccountPermission>
+     */
+    public function resolvedPermissions(): array
+    {
+        return app(PermissionRegistry::class)->forRole($this->accountRole());
+    }
+
+    /**
      * Determine whether the account has the given permission.
      */
     public function hasPermission(AccountPermission $permission): bool
     {
-        return $this->accountRole()->hasPermission($permission);
+        return app(PermissionRegistry::class)->roleHasPermission($this->accountRole(), $permission);
     }
 
     /**
@@ -58,7 +69,13 @@ trait HasAccountRole
      */
     public function hasAllPermissions(AccountPermission ...$permissions): bool
     {
-        return $this->accountRole()->hasAllPermissions(...$permissions);
+        foreach ($permissions as $permission) {
+            if (! $this->hasPermission($permission)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -66,7 +83,13 @@ trait HasAccountRole
      */
     public function hasAnyPermission(AccountPermission ...$permissions): bool
     {
-        return $this->accountRole()->hasAnyPermission(...$permissions);
+        foreach ($permissions as $permission) {
+            if ($this->hasPermission($permission)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
