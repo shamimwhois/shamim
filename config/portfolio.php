@@ -316,6 +316,26 @@ I write here because writing is how I test whether I actually understand a syste
 
     /*
     |--------------------------------------------------------------------------
+    | Default CV / Resume Link
+    |--------------------------------------------------------------------------
+    |
+    | Fallback CV CTA used until customized via Admin -> Site Settings.
+    | All clicks route through /cv/download for download telemetry and safe
+    | HTTPS redirection.
+    |
+    */
+
+    'cv' => [
+        'mode' => env('PORTFOLIO_CV_MODE', 'external'),
+        'external_url' => env(
+            'PORTFOLIO_CV_URL',
+            'https://drive.google.com/file/d/1d-CBn1Sqfenqogdgtt04g2eps9hMY0JL/view?usp=drivesdk',
+        ),
+        'file_name' => 'Md_Shamim_Hossain_Senior_Laravel_Architect_CV.pdf',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Social Sharing
     |--------------------------------------------------------------------------
     |

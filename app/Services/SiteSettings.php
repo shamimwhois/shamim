@@ -185,7 +185,8 @@ class SiteSettings
      */
     public function cvMode(): string
     {
-        $mode = (string) ($this->get('cv.mode') ?? 'resume');
+        $default = config('portfolio.cv.mode', 'resume');
+        $mode = (string) ($this->get('cv.mode') ?? (is_string($default) ? $default : 'resume'));
 
         return in_array($mode, ['uploaded', 'external', 'resume', 'hidden'], true) ? $mode : 'resume';
     }
@@ -197,12 +198,21 @@ class SiteSettings
 
     public function cvFileName(): string
     {
-        return (string) ($this->get('cv.file_name') ?? 'Shamim-Hossain-CV.pdf');
+        $default = config('portfolio.cv.file_name', 'Md_Shamim_Hossain_Senior_Laravel_Architect_CV.pdf');
+
+        return (string) ($this->get('cv.file_name') ?? (is_string($default) ? $default : 'Shamim-Hossain-CV.pdf'));
     }
 
     public function cvExternalUrl(): ?string
     {
-        return $this->get('cv.external_url');
+        $stored = $this->get('cv.external_url');
+        if ($stored !== null) {
+            return $stored;
+        }
+
+        $default = config('portfolio.cv.external_url');
+
+        return is_string($default) && trim($default) !== '' ? trim($default) : null;
     }
 
     public function cvDownloadsCount(): int
@@ -267,7 +277,7 @@ class SiteSettings
         if ($mode === 'external' && filled($this->cvExternalUrl())) {
             return [
                 'visible' => true,
-                'label' => 'View CV',
+                'label' => 'Download CV',
                 'url' => route('cv.download'),
                 'external' => true,
                 'mode' => 'external',

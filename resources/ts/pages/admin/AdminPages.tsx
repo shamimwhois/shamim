@@ -979,16 +979,23 @@ export function AdminSettingsPage() {
               {form.cv_downloads_count} tracked downloads
             </p>
           </div>
-          {form.has_uploaded_cv && (
-            <div className="flex items-center gap-2">
-              <a href="/cv/download">
-                <Button variant="secondary" size="sm">Test PDF Download</Button>
+          <div className="flex items-center gap-2">
+            {form.cv_mode === 'external' && form.cv_external_url && (
+              <a href="/cv/download" target="_blank" rel="noopener noreferrer">
+                <Button variant="secondary" size="sm">Test CV Link</Button>
               </a>
-              <Button variant="danger" size="sm" onClick={() => setConfirmRemoveCv(true)}>
-                Remove PDF
-              </Button>
-            </div>
-          )}
+            )}
+            {form.has_uploaded_cv && (
+              <>
+                <a href="/cv/download">
+                  <Button variant="secondary" size="sm">Test PDF Download</Button>
+                </a>
+                <Button variant="danger" size="sm" onClick={() => setConfirmRemoveCv(true)}>
+                  Remove PDF
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4">

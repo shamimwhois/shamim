@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Briefcase, MapPin, RefreshCcw } from 'lucide-react';
+import { ArrowRight, Briefcase, FileDown, MapPin, RefreshCcw } from 'lucide-react';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
 import {
@@ -57,8 +57,21 @@ export function AboutPage() {
           ))}
         </div>
         <div className="mt-7 flex flex-wrap gap-3">
+          {author.cv_action.visible && author.cv_action.mode !== 'resume' && (
+            <a
+              href={author.cv_action.url}
+              target={author.cv_action.external ? '_blank' : undefined}
+              rel={author.cv_action.external ? 'noopener noreferrer' : undefined}
+            >
+              <Button variant="primary">
+                <FileDown className="h-4 w-4" /> {author.cv_action.label}
+              </Button>
+            </a>
+          )}
           <Link to="/resume">
-            <Button variant="primary">View ATS Resume</Button>
+            <Button variant={author.cv_action.visible && author.cv_action.mode !== 'resume' ? 'secondary' : 'primary'}>
+              View ATS Resume
+            </Button>
           </Link>
           <Link to="/#hire-me">
             <Button variant="secondary">

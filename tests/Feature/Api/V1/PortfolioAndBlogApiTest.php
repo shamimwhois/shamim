@@ -17,11 +17,19 @@ test('bootstrap and portfolio endpoints deliver complete site, author, case stud
 
     $this->getJson('/api/v1/bootstrap')
         ->assertOk()
+        ->assertJsonPath('site.cv_action.mode', 'external')
+        ->assertJsonPath('site.cv_action.label', 'Download CV')
+        ->assertJsonPath('site.cv_action.url', route('cv.download'))
+        ->assertJsonPath('site.cv_action.external', true)
         ->assertJsonStructure(['site' => ['brand_name', 'brand_mark', 'cv_action', 'php_version'], 'user', 'cart_count', 'enabled_gateways_count']);
+
+    $this->get(route('cv.download'))
+        ->assertRedirect('https://drive.google.com/file/d/1d-CBn1Sqfenqogdgtt04g2eps9hMY0JL/view?usp=drivesdk');
 
     $this->getJson('/api/v1/portfolio')
         ->assertOk()
         ->assertJsonPath('featured_posts.0.title', 'Scaling Laravel Queues')
+        ->assertJsonPath('author.cv_action.mode', 'external')
         ->assertJsonStructure([
             'author' => ['name', 'role', 'availability_status', 'cv_action', 'links'],
             'engineering_standards',

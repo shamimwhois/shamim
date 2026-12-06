@@ -179,6 +179,29 @@ export function PublicLayout() {
                   {item.label}
                 </NavLink>
               ))}
+              {cv?.visible && (
+                cv.mode === 'resume' ? (
+                  <Link
+                    to="/resume"
+                    onClick={() => setMobileOpen(false)}
+                    className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-[var(--accent)]"
+                  >
+                    <FileDown className="h-4 w-4" />
+                    {cv.label}
+                  </Link>
+                ) : (
+                  <a
+                    href={cv.url}
+                    target={cv.external ? '_blank' : undefined}
+                    rel={cv.external ? 'noopener noreferrer' : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-[var(--accent)]"
+                  >
+                    <FileDown className="h-4 w-4" />
+                    {cv.label}
+                  </a>
+                )
+              )}
               {!user && (
                 <div className="mt-2 flex gap-2 border-t border-[var(--border-hairline)] pt-3">
                   <Link to="/login" onClick={() => setMobileOpen(false)} className="flex-1">
@@ -211,6 +234,16 @@ export function PublicLayout() {
 
           <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-[var(--text-secondary)]">
             <Link to="/resume" className="hover:text-[var(--text-primary)]">Resume</Link>
+            {cv?.visible && cv.mode !== 'resume' && (
+              <a
+                href={cv.url}
+                target={cv.external ? '_blank' : undefined}
+                rel={cv.external ? 'noopener noreferrer' : undefined}
+                className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
+              >
+                <FileDown className="h-3.5 w-3.5" /> {cv.label}
+              </a>
+            )}
             <Link to="/blog" className="hover:text-[var(--text-primary)]">Writing</Link>
             <Link to="/social" className="hover:text-[var(--text-primary)]">Social Hub</Link>
             <Link to="/marketplace" className="hover:text-[var(--text-primary)]">Marketplace</Link>
