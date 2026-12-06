@@ -3,9 +3,9 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react
 import { AppProvider, useApp } from '@/context/AppContext';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Button, EmptyState, PageLoader } from '@/components/ui/Primitives';
+import { Button, EmptyState, ErrorBoundary, PageLoader } from '@/design-system';
 
-// Code-split page modules
+// Code-split feature modules
 const HomePage = lazy(() => import('@/pages/public/HomePage').then((m) => ({ default: m.HomePage })));
 const AboutPage = lazy(() => import('@/pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ResumePage = lazy(() => import('@/pages/public/ResumePage').then((m) => ({ default: m.ResumePage })));
@@ -13,14 +13,17 @@ const SocialHubPage = lazy(() => import('@/pages/public/SocialHubPage').then((m)
 const BlogIndexPage = lazy(() => import('@/pages/public/BlogPages').then((m) => ({ default: m.BlogIndexPage })));
 const BlogShowPage = lazy(() => import('@/pages/public/BlogPages').then((m) => ({ default: m.BlogShowPage })));
 
-const LoginPage = lazy(() => import('@/pages/auth/AuthPages').then((m) => ({ default: m.LoginPage })));
-const RegisterPage = lazy(() => import('@/pages/auth/AuthPages').then((m) => ({ default: m.RegisterPage })));
+const LoginPage = lazy(() => import('@/features/auth/AuthFeature').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('@/features/auth/AuthFeature').then((m) => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazy(() => import('@/features/auth/AuthFeature').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('@/features/auth/AuthFeature').then((m) => ({ default: m.ResetPasswordPage })));
 
-const MarketplacePage = lazy(() => import('@/pages/commerce/MarketplacePages').then((m) => ({ default: m.MarketplacePage })));
-const ProductDetailPage = lazy(() => import('@/pages/commerce/MarketplacePages').then((m) => ({ default: m.ProductDetailPage })));
-const CartPage = lazy(() => import('@/pages/commerce/MarketplacePages').then((m) => ({ default: m.CartPage })));
-const CheckoutPage = lazy(() => import('@/pages/commerce/MarketplacePages').then((m) => ({ default: m.CheckoutPage })));
-const BuyerOrdersPage = lazy(() => import('@/pages/commerce/MarketplacePages').then((m) => ({ default: m.BuyerOrdersPage })));
+const MarketplacePage = lazy(() => import('@/features/marketplace/MarketplaceFeature').then((m) => ({ default: m.MarketplacePage })));
+const ProductDetailPage = lazy(() => import('@/features/marketplace/MarketplaceFeature').then((m) => ({ default: m.ProductDetailPage })));
+
+const CartPage = lazy(() => import('@/features/commerce/CommerceFeature').then((m) => ({ default: m.CartPage })));
+const CheckoutPage = lazy(() => import('@/features/commerce/CommerceFeature').then((m) => ({ default: m.CheckoutPage })));
+const BuyerOrdersPage = lazy(() => import('@/features/commerce/CommerceFeature').then((m) => ({ default: m.BuyerOrdersPage })));
 
 const DashboardOverviewPage = lazy(() => import('@/pages/dashboard/DashboardPages').then((m) => ({ default: m.DashboardOverviewPage })));
 const PostsListPage = lazy(() => import('@/pages/dashboard/DashboardPages').then((m) => ({ default: m.PostsListPage })));
@@ -85,57 +88,62 @@ function NotFoundPage() {
 
 export function App() {
   return (
-    <AppProvider>
-      <BrowserRouter>
-        <Suspense fallback={<PageLoader label="Loading view..." />}>
-          <Routes>
-            {/* Public Portfolio, Blog, Social & Marketplace */}
-            <Route element={<PublicLayout />}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/resume" element={<ResumePage />} />
-              <Route path="/social" element={<SocialHubPage />} />
-              <Route path="/blog" element={<BlogIndexPage />} />
-              <Route path="/blog/:slug" element={<BlogShowPage />} />
-              <Route path="/marketplace" element={<MarketplacePage />} />
-              <Route path="/marketplace/:slug" element={<ProductDetailPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
+    <ErrorBoundary>
+      <AppProvider>
+        <BrowserRouter>
+          <Suspense fallback={<PageLoader label="Loading view..." />}>
+            <Routes>
+              {/* Public Portfolio, Blog, Social, Auth & Marketplace */}
+              <Route element={<PublicLayout />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/resume" element={<ResumePage />} />
+                <Route path="/social" element={<SocialHubPage />} />
+                <Route path="/blog" element={<BlogIndexPage />} />
+                <Route path="/blog/:slug" element={<BlogShowPage />} />
+                <Route path="/marketplace" element={<MarketplacePage />} />
+                <Route path="/marketplace/:slug" element={<ProductDetailPage />} />
 
-              <Route path="/cart" element={<RequireAuth><CartPage /></RequireAuth>} />
-              <Route path="/checkout/:orderNumber" element={<RequireAuth><CheckoutPage /></RequireAuth>} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
+                <Route path="/cart" element={<RequireAuth><CartPage /></RequireAuth>} />
+                <Route path="/checkout/:orderNumber" element={<RequireAuth><CheckoutPage /></RequireAuth>} />
 
-            {/* Authenticated Workspaces (Author, Buyer, Seller, Admin, Settings) */}
-            <Route element={<RequireAuth><WorkspaceLayout /></RequireAuth>}>
-              <Route path="/dashboard" element={<DashboardOverviewPage />} />
-              <Route path="/dashboard/posts" element={<PostsListPage />} />
-              <Route path="/dashboard/posts/new" element={<RequirePermission permission="post:create"><PostEditorPage /></RequirePermission>} />
-              <Route path="/dashboard/posts/:id/edit" element={<PostEditorPage />} />
-              <Route path="/dashboard/comments" element={<RequirePermission permission="comment:moderate"><CommentsModerationPage /></RequirePermission>} />
-              <Route path="/dashboard/taxonomy" element={<RequirePermission permission="taxonomy:manage"><TaxonomyPage /></RequirePermission>} />
-              <Route path="/dashboard/orders" element={<BuyerOrdersPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
 
-              <Route path="/seller" element={<RequirePermission permission="product:create"><SellerDashboardPage /></RequirePermission>} />
-              <Route path="/seller/products" element={<RequirePermission permission="product:create"><SellerProductsPage /></RequirePermission>} />
-              <Route path="/seller/products/new" element={<RequirePermission permission="product:create"><SellerProductEditPage /></RequirePermission>} />
-              <Route path="/seller/products/:id/edit" element={<RequirePermission permission="product:create"><SellerProductEditPage /></RequirePermission>} />
+              {/* Authenticated Workspaces (Author, Buyer, Seller, Admin, Settings) */}
+              <Route element={<RequireAuth><WorkspaceLayout /></RequireAuth>}>
+                <Route path="/dashboard" element={<DashboardOverviewPage />} />
+                <Route path="/dashboard/posts" element={<PostsListPage />} />
+                <Route path="/dashboard/posts/new" element={<RequirePermission permission="post:create"><PostEditorPage /></RequirePermission>} />
+                <Route path="/dashboard/posts/:id/edit" element={<PostEditorPage />} />
+                <Route path="/dashboard/comments" element={<RequirePermission permission="comment:moderate"><CommentsModerationPage /></RequirePermission>} />
+                <Route path="/dashboard/taxonomy" element={<RequirePermission permission="taxonomy:manage"><TaxonomyPage /></RequirePermission>} />
+                <Route path="/dashboard/orders" element={<BuyerOrdersPage />} />
 
-              <Route path="/admin" element={<RequirePermission permission="admin:access"><AdminDashboardPage /></RequirePermission>} />
-              <Route path="/admin/users" element={<RequirePermission permission="user:manage"><AdminUsersPage /></RequirePermission>} />
-              <Route path="/admin/orders" element={<RequirePermission permission="sale:view-any"><AdminOrdersPage /></RequirePermission>} />
-              <Route path="/admin/payments" element={<RequirePermission permission="payment:configure"><AdminPaymentsPage /></RequirePermission>} />
-              <Route path="/admin/inquiries" element={<RequirePermission permission="admin:access"><AdminInquiriesPage /></RequirePermission>} />
-              <Route path="/admin/settings" element={<RequirePermission permission="admin:access"><AdminSettingsPage /></RequirePermission>} />
+                <Route path="/seller" element={<RequirePermission permission="product:create"><SellerDashboardPage /></RequirePermission>} />
+                <Route path="/seller/products" element={<RequirePermission permission="product:create"><SellerProductsPage /></RequirePermission>} />
+                <Route path="/seller/products/new" element={<RequirePermission permission="product:create"><SellerProductEditPage /></RequirePermission>} />
+                <Route path="/seller/products/:id/edit" element={<RequirePermission permission="product:create"><SellerProductEditPage /></RequirePermission>} />
 
-              <Route path="/settings" element={<AccountSettingsPage />} />
-              <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
-            </Route>
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </AppProvider>
+                <Route path="/admin" element={<RequirePermission permission="admin:access"><AdminDashboardPage /></RequirePermission>} />
+                <Route path="/admin/users" element={<RequirePermission permission="user:manage"><AdminUsersPage /></RequirePermission>} />
+                <Route path="/admin/orders" element={<RequirePermission permission="sale:view-any"><AdminOrdersPage /></RequirePermission>} />
+                <Route path="/admin/payments" element={<RequirePermission permission="payment:configure"><AdminPaymentsPage /></RequirePermission>} />
+                <Route path="/admin/inquiries" element={<RequirePermission permission="admin:access"><AdminInquiriesPage /></RequirePermission>} />
+                <Route path="/admin/settings" element={<RequirePermission permission="admin:access"><AdminSettingsPage /></RequirePermission>} />
+
+                <Route path="/settings" element={<AccountSettingsPage />} />
+                <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
+              </Route>
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </AppProvider>
+    </ErrorBoundary>
   );
 }

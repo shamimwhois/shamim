@@ -14,9 +14,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, EmptyState, formatDate, PageLoader, SectionHeader, statusTone } from '@/components/ui/Primitives';
+import { Badge, Button, ConfirmDialog, EmptyState, formatDate, PageLoader, SectionHeader, statusTone } from '@/design-system';
 import type { Category, CommentItem, PaginationMeta, PostDetail, PostSummary, Tag } from '@/types/api';
 
 interface OverviewPayload {
@@ -151,6 +151,8 @@ export function PostsListPage() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<PostSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
@@ -172,19 +174,28 @@ export function PostsListPage() {
     void loadPosts();
   }, [loadPosts]);
 
-  const mutatePost = async (action: 'publish' | 'unpublish' | 'archive' | 'delete', post: PostSummary) => {
+  const mutatePost = async (action: 'publish' | 'unpublish' | 'archive', post: PostSummary) => {
     try {
-      if (action === 'delete') {
-        if (!window.confirm(`Delete "${post.title}" permanently?`)) return;
-        const res = await api.delete<{ message: string }>(`/dashboard/posts/${post.id}`);
-        notify(res.message, 'info');
-      } else {
-        const res = await api.post<{ message: string }>(`/dashboard/posts/${post.id}/${action}`);
-        notify(res.message);
-      }
+      const res = await api.post<{ message: string }>(`/dashboard/posts/${post.id}/${action}`);
+      notify(res.message);
       await loadPosts();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Action failed.', 'error');
+    }
+  };
+
+  const confirmDeletePost = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await api.delete<{ message: string }>(`/dashboard/posts/${deleteTarget.id}`);
+      notify(res.message, 'info');
+      setDeleteTarget(null);
+      await loadPosts();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -286,7 +297,12 @@ export function PostsListPage() {
                     <Archive className="h-3.5 w-3.5" />
                   </Button>
                 )}
-                <Button variant="danger" size="sm" onClick={() => void mutatePost('delete', post)}>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  aria-label={`Delete ${post.title}`}
+                  onClick={() => setDeleteTarget(post)}
+                >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
@@ -308,6 +324,16 @@ export function PostsListPage() {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete article?"
+        description={deleteTarget ? `Permanently delete "${deleteTarget.title}"? This action cannot be undone.` : ''}
+        confirmLabel="Delete Article"
+        loading={deleting}
+        onConfirm={confirmDeletePost}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }

@@ -1,0 +1,174 @@
+openapi: 3.1.0
+info:
+  title: DevFolio v3 REST API
+  version: 3.1.0
+  description: >
+    Complete JSON REST API powering the DevFolio v3 React 19 + TypeScript SPA and headless CLI/CI clients.
+    Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token).
+servers:
+  - url: /api/v1
+    description: Relative v1 API base path
+components:
+  securitySchemes:
+    sanctumBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum PAT
+    sanctumCookie:
+      type: apiKey
+      in: cookie
+      name: laravel_session
+paths:
+  /health:
+    get:
+      summary: Runtime health check (PHP 8.5 + Laravel 13)
+      tags: [System]
+      responses:
+        '200':
+          description: Healthy runtime telemetry
+  /bootstrap:
+    get:
+      summary: Initial SPA hydration (site config, authenticated user, cart count, enabled gateways)
+      tags: [System]
+      responses:
+        '200':
+          description: Bootstrap payload
+  /portfolio:
+    get:
+      summary: Portfolio author profile, standards, case studies, timeline, featured posts & packages
+      tags: [Portfolio]
+      responses:
+        '200':
+          description: Portfolio payload
+  /social:
+    get:
+      summary: Verified social channels, dispatches, and recent releases
+      tags: [Portfolio]
+      responses:
+        '200':
+          description: Social hub payload
+  /inquiries:
+    post:
+      summary: Submit a recruiter or consulting inquiry
+      tags: [Portfolio]
+      responses:
+        '201':
+          description: Inquiry recorded
+  /auth/register:
+    post:
+      summary: Register a new user account (Argon2id)
+      tags: [Auth]
+      responses:
+        '201':
+          description: Account created
+  /auth/login:
+    post:
+      summary: Sign in via SPA session cookie and/or issue Bearer token
+      tags: [Auth]
+      responses:
+        '200':
+          description: Authenticated user (+ optional token)
+  /auth/forgot-password:
+    post:
+      summary: Request password reset email (non-enumerating response)
+      tags: [Auth]
+      responses:
+        '200':
+          description: Generic reset dispatch acknowledgement
+  /auth/reset-password:
+    post:
+      summary: Reset password with signed broker token (revokes active tokens and sessions)
+      tags: [Auth]
+      responses:
+        '200':
+          description: Password reset completed
+  /auth/logout:
+    post:
+      summary: Sign out and revoke active token/session
+      tags: [Auth]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Signed out
+  /auth/me:
+    get:
+      summary: Return current user profile and resolved RBAC permissions
+      tags: [Auth]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: User object
+  /account/tokens:
+    get:
+      summary: List Sanctum Personal Access Tokens
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Token list
+    post:
+      summary: Issue a new Sanctum Bearer token (plaintext returned once)
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Created token
+  /posts:
+    get:
+      summary: Paginated published articles with search, category, tag, and sort filters
+      tags: [Blog]
+      responses:
+        '200':
+          description: Post collection
+  /posts/{slug}:
+    get:
+      summary: Article detail with rendered HTML, extracted TOC, related posts, and approved comments
+      tags: [Blog]
+      responses:
+        '200':
+          description: Article detail
+  /products:
+    get:
+      summary: Published marketplace packages catalog
+      tags: [Marketplace]
+      responses:
+        '200':
+          description: Product collection
+  /gateways:
+    get:
+      summary: Real enabled and readiness-verified payment gateways for currency
+      tags: [Commerce]
+      responses:
+        '200':
+          description: Enabled gateways (empty by default under zero-simulation policy)
+  /orders:
+    get:
+      summary: Buyer orders, invoices, and active licenses
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Order collection
+    post:
+      summary: Create order (free, direct, cart, or pay_later)
+      tags: [Commerce]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Order created
+  /admin/overview:
+    get:
+      summary: Platform telemetry and live PHP 8.5 runtime metrics
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Admin overview
+  /admin/payments/{driver}:
+    put:
+      summary: Configure encrypted real credentials for stripe, sslcommerz, bkash, nagad, or manual
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Gateway configuration updated

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { FileDown, Printer } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api } from '@/shared/api/client';
 import type { PortfolioPayload } from '@/types/api';
-import { Badge, Button, PageLoader } from '@/components/ui/Primitives';
+import { Badge, Button, PageLoader } from '@/design-system';
 
 export function ResumePage() {
   const [data, setData] = useState<PortfolioPayload | null>(null);

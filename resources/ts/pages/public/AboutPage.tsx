@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Briefcase, MapPin } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api } from '@/shared/api/client';
 import type { PortfolioPayload } from '@/types/api';
-import { Badge, Button, PageLoader, SectionHeader } from '@/components/ui/Primitives';
+import { Badge, Button, PageLoader, SectionHeader } from '@/design-system';
 
 export function AboutPage() {
   const [data, setData] = useState<PortfolioPayload | null>(null);

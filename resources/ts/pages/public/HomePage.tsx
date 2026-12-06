@@ -12,10 +12,10 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import type { PortfolioPayload } from '@/types/api';
-import { Badge, Button, PageLoader, SectionHeader, formatDate } from '@/components/ui/Primitives';
+import { Badge, Button, PageLoader, SectionHeader, formatDate } from '@/design-system';
 import { SystemsBlueprint3D } from '@/components/ui/SystemsBlueprint3D';
 
 export function HomePage() {

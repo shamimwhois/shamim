@@ -1,0 +1,101 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Admin;
+
+use App\Enums\AccountRole;
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Support\ApiPresenter;
+use App\Support\SqlLike;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class UserController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $role = trim((string) $request->query('role', ''));
+
+        $query = User::query()
+            ->orderByRaw("case role when 'admin' then 0 when 'seller' then 1 else 2 end")
+            ->latest();
+
+        if ($search !== '') {
+            SqlLike::whereContains($query, ['name', 'email'], $search);
+        }
+
+        if ($role !== '' && AccountRole::tryFrom($role) !== null) {
+            $query->where('role', $role);
+        }
+
+        $paginator = $query->paginate(20);
+
+        return response()->json([
+            'data' => collect($paginator->items())
+                ->map(fn (User $u): array => ApiPresenter::user($u))
+                ->values()
+                ->all(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    public function updateRole(Request $request, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        /** @var array{role: string} $validated */
+        $validated = $request->validate([
+            'role' => ['required', Rule::enum(AccountRole::class)],
+        ]);
+
+        $newRole = AccountRole::from($validated['role']);
+
+        if ($user->id === $actor->id && $newRole !== AccountRole::Admin) {
+            throw ValidationException::withMessages([
+                'role' => ['You cannot demote your own administrator account.'],
+            ]);
+        }
+
+        if ($user->isAdmin() && $newRole !== AccountRole::Admin && User::query()->where('role', AccountRole::Admin->value)->count() <= 1) {
+            throw ValidationException::withMessages([
+                'role' => ['Cannot demote the last remaining administrator.'],
+            ]);
+        }
+
+        $user->role = $newRole;
+        $user->save();
+
+        return response()->json([
+            'message' => "Updated {$user->name} to {$newRole->label()}.",
+            'user' => ApiPresenter::user($user),
+        ]);
+    }
+
+    public function destroy(Request $request, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($user->id === $actor->id) {
+            return response()->json(['message' => 'You cannot delete your own account from User Management.'], 422);
+        }
+
+        if ($user->isAdmin() && User::query()->where('role', AccountRole::Admin->value)->count() <= 1) {
+            return response()->json(['message' => 'Cannot delete the last administrator account.'], 422);
+        }
+
+        $user->tokens()->delete();
+        $user->delete();
+
+        return response()->json(['message' => 'User deleted.']);
+    }
+}

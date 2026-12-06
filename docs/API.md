@@ -1,7 +1,8 @@
 # DevFolio v3 JSON REST API (`/api/v1`)
 
-> **Status: LIVE & PRODUCTION-READY (v3.0 — PHP 8.5 + Laravel 13 + Sanctum 4).**
+> **Status: LIVE & PRODUCTION-READY (v3.1 — PHP 8.5 + Laravel 13 + Sanctum 4).**
 > Every view in the React 19 + TypeScript SPA communicates exclusively through this versioned JSON REST API. External CLI tools, CI scripts, and mobile clients can consume the exact same endpoints using **Sanctum Personal Access Tokens** (`Authorization: Bearer <token>`).
+> A machine-readable **OpenAPI 3.1.0** specification is maintained at [`docs/openapi.yaml`](openapi.yaml).
 
 ---
 
@@ -32,12 +33,14 @@
 
 ---
 
-## Authentication & Account (`auth:sanctum`)
+## Authentication, Password Recovery & Account (`auth:sanctum`)
 
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
 | `POST` | `/api/v1/auth/register` | Public (`throttle:auth`) | Create `user` account (Argon2id hash), optional `device_name` Bearer token |
 | `POST` | `/api/v1/auth/login` | Public (`throttle:auth`) | Sign in via SPA cookie and/or issue Bearer token when `device_name` is supplied |
+| `POST` | `/api/v1/auth/forgot-password` | Public (`throttle:auth`) | Non-enumerating `200 OK` password reset dispatch sending SPA `/reset-password/{token}?email=...` link |
+| `POST` | `/api/v1/auth/reset-password` | Public (`throttle:auth`) | Reset password (Argon2id), rotate `remember_token`, and revoke all Sanctum tokens & DB sessions |
 | `POST` | `/api/v1/auth/logout` | `auth:sanctum` | Revoke active Bearer token and invalidate web session |
 | `GET` | `/api/v1/auth/me` | `auth:sanctum` | Authenticated account + resolved RBAC permissions |
 | `PUT` | `/api/v1/account/profile` | `auth:sanctum` | Update name and email |

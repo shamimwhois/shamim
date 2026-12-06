@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { api } from '@/shared/api/client';
 import type { AuthUser, BootstrapPayload, SiteConfig } from '@/types/api';
 
 type ThemeMode = 'light' | 'dark';

@@ -1,11 +1,18 @@
 <?php
 
-use App\Http\Controllers\Api\V1\AdminController;
+use App\Http\Controllers\Api\V1\Admin\InquiryController as AdminInquiryController;
+use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Api\V1\Admin\OverviewController as AdminOverviewController;
+use App\Http\Controllers\Api\V1\Admin\PaymentGatewayController as AdminPaymentGatewayController;
+use App\Http\Controllers\Api\V1\Admin\SettingsController as AdminSettingsController;
+use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BlogController;
 use App\Http\Controllers\Api\V1\BootstrapController;
 use App\Http\Controllers\Api\V1\CommerceController;
-use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\Dashboard\CommentModerationController;
+use App\Http\Controllers\Api\V1\Dashboard\PostController as DashboardPostController;
+use App\Http\Controllers\Api\V1\Dashboard\TaxonomyController;
 use App\Http\Controllers\Api\V1\MarketplaceController;
 use App\Http\Controllers\Api\V1\PortfolioController;
 use App\Http\Controllers\Api\V1\SellerController;
@@ -41,12 +48,14 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
     /*
     |--------------------------------------------------------------------------
-    | Authentication (Sanctum SPA Cookie + Bearer Token)
+    | Authentication & Password Recovery (Sanctum Cookie + Bearer Token)
     |--------------------------------------------------------------------------
     */
     Route::prefix('auth')->middleware('throttle:auth')->group(function (): void {
         Route::post('/register', [AuthController::class, 'register'])->name('api.v1.auth.register');
         Route::post('/login', [AuthController::class, 'login'])->name('api.v1.auth.login');
+        Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->name('api.v1.auth.forgot-password');
+        Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('api.v1.auth.reset-password');
     });
 
     /*
@@ -85,26 +94,26 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/orders/{order:order_number}/pay', [CommerceController::class, 'initiatePayment'])->name('api.v1.orders.pay');
         Route::post('/orders/{order:order_number}/cancel', [CommerceController::class, 'cancelOrder'])->name('api.v1.orders.cancel');
 
-        // Author Dashboard Workspace
+        // Author Studio Workspace
         Route::prefix('dashboard')->group(function (): void {
-            Route::get('/overview', [DashboardController::class, 'overview'])->name('api.v1.dashboard.overview');
+            Route::get('/overview', [DashboardPostController::class, 'overview'])->name('api.v1.dashboard.overview');
 
-            Route::get('/posts', [DashboardController::class, 'posts'])->name('api.v1.dashboard.posts.index');
-            Route::post('/posts', [DashboardController::class, 'storePost'])
+            Route::get('/posts', [DashboardPostController::class, 'index'])->name('api.v1.dashboard.posts.index');
+            Route::post('/posts', [DashboardPostController::class, 'store'])
                 ->middleware('permission:post:create')
                 ->name('api.v1.dashboard.posts.store');
-            Route::get('/posts/{post:id}', [DashboardController::class, 'showPost'])->name('api.v1.dashboard.posts.show');
-            Route::put('/posts/{post:id}', [DashboardController::class, 'updatePost'])->name('api.v1.dashboard.posts.update');
-            Route::post('/posts/{post:id}/publish', [DashboardController::class, 'publishPost'])
+            Route::get('/posts/{post:id}', [DashboardPostController::class, 'show'])->name('api.v1.dashboard.posts.show');
+            Route::put('/posts/{post:id}', [DashboardPostController::class, 'update'])->name('api.v1.dashboard.posts.update');
+            Route::post('/posts/{post:id}/publish', [DashboardPostController::class, 'publish'])
                 ->middleware('permission:post:publish')
                 ->name('api.v1.dashboard.posts.publish');
-            Route::post('/posts/{post:id}/unpublish', [DashboardController::class, 'unpublishPost'])
+            Route::post('/posts/{post:id}/unpublish', [DashboardPostController::class, 'unpublish'])
                 ->middleware('permission:post:publish')
                 ->name('api.v1.dashboard.posts.unpublish');
-            Route::post('/posts/{post:id}/archive', [DashboardController::class, 'archivePost'])->name('api.v1.dashboard.posts.archive');
-            Route::delete('/posts/{post:id}', [DashboardController::class, 'destroyPost'])->name('api.v1.dashboard.posts.destroy');
+            Route::post('/posts/{post:id}/archive', [DashboardPostController::class, 'archive'])->name('api.v1.dashboard.posts.archive');
+            Route::delete('/posts/{post:id}', [DashboardPostController::class, 'destroy'])->name('api.v1.dashboard.posts.destroy');
 
-            Route::post('/editor/preview', [DashboardController::class, 'previewMarkdown'])->name('api.v1.dashboard.editor.preview');
+            Route::post('/editor/preview', [DashboardPostController::class, 'preview'])->name('api.v1.dashboard.editor.preview');
             Route::prefix('/editor/ai')->middleware('permission:post:create')->group(function (): void {
                 Route::get('/capabilities', [EditorAiController::class, 'capabilities'])->name('editor.ai.capabilities');
                 Route::post('/preview', [EditorAiController::class, 'preview'])->name('editor.ai.preview');
@@ -118,22 +127,22 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             });
 
             Route::middleware('permission:comment:moderate')->group(function (): void {
-                Route::get('/comments', [DashboardController::class, 'comments'])->name('api.v1.dashboard.comments.index');
-                Route::post('/comments/{comment}/approve', [DashboardController::class, 'approveComment'])->name('api.v1.dashboard.comments.approve');
-                Route::post('/comments/{comment}/reject', [DashboardController::class, 'rejectComment'])->name('api.v1.dashboard.comments.reject');
-                Route::delete('/comments/{comment}', [DashboardController::class, 'destroyComment'])->name('api.v1.dashboard.comments.destroy');
+                Route::get('/comments', [CommentModerationController::class, 'index'])->name('api.v1.dashboard.comments.index');
+                Route::post('/comments/{comment}/approve', [CommentModerationController::class, 'approve'])->name('api.v1.dashboard.comments.approve');
+                Route::post('/comments/{comment}/reject', [CommentModerationController::class, 'reject'])->name('api.v1.dashboard.comments.reject');
+                Route::delete('/comments/{comment}', [CommentModerationController::class, 'destroy'])->name('api.v1.dashboard.comments.destroy');
             });
 
-            Route::get('/taxonomy', [DashboardController::class, 'taxonomy'])->name('api.v1.dashboard.taxonomy.index');
+            Route::get('/taxonomy', [TaxonomyController::class, 'index'])->name('api.v1.dashboard.taxonomy.index');
             Route::middleware('permission:taxonomy:manage')->group(function (): void {
-                Route::post('/categories', [DashboardController::class, 'storeCategory'])->name('api.v1.dashboard.categories.store');
-                Route::delete('/categories/{category:id}', [DashboardController::class, 'destroyCategory'])->name('api.v1.dashboard.categories.destroy');
-                Route::post('/tags', [DashboardController::class, 'storeTag'])->name('api.v1.dashboard.tags.store');
-                Route::delete('/tags/{tag:id}', [DashboardController::class, 'destroyTag'])->name('api.v1.dashboard.tags.destroy');
+                Route::post('/categories', [TaxonomyController::class, 'storeCategory'])->name('api.v1.dashboard.categories.store');
+                Route::delete('/categories/{category:id}', [TaxonomyController::class, 'destroyCategory'])->name('api.v1.dashboard.categories.destroy');
+                Route::post('/tags', [TaxonomyController::class, 'storeTag'])->name('api.v1.dashboard.tags.store');
+                Route::delete('/tags/{tag:id}', [TaxonomyController::class, 'destroyTag'])->name('api.v1.dashboard.tags.destroy');
             });
         });
 
-        // Seller Workspace
+        // Seller Studio Workspace
         Route::prefix('seller')->middleware('permission:product:create')->group(function (): void {
             Route::get('/overview', [SellerController::class, 'overview'])->name('api.v1.seller.overview');
             Route::get('/products', [SellerController::class, 'products'])->name('api.v1.seller.products.index');
@@ -144,40 +153,40 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::delete('/products/{product:id}', [SellerController::class, 'destroyProduct'])->name('api.v1.seller.products.destroy');
         });
 
-        // Admin Console
+        // Admin Governance Console
         Route::prefix('admin')->middleware('permission:admin:access')->group(function (): void {
-            Route::get('/overview', [AdminController::class, 'overview'])->name('api.v1.admin.overview');
+            Route::get('/overview', AdminOverviewController::class)->name('api.v1.admin.overview');
 
             Route::middleware('permission:user:manage')->group(function (): void {
-                Route::get('/users', [AdminController::class, 'users'])->name('api.v1.admin.users.index');
-                Route::patch('/users/{user}/role', [AdminController::class, 'updateUserRole'])
+                Route::get('/users', [AdminUserController::class, 'index'])->name('api.v1.admin.users.index');
+                Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole'])
                     ->middleware('permission:role:manage')
                     ->name('api.v1.admin.users.role');
-                Route::delete('/users/{user}', [AdminController::class, 'destroyUser'])->name('api.v1.admin.users.destroy');
+                Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('api.v1.admin.users.destroy');
             });
 
             Route::middleware('permission:sale:view-any')->group(function (): void {
-                Route::get('/orders', [AdminController::class, 'orders'])->name('api.v1.admin.orders.index');
-                Route::post('/orders/{order:order_number}/verify-manual', [AdminController::class, 'verifyManualOrder'])->name('api.v1.admin.orders.verify');
-                Route::post('/orders/{order:order_number}/refund', [AdminController::class, 'refundOrder'])
+                Route::get('/orders', [AdminOrderController::class, 'index'])->name('api.v1.admin.orders.index');
+                Route::post('/orders/{order:order_number}/verify-manual', [AdminOrderController::class, 'verifyManual'])->name('api.v1.admin.orders.verify');
+                Route::post('/orders/{order:order_number}/refund', [AdminOrderController::class, 'refund'])
                     ->middleware('permission:refund:process')
                     ->name('api.v1.admin.orders.refund');
-                Route::post('/orders/{order:order_number}/cancel', [AdminController::class, 'cancelOrder'])->name('api.v1.admin.orders.cancel');
+                Route::post('/orders/{order:order_number}/cancel', [AdminOrderController::class, 'cancel'])->name('api.v1.admin.orders.cancel');
             });
 
             Route::middleware('permission:payment:configure')->group(function (): void {
-                Route::get('/payments', [AdminController::class, 'payments'])->name('api.v1.admin.payments.index');
-                Route::put('/payments/{driver}', [AdminController::class, 'updatePaymentGateway'])->name('api.v1.admin.payments.update');
+                Route::get('/payments', [AdminPaymentGatewayController::class, 'index'])->name('api.v1.admin.payments.index');
+                Route::put('/payments/{driver}', [AdminPaymentGatewayController::class, 'update'])->name('api.v1.admin.payments.update');
             });
 
-            Route::get('/inquiries', [AdminController::class, 'inquiries'])->name('api.v1.admin.inquiries.index');
-            Route::patch('/inquiries/{inquiry}', [AdminController::class, 'updateInquiry'])->name('api.v1.admin.inquiries.update');
-            Route::delete('/inquiries/{inquiry}', [AdminController::class, 'destroyInquiry'])->name('api.v1.admin.inquiries.destroy');
+            Route::get('/inquiries', [AdminInquiryController::class, 'index'])->name('api.v1.admin.inquiries.index');
+            Route::patch('/inquiries/{inquiry}', [AdminInquiryController::class, 'update'])->name('api.v1.admin.inquiries.update');
+            Route::delete('/inquiries/{inquiry}', [AdminInquiryController::class, 'destroy'])->name('api.v1.admin.inquiries.destroy');
 
-            Route::get('/settings', [AdminController::class, 'settings'])->name('api.v1.admin.settings.show');
-            Route::put('/settings', [AdminController::class, 'updateSettings'])->name('api.v1.admin.settings.update');
-            Route::post('/settings/cv', [AdminController::class, 'uploadCv'])->name('api.v1.admin.settings.cv.upload');
-            Route::delete('/settings/cv', [AdminController::class, 'deleteCv'])->name('api.v1.admin.settings.cv.delete');
+            Route::get('/settings', [AdminSettingsController::class, 'show'])->name('api.v1.admin.settings.show');
+            Route::put('/settings', [AdminSettingsController::class, 'update'])->name('api.v1.admin.settings.update');
+            Route::post('/settings/cv', [AdminSettingsController::class, 'uploadCv'])->name('api.v1.admin.settings.cv.upload');
+            Route::delete('/settings/cv', [AdminSettingsController::class, 'deleteCv'])->name('api.v1.admin.settings.cv.delete');
         });
     });
 });

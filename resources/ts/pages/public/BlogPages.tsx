@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Clock, Eye, MessageSquare, Search, Send } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import type { Category, CommentItem, PaginationMeta, PostDetail, PostSummary, Tag, TocHeading } from '@/types/api';
-import { Badge, Button, EmptyState, PageLoader, formatDate } from '@/components/ui/Primitives';
+import { Badge, Button, EmptyState, PageLoader, formatDate } from '@/design-system';
 
 interface PostsIndexResponse {
   data: PostSummary[];
@@ -200,6 +200,7 @@ export function BlogShowPage() {
   const [notFound, setNotFound] = useState(false);
   const [commentBody, setCommentBody] = useState('');
   const [posting, setPosting] = useState(false);
+  const [readProgress, setReadProgress] = useState(0);
 
   useEffect(() => {
     if (!slug) return;
@@ -211,6 +212,25 @@ export function BlogShowPage() {
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
   }, [slug]);
+
+  useEffect(() => {
+    const updateProgress = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      if (maxScroll <= 0) {
+        setReadProgress(0);
+        return;
+      }
+      setReadProgress(Math.min(100, Math.max(0, Math.round((window.scrollY / maxScroll) * 100))));
+    };
+
+    updateProgress();
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('resize', updateProgress, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateProgress);
+      window.removeEventListener('resize', updateProgress);
+    };
+  }, [slug, loading]);
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -248,10 +268,26 @@ export function BlogShowPage() {
   const { post, toc, comments, related } = data;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-      <Link to="/blog" className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--text-muted)] hover:text-[var(--accent)]">
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to all articles
-      </Link>
+    <>
+      <div
+        role="progressbar"
+        aria-label="Article reading progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={readProgress}
+        data-testid="reading-progress"
+        className="fixed inset-x-0 top-0 z-50 h-0.5 bg-transparent pointer-events-none"
+      >
+        <div
+          className="h-full bg-[var(--accent)] transition-[width] duration-75 ease-out"
+          style={{ width: `${readProgress}%` }}
+        />
+      </div>
+
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+        <Link to="/blog" className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--text-muted)] hover:text-[var(--accent)]">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to all articles
+        </Link>
 
       <div className="mt-6 grid gap-10 lg:grid-cols-12">
         <article className="lg:col-span-8">
@@ -367,5 +403,6 @@ export function BlogShowPage() {
         </aside>
       </div>
     </div>
+    </>
   );
 }

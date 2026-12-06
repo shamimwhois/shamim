@@ -6,6 +6,7 @@ use App\Enums\AccountRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\ApiPresenter;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -92,6 +93,68 @@ class AuthController extends Controller
         }
 
         return response()->json($payload);
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        /** @var array{email: string} $validated */
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ]);
+
+        \Illuminate\Support\Facades\Password::sendResetLink([
+            'email' => strtolower(trim($validated['email'])),
+        ]);
+
+        // Always return an identical message to prevent account email enumeration.
+        return response()->json([
+            'message' => 'If an account matches that email, a password reset link has been sent.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        /** @var array{token: string, email: string, password: string} $validated */
+        $validated = $request->validate([
+            'token' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', Password::defaults(), 'confirmed'],
+        ]);
+
+        $status = \Illuminate\Support\Facades\Password::reset(
+            [
+                'token' => $validated['token'],
+                'email' => strtolower(trim($validated['email'])),
+                'password' => $validated['password'],
+                'password_confirmation' => $validated['password'],
+            ],
+            static function (User $user, string $newPassword): void {
+                $user->forceFill([
+                    'password' => $newPassword,
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                $user->tokens()->delete();
+
+                if (config('session.driver') === 'database') {
+                    DB::table('sessions')
+                        ->where('user_id', $user->id)
+                        ->delete();
+                }
+
+                event(new PasswordReset($user));
+            },
+        );
+
+        if ($status !== \Illuminate\Support\Facades\Password::PASSWORD_RESET) {
+            throw ValidationException::withMessages([
+                'email' => [__($status)],
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'Your password has been reset. You can now sign in with your new credentials.',
+        ]);
     }
 
     public function logout(Request $request): JsonResponse

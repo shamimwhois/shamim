@@ -9,12 +9,12 @@
         <script>
             (function () {
                 try {
-                    var stored = window.localStorage.getItem('flux.appearance');
+                    var stored = window.localStorage.getItem('devfolio_theme');
                     var isDark = stored === 'light'
                         ? false
-                        : stored === 'system'
-                            ? window.matchMedia('(prefers-color-scheme: dark)').matches
-                            : true;
+                        : stored === 'dark'
+                            ? true
+                            : window.matchMedia('(prefers-color-scheme: dark)').matches;
                     document.documentElement.classList.toggle('dark', isDark);
                 } catch (e) {
                     document.documentElement.classList.add('dark');

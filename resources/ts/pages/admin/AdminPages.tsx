@@ -12,9 +12,9 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, EmptyState, formatDate, PageLoader, SectionHeader, statusTone } from '@/components/ui/Primitives';
+import { Badge, Button, ConfirmDialog, EmptyState, formatDate, PageLoader, SectionHeader, statusTone } from '@/design-system';
 import type {
   AccountRole,
   AdminGateway,
@@ -95,6 +95,8 @@ export function AdminUsersPage() {
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -123,14 +125,18 @@ export function AdminUsersPage() {
     }
   };
 
-  const deleteUser = async (target: AuthUser) => {
-    if (!window.confirm(`Delete user "${target.name}" (${target.email})?`)) return;
+  const confirmDeleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      const res = await api.delete<{ message: string }>(`/admin/users/${target.id}`);
+      const res = await api.delete<{ message: string }>(`/admin/users/${deleteTarget.id}`);
       notify(res.message, 'info');
+      setDeleteTarget(null);
       await loadUsers();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -200,7 +206,8 @@ export function AdminUsersPage() {
                         variant="danger"
                         size="sm"
                         disabled={isSelf}
-                        onClick={() => void deleteUser(u)}
+                        aria-label={`Delete ${u.name}`}
+                        onClick={() => setDeleteTarget(u)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -212,6 +219,20 @@ export function AdminUsersPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete user account?"
+        description={
+          deleteTarget
+            ? `Permanently remove "${deleteTarget.name}" (${deleteTarget.email}) and revoke all active sessions and tokens?`
+            : ''
+        }
+        confirmLabel="Delete User"
+        loading={deleting}
+        onConfirm={confirmDeleteUser}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }

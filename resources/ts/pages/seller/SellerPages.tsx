@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Edit3, PackagePlus, Trash2, Upload } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, EmptyState, PageLoader, SectionHeader, statusTone } from '@/components/ui/Primitives';
+import { Badge, Button, ConfirmDialog, EmptyState, PageLoader, SectionHeader, statusTone } from '@/design-system';
 import type { Product, ProductCategory } from '@/types/api';
 
 interface SellerOverviewPayload {
@@ -102,6 +102,8 @@ export function SellerProductsPage() {
   const { notify } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -117,14 +119,18 @@ export function SellerProductsPage() {
     void loadProducts();
   }, [loadProducts]);
 
-  const handleDelete = async (product: Product) => {
-    if (!window.confirm(`Delete "${product.name}"?`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      const res = await api.delete<{ message: string }>(`/seller/products/${product.id}`);
+      const res = await api.delete<{ message: string }>(`/seller/products/${deleteTarget.id}`);
       notify(res.message, 'info');
+      setDeleteTarget(null);
       await loadProducts();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Delete failed.', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -169,7 +175,7 @@ export function SellerProductsPage() {
                 <Link to={`/seller/products/${product.id}/edit`}>
                   <Button variant="secondary" size="sm"><Edit3 className="h-3.5 w-3.5" /> Edit</Button>
                 </Link>
-                <Button variant="danger" size="sm" onClick={() => void handleDelete(product)}>
+                <Button variant="danger" size="sm" aria-label={`Delete ${product.name}`} onClick={() => setDeleteTarget(product)}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
@@ -177,6 +183,16 @@ export function SellerProductsPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete package?"
+        description={deleteTarget ? `Permanently delete "${deleteTarget.name}" from your catalog? This cannot be undone.` : ''}
+        confirmLabel="Delete Package"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   );
 }

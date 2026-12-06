@@ -24,7 +24,8 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
-import { Badge } from '@/components/ui/Primitives';
+import { Badge, CommandPalette } from '@/design-system';
+import { useKeyboardShortcut } from '@/shared/hooks/useAsync';
 
 interface NavGroup {
   heading: string;
@@ -34,7 +35,10 @@ interface NavGroup {
 export function WorkspaceLayout() {
   const { user, site, theme, toggleTheme, hasPermission, logout } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
+
+  useKeyboardShortcut('k', () => setPaletteOpen((v) => !v), { metaOrCtrl: true });
 
   if (!user) return null;
 
@@ -214,6 +218,8 @@ export function WorkspaceLayout() {
           <Outlet />
         </main>
       </div>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

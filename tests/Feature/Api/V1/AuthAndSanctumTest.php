@@ -2,7 +2,11 @@
 
 use App\Enums\AccountRole;
 use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 
 test('health endpoint reports PHP 8.5 runtime and API version', function () {
     $this->getJson('/api/v1/health')
@@ -15,7 +19,7 @@ test('health endpoint reports PHP 8.5 runtime and API version', function () {
 });
 
 test('SPA shell serves React mount node for canonical routes and redirects legacy /feed to /social', function () {
-    foreach (['/', '/about', '/resume', '/blog', '/social', '/marketplace', '/login', '/register'] as $path) {
+    foreach (['/', '/about', '/resume', '/blog', '/social', '/marketplace', '/login', '/register', '/forgot-password', '/reset-password/sample-token'] as $path) {
         $this->get($path)
             ->assertOk()
             ->assertSee('<div id="root"></div>', false);
@@ -90,6 +94,84 @@ test('login rejects invalid credentials and accepts valid credentials', function
     ])
         ->assertOk()
         ->assertJsonPath('user.id', $user->id);
+});
+
+test('forgot password returns non-enumerating response and dispatches SPA reset link', function () {
+    Notification::fake();
+
+    $user = User::factory()->create(['email' => 'recover@example.com']);
+
+    // Known email returns generic 200 and sends notification with SPA URL
+    $known = $this->postJson('/api/v1/auth/forgot-password', ['email' => 'recover@example.com'])
+        ->assertOk()
+        ->json('message');
+
+    Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user): bool {
+        $mail = $notification->toMail($user);
+
+        return str_contains((string) $mail->actionUrl, '/reset-password/')
+            && str_contains((string) $mail->actionUrl, urlencode($user->email));
+    });
+
+    // Unknown email returns the exact same generic 200 message without disclosing account existence
+    $unknown = $this->postJson('/api/v1/auth/forgot-password', ['email' => 'nobody@example.com'])
+        ->assertOk()
+        ->json('message');
+
+    expect($unknown)->toBe($known);
+});
+
+test('reset password updates Argon2id hash, rotates remember token, revokes Sanctum tokens and sessions, and rejects invalid tokens', function () {
+    $user = User::factory()->create([
+        'email' => 'resetme@example.com',
+        'remember_token' => 'original-remember-token',
+    ]);
+
+    // Seed active Sanctum token & DB session to verify full revocation
+    config()->set('session.driver', 'database');
+    $user->createToken('stolen-device');
+    DB::table('sessions')->insert([
+        'id' => 'active-session-id-123',
+        'user_id' => $user->id,
+        'ip_address' => '127.0.0.1',
+        'user_agent' => 'PHPUnit',
+        'payload' => base64_encode('test'),
+        'last_activity' => now()->timestamp,
+    ]);
+
+    // Invalid token must return 422
+    $this->postJson('/api/v1/auth/reset-password', [
+        'token' => 'invalid-token',
+        'email' => $user->email,
+        'password' => 'BrandNewPass!2026',
+        'password_confirmation' => 'BrandNewPass!2026',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('email');
+
+    // Valid token resets password and revokes sessions + tokens
+    $token = Password::broker()->createToken($user);
+
+    $this->postJson('/api/v1/auth/reset-password', [
+        'token' => $token,
+        'email' => $user->email,
+        'password' => 'BrandNewPass!2026',
+        'password_confirmation' => 'BrandNewPass!2026',
+    ])
+        ->assertOk();
+
+    $user->refresh();
+    expect($user->password)->toStartWith('$argon2id$')
+        ->and(Hash::check('BrandNewPass!2026', $user->password))->toBeTrue()
+        ->and($user->remember_token)->not->toBe('original-remember-token')
+        ->and($user->tokens()->count())->toBe(0)
+        ->and(DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
+
+    // Login succeeds with the new password
+    $this->postJson('/api/v1/auth/login', [
+        'email' => $user->email,
+        'password' => 'BrandNewPass!2026',
+    ])->assertOk();
 });
 
 test('user can update profile and delete their own non-admin account', function () {

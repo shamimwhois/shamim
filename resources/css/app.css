@@ -234,3 +234,10 @@
   body { background: #fff !important; color: #000 !important; }
   .df-card { box-shadow: none !important; border-color: #ddd !important; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .blueprint-stack, .blueprint-layer, .df-card-hover {
+    transition: none !important;
+    transform: none !important;
+  }
+}

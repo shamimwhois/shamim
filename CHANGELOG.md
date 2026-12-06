@@ -1,11 +1,51 @@
 # Changelog
 
-All notable changes to DevFolio are documented here.
+All notable changes to DevFolio are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [3.1.0] - 2026-12-06
+
+### Added
+
+- **End-to-End Password Recovery Flow (Backend API + React SPA)**:
+  - Added `POST /api/v1/auth/forgot-password` (`throttle:auth`) with strictly non-enumerating `200 OK` responses and custom `ResetPassword::createUrlUsing(...)` generating SPA `/reset-password/{token}?email={email}` links.
+  - Added `POST /api/v1/auth/reset-password` (`throttle:auth`) performing Argon2id password reset, `remember_token` rotation, `PasswordReset` event dispatch, and immediate revocation of **all** Sanctum personal access tokens and active database sessions.
+  - Built `/forgot-password` and `/reset-password/:token` views in `resources/ts/features/auth/AuthFeature.tsx` with `<PasswordInput />` (show/hide toggle + 4-level real-time strength meter) and inline `<Field />` validation error mapping.
+  - Added Pest feature tests in `tests/Feature/Api/V1/AuthAndSanctumTest.php` asserting anti-enumeration responses, SPA reset URL generation, Argon2id hashing, token/session revocation, and invalid token rejection (`422`).
+- **Modular Frontend Design System & Shared Infrastructure**:
+  - Created `resources/ts/design-system/` (`Primitives.tsx`, `FormControls.tsx`, `Overlay.tsx`, `CommandPalette.tsx`, `index.ts`) providing `<Field />`, `<PasswordInput />`, `<Modal />`, `<ConfirmDialog />`, `<Skeleton />`, `<CardGridSkeleton />`, `<Pagination />`, `<CopyButton />`, `<ErrorBoundary />`, and `<CommandPalette />`.
+  - Created `resources/ts/shared/api/client.ts` (typed `AbortSignal` support + `ApiError.fieldMap()`) and `resources/ts/shared/hooks/useAsync.ts` (`useResource<T>`, `useDebouncedValue`, `useDocumentTitle`, `useKeyboardShortcut`).
+  - Added global `Cmd+K` / `Ctrl+K` RBAC-aware Command Palette across both `PublicLayout` and `WorkspaceLayout`.
+  - Added fixed scroll **Reading Progress Bar** (`role="progressbar"`) to `BlogShowPage`.
+  - Added accessible skip-to-content link (`#main-content`) and `prefers-reduced-motion` safeguards in `resources/css/app.css`.
+- **OpenAPI 3.1.0 Contract**:
+  - Published machine-readable API specification at `docs/openapi.yaml` covering all `/api/v1/*` endpoints and Sanctum auth schemes.
+
+### Changed
+
+- **Single-Responsibility Backend API Refactor**:
+  - Decomposed monolithic `DashboardController` (423 lines) into 3 cohesive controllers under `app/Http/Controllers/Api/V1/Dashboard/`: `PostController`, `CommentModerationController`, and `TaxonomyController`.
+  - Decomposed monolithic `AdminController` (563 lines) into 6 single-responsibility controllers under `app/Http/Controllers/Api/V1/Admin/`: `OverviewController`, `UserController`, `OrderController`, `PaymentGatewayController`, `InquiryController`, and `SettingsController`.
+- **Feature-Driven Frontend Refactor & Zero Native Confirms**:
+  - Refactored Auth, Marketplace, and Commerce surfaces into clean feature modules (`resources/ts/features/auth/AuthFeature.tsx`, `marketplace/MarketplaceFeature.tsx`, `commerce/CommerceFeature.tsx`) wrapped in top-level `<ErrorBoundary />`.
+  - Replaced **all** native `window.confirm()` calls across Account Settings, Checkout, Author Posts, Seller Products, and Admin Users with accessible `<ConfirmDialog />` modals.
+  - Upgraded Account Settings with `<PasswordInput />` strength meter, one-click `<CopyButton />` for newly minted Sanctum Bearer tokens, and inline `<Field />` validation.
+- **Documentation Upgrade**:
+  - Rewrote `README.md` with Mermaid system architecture diagram, complete feature matrix, exact backend/frontend modular trees, environment reference, zero-simulation payment matrix, defense-in-depth security table, quality gates, and Hostinger deployment + cron guide.
+  - Updated `docs/API.md` with Password Recovery endpoints and OpenAPI 3.1.0 reference.
+
+### Fixed
+
+- Fixed stale `flux.appearance` localStorage key in `resources/views/errors/layout.blade.php` to use the canonical `devfolio_theme` key so error pages match the active SPA light/dark theme.
+
+### Removed
+
+- Deleted retired monolithic controllers `app/Http/Controllers/Api/V1/AdminController.php` and `app/Http/Controllers/Api/V1/DashboardController.php`.
+- Deleted retired duplicate frontend pages (`resources/ts/pages/auth/AuthPages.tsx`, `resources/ts/pages/commerce/MarketplacePages.tsx`) and redundant re-export shims (`resources/ts/components/ui/Primitives.tsx`, `resources/ts/lib/api.ts`).
 
 ## [3.0.0] - 2026-12-06
 

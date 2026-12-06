@@ -10,11 +10,16 @@ export class ApiError extends Error {
   }
 
   firstError(field?: string): string {
-    if (field && this.errors[field]?.[0]) {
-      return this.errors[field][0];
+    if (field && this.errors[field]?.[0]) return this.errors[field][0];
+    return Object.values(this.errors)[0]?.[0] ?? this.message;
+  }
+
+  fieldMap(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, list] of Object.entries(this.errors)) {
+      if (list[0]) out[k] = list[0];
     }
-    const values = Object.values(this.errors);
-    return values[0]?.[0] ?? this.message;
+    return out;
   }
 }
 
@@ -24,9 +29,8 @@ function readCookie(name: string): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
-function readMetaCsrf(): string | null {
-  return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? null;
-}
+const readMetaCsrf = (): string | null =>
+  document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? null;
 
 let csrfReady = false;
 
@@ -45,14 +49,13 @@ export async function apiRequest<T>(
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: unknown;
     formData?: FormData;
+    signal?: AbortSignal;
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
   const isMutation = method !== 'GET';
 
-  if (isMutation) {
-    await ensureCsrfCookie();
-  }
+  if (isMutation) await ensureCsrfCookie();
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -61,9 +64,8 @@ export async function apiRequest<T>(
 
   if (isMutation) {
     const xsrf = readCookie('XSRF-TOKEN');
-    if (xsrf) {
-      headers['X-XSRF-TOKEN'] = xsrf;
-    } else {
+    if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
+    else {
       const meta = readMetaCsrf();
       if (meta) headers['X-CSRF-TOKEN'] = meta;
     }
@@ -77,32 +79,25 @@ export async function apiRequest<T>(
     body = JSON.stringify(options.body);
   }
 
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers,
-    body,
-  });
+  const exec = () =>
+    fetch(`/api/v1${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body,
+      signal: options.signal,
+    });
+
+  let response = await exec();
 
   if (response.status === 419 && isMutation) {
     csrfReady = false;
     await ensureCsrfCookie();
     const retryXsrf = readCookie('XSRF-TOKEN');
     if (retryXsrf) headers['X-XSRF-TOKEN'] = retryXsrf;
-
-    const retry = await fetch(`/api/v1${path}`, {
-      method,
-      credentials: 'same-origin',
-      headers,
-      body,
-    });
-    return parseJsonResponse<T>(retry);
+    response = await exec();
   }
 
-  return parseJsonResponse<T>(response);
-}
-
-async function parseJsonResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   let parsed: Record<string, unknown> = {};
   if (text) {
@@ -114,9 +109,10 @@ async function parseJsonResponse<T>(response: Response): Promise<T> {
   }
 
   if (!response.ok) {
-    const message = typeof parsed.message === 'string' && parsed.message.length > 0
-      ? parsed.message
-      : `Request failed with status ${response.status}`;
+    const message =
+      typeof parsed.message === 'string' && parsed.message.length > 0
+        ? parsed.message
+        : `Request failed (${response.status})`;
     const errors = (typeof parsed.errors === 'object' && parsed.errors !== null
       ? parsed.errors
       : {}) as Record<string, string[]>;
@@ -127,7 +123,7 @@ async function parseJsonResponse<T>(response: Response): Promise<T> {
 }
 
 export const api = {
-  get: <T>(path: string) => apiRequest<T>(path, { method: 'GET' }),
+  get: <T>(path: string, signal?: AbortSignal) => apiRequest<T>(path, { method: 'GET', signal }),
   post: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'POST', body }),
   put: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PATCH', body }),

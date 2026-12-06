@@ -7,6 +7,7 @@ use App\Observers\PostObserver;
 use App\Services\SiteSettings;
 use App\Support\Seo;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Middleware\TrustHosts;
@@ -73,6 +74,12 @@ class AppServiceProvider extends ServiceProvider
 
             return Password::min(8);
         });
+
+        ResetPassword::createUrlUsing(
+            static fn (object $notifiable, string $token): string => url('/reset-password/'.$token.'?email='.urlencode(
+                method_exists($notifiable, 'getEmailForPasswordReset') ? (string) $notifiable->getEmailForPasswordReset() : '',
+            )),
+        );
     }
 
     protected function configureRateLimiters(): void

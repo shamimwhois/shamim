@@ -1,67 +1,72 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, Copy, KeyRound, Lock, Moon, Plus, Sun, Trash2, User } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
+import { AlertTriangle, KeyRound, Lock, Moon, Plus, Sun, Trash2, User } from 'lucide-react';
+import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Badge, Button, formatDate, SectionHeader } from '@/components/ui/Primitives';
+import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyButton,
+  Field,
+  PasswordInput,
+  SectionHeader,
+  formatDate,
+} from '@/design-system';
 import type { AuthUser, PersonalToken } from '@/types/api';
 
 export function AccountSettingsPage() {
+  useDocumentTitle('Account & API Tokens');
   const { user, setUser, theme, setTheme, logout, notify } = useApp();
   const navigate = useNavigate();
 
-  // Profile state
+  const { data: tokenPayload, reload: reloadTokens } = useResource<{ tokens: PersonalToken[] }>('/account/tokens');
+  const tokens = tokenPayload?.tokens ?? [];
+
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
+  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Password state
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
   const [savingPassword, setSavingPassword] = useState(false);
 
-  // Sanctum API Tokens
-  const [tokens, setTokens] = useState<PersonalToken[]>([]);
   const [tokenName, setTokenName] = useState('');
   const [creatingToken, setCreatingToken] = useState(false);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<PersonalToken | null>(null);
 
-  // Account Deletion
   const [deletePassword, setDeletePassword] = useState('');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const loadTokens = useCallback(async () => {
-    try {
-      const res = await api.get<{ tokens: PersonalToken[] }>('/account/tokens');
-      setTokens(res.tokens);
-    } catch {
-      // Ignore if unauthenticated during sign-out transition
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadTokens();
-  }, [loadTokens]);
-
-  const handleProfileSubmit = async (e: React.FormEvent) => {
+  const handleProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingProfile(true);
+    setProfileErrors({});
     try {
       const res = await api.put<{ message: string; user: AuthUser }>('/account/profile', { name, email });
       setUser(res.user);
       notify(res.message);
     } catch (err) {
-      notify(err instanceof ApiError ? err.firstError() : 'Could not update profile.', 'error');
+      if (err instanceof ApiError) {
+        setProfileErrors(err.fieldMap());
+        notify(err.firstError(), 'error');
+      }
     } finally {
       setSavingProfile(false);
     }
   };
 
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
+  const handlePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingPassword(true);
+    setPasswordErrors({});
     try {
       const res = await api.put<{ message: string }>('/account/password', {
         current_password: currentPassword,
@@ -73,7 +78,10 @@ export function AccountSettingsPage() {
       setPasswordConfirmation('');
       notify(res.message);
     } catch (err) {
-      notify(err instanceof ApiError ? err.firstError() : 'Could not update password.', 'error');
+      if (err instanceof ApiError) {
+        setPasswordErrors(err.fieldMap());
+        notify(err.firstError(), 'error');
+      }
     } finally {
       setSavingPassword(false);
     }
@@ -84,14 +92,13 @@ export function AccountSettingsPage() {
     if (!tokenName.trim()) return;
     setCreatingToken(true);
     try {
-      const res = await api.post<{ message: string; plain_text_token: string; token: PersonalToken }>('/account/tokens', {
+      const res = await api.post<{ message: string; plain_text_token: string }>('/account/tokens', {
         name: tokenName.trim(),
       });
       setRevealedToken(res.plain_text_token);
       setTokenName('');
-      setCopied(false);
       notify(res.message);
-      await loadTokens();
+      reloadTokens();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Could not create API token.', 'error');
     } finally {
@@ -99,34 +106,29 @@ export function AccountSettingsPage() {
     }
   };
 
-  const handleRevokeToken = async (id: number) => {
+  const confirmRevokeToken = async () => {
+    if (!revokeTarget) return;
     try {
-      const res = await api.delete<{ message: string }>(`/account/tokens/${id}`);
+      const res = await api.delete<{ message: string }>(`/account/tokens/${revokeTarget.id}`);
       notify(res.message, 'info');
-      await loadTokens();
+      setRevokeTarget(null);
+      reloadTokens();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Could not revoke token.', 'error');
     }
   };
 
-  const handleCopyToken = async () => {
-    if (!revealedToken) return;
-    await navigator.clipboard.writeText(revealedToken);
-    setCopied(true);
-    notify('Bearer token copied to clipboard.');
-  };
-
-  const handleDeleteAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!window.confirm('Permanently delete your account? This action cannot be undone.')) return;
+  const confirmAccountDeletion = async () => {
     setDeleting(true);
     try {
       const res = await api.delete<{ message: string }>('/account', { password: deletePassword });
       notify(res.message, 'info');
+      setConfirmDeleteOpen(false);
       await logout();
       navigate('/');
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Could not delete account.', 'error');
+      setConfirmDeleteOpen(false);
     } finally {
       setDeleting(false);
     }
@@ -137,64 +139,40 @@ export function AccountSettingsPage() {
       <SectionHeader
         eyebrow="Account & API Access"
         title="Profile, Security & Sanctum Tokens"
-        description="Update account credentials, switch display theme, and issue Bearer tokens for headless /api/v1 automation."
+        description="Update credentials with Argon2id session rotation, switch display theme, and issue Bearer tokens for /api/v1 automation."
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <form onSubmit={(e) => void handleProfileSubmit(e)} className="df-card space-y-4 p-6">
+        <form onSubmit={(e) => void handleProfile(e)} className="df-card space-y-4 p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
             <User className="h-4 w-4 text-[var(--accent)]" /> Profile Information
           </h2>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Full Name</label>
+          <Field label="Full Name" error={profileErrors.name}>
             <input required value={name} onChange={(e) => setName(e.target.value)} className="df-input" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Email Address</label>
+          </Field>
+          <Field label="Email Address" error={profileErrors.email}>
             <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="df-input" />
-          </div>
+          </Field>
           <Button type="submit" variant="primary" loading={savingProfile}>Save Profile</Button>
         </form>
 
-        <form onSubmit={(e) => void handlePasswordSubmit(e)} className="df-card space-y-4 p-6">
+        <form onSubmit={(e) => void handlePassword(e)} className="df-card space-y-4 p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
             <Lock className="h-4 w-4 text-[var(--accent)]" /> Change Password (Argon2id)
           </h2>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Current Password</label>
-            <input
-              required
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="df-input"
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">New Password</label>
-            <input
-              required
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="df-input"
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Confirm New Password</label>
-            <input
-              required
-              type="password"
-              value={passwordConfirmation}
-              onChange={(e) => setPasswordConfirmation(e.target.value)}
-              className="df-input"
-            />
-          </div>
+          <Field label="Current Password" error={passwordErrors.current_password}>
+            <PasswordInput required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+          </Field>
+          <Field label="New Password" error={passwordErrors.password}>
+            <PasswordInput required showStrength value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <Field label="Confirm New Password">
+            <PasswordInput required value={passwordConfirmation} onChange={(e) => setPasswordConfirmation(e.target.value)} />
+          </Field>
           <Button type="submit" variant="primary" loading={savingPassword}>Update Password</Button>
         </form>
       </div>
 
-      {/* Sanctum Personal Access Tokens */}
       <div className="df-card space-y-5 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -202,7 +180,7 @@ export function AccountSettingsPage() {
               <KeyRound className="h-4 w-4 text-[var(--accent)]" /> Sanctum Personal Access Tokens
             </h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Authenticate CLI tools, CI scripts, or mobile clients against <code className="font-mono">/api/v1/*</code> using{' '}
+              Authenticate CLI tools or CI scripts against <code className="font-mono">/api/v1/*</code> with{' '}
               <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>.
             </p>
           </div>
@@ -223,20 +201,14 @@ export function AccountSettingsPage() {
         </form>
 
         {revealedToken && (
-          <div className="rounded-lg border border-emerald-500/35 bg-[var(--accent-soft)] p-4">
-            <p className="text-xs font-semibold text-[var(--accent-ink)]">
-              Copy your new Bearer token now — for security, it will never be displayed again:
-            </p>
+          <Alert tone="success" title="Copy your new Bearer token now — it will never be shown again">
             <div className="mt-2 flex items-center gap-2">
               <code className="flex-1 overflow-x-auto rounded bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
                 {revealedToken}
               </code>
-              <Button variant="secondary" size="sm" onClick={() => void handleCopyToken()}>
-                {copied ? <Check className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? 'Copied' : 'Copy'}
-              </Button>
+              <CopyButton text={revealedToken} />
             </div>
-          </div>
+          </Alert>
         )}
 
         {tokens.length === 0 ? (
@@ -251,7 +223,7 @@ export function AccountSettingsPage() {
                     Created {formatDate(tok.created_at)} · Last used {tok.last_used_at ? formatDate(tok.last_used_at) : 'Never'}
                   </p>
                 </div>
-                <Button variant="danger" size="sm" onClick={() => void handleRevokeToken(tok.id)}>
+                <Button variant="danger" size="sm" onClick={() => setRevokeTarget(tok)}>
                   <Trash2 className="h-3.5 w-3.5" /> Revoke
                 </Button>
               </div>
@@ -260,51 +232,61 @@ export function AccountSettingsPage() {
         )}
       </div>
 
-      {/* Theme & Danger Zone */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="df-card space-y-4 p-6">
           <h2 className="text-base font-bold text-[var(--text-primary)]">Appearance</h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Choose warm paper-ivory light mode or obsidian-slate dark mode.
-          </p>
+          <p className="text-xs text-[var(--text-secondary)]">Switch between warm paper-ivory light mode and obsidian-slate dark mode.</p>
           <div className="flex gap-3">
-            <Button
-              type="button"
-              variant={theme === 'light' ? 'primary' : 'secondary'}
-              onClick={() => setTheme('light')}
-            >
+            <Button type="button" variant={theme === 'light' ? 'primary' : 'secondary'} onClick={() => setTheme('light')}>
               <Sun className="h-4 w-4" /> Light Paper
             </Button>
-            <Button
-              type="button"
-              variant={theme === 'dark' ? 'primary' : 'secondary'}
-              onClick={() => setTheme('dark')}
-            >
+            <Button type="button" variant={theme === 'dark' ? 'primary' : 'secondary'} onClick={() => setTheme('dark')}>
               <Moon className="h-4 w-4" /> Obsidian Dark
             </Button>
           </div>
         </div>
 
-        <form onSubmit={(e) => void handleDeleteAccount(e)} className="df-card space-y-4 border-red-500/25 p-6">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (deletePassword) setConfirmDeleteOpen(true);
+          }}
+          className="df-card space-y-4 border-red-500/25 p-6"
+        >
           <h2 className="flex items-center gap-2 text-base font-bold text-[var(--danger-ink)]">
             <AlertTriangle className="h-4 w-4" /> Danger Zone
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Permanently delete your account and revoke all Sanctum API tokens. Confirm with your current password.
+            Permanently delete your account and revoke all active Sanctum API tokens.
           </p>
-          <input
+          <PasswordInput
             required
-            type="password"
             value={deletePassword}
             onChange={(e) => setDeletePassword(e.target.value)}
-            placeholder="Enter password to confirm deletion"
-            className="df-input"
+            placeholder="Enter current password to confirm"
           />
-          <Button type="submit" variant="danger" loading={deleting}>
-            Delete Account Permanently
-          </Button>
+          <Button type="submit" variant="danger">Delete Account Permanently</Button>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        title="Revoke Personal Access Token?"
+        description={`Any CLI or automation script using "${revokeTarget?.name ?? ''}" will immediately receive 401 Unauthorized.`}
+        confirmLabel="Revoke Token"
+        onConfirm={confirmRevokeToken}
+        onClose={() => setRevokeTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Permanently Delete Account?"
+        description="This immediately removes your user record and revokes all Sanctum tokens. This action cannot be undone."
+        confirmLabel="Delete Forever"
+        loading={deleting}
+        onConfirm={confirmAccountDeletion}
+        onClose={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, Check, CheckCircle2, Copy, Info, Loader2 } from 'lucide-react';
 
 export function Button({
   variant = 'primary',
@@ -14,15 +14,7 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
 }) {
-  const base =
-    'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer';
-
-  const sizes = {
-    sm: 'px-3 py-1.5 text-xs',
-    md: 'px-4 py-2 text-sm',
-    lg: 'px-5 py-2.5 text-sm',
-  }[size];
-
+  const sizes = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm', lg: 'px-5 py-2.5 text-sm' }[size];
   const variants = {
     primary: 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] dark:text-slate-950 font-semibold',
     secondary:
@@ -32,7 +24,11 @@ export function Button({
   }[variant];
 
   return (
-    <button className={`${base} ${sizes} ${variants} ${className}`} disabled={disabled || loading} {...props}>
+    <button
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55 ${sizes} ${variants} ${className}`}
+      disabled={disabled || loading}
+      {...props}
+    >
       {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
       {children}
     </button>
@@ -64,6 +60,63 @@ export function Badge({
   );
 }
 
+export function StatCard({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) {
+  return (
+    <div className="df-card p-5">
+      <p className="font-mono text-[11px] uppercase text-[var(--text-muted)]">{label}</p>
+      <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">{value}</p>
+      {sub && <p className="mt-1 text-xs text-[var(--text-secondary)]">{sub}</p>}
+    </div>
+  );
+}
+
+export function Alert({
+  tone = 'info',
+  title,
+  children,
+  className = '',
+}: {
+  tone?: 'info' | 'success' | 'warning' | 'danger';
+  title?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const map = {
+    info: { box: 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]', Icon: Info },
+    success: { box: 'border-emerald-500/30 bg-[var(--accent-soft)] text-[var(--accent-ink)]', Icon: CheckCircle2 },
+    warning: { box: 'border-amber-500/30 bg-[var(--amber-soft)] text-[var(--amber-ink)]', Icon: AlertTriangle },
+    danger: { box: 'border-red-500/30 bg-[var(--danger-soft)] text-[var(--danger-ink)]', Icon: AlertTriangle },
+  }[tone];
+  const Icon = map.Icon;
+
+  return (
+    <div role="status" className={`flex items-start gap-2.5 rounded-lg border p-3.5 text-xs leading-relaxed ${map.box} ${className}`}>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        {title && <p className="mb-0.5 font-semibold">{title}</p>}
+        <div>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function CopyButton({ text, label = 'Copy', className = '' }: { text: string; label?: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <Button type="button" variant="secondary" size="sm" className={className} onClick={() => void handleCopy()}>
+      {copied ? <Check className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Copy className="h-3.5 w-3.5" />}
+      {copied ? 'Copied' : label}
+    </Button>
+  );
+}
+
 export function SectionHeader({
   eyebrow,
   title,
@@ -79,9 +132,7 @@ export function SectionHeader({
     <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
         {eyebrow && (
-          <p className="mb-1.5 font-mono text-xs font-medium tracking-wider uppercase text-[var(--accent)]">
-            {eyebrow}
-          </p>
+          <p className="mb-1.5 font-mono text-xs font-medium tracking-wider uppercase text-[var(--accent)]">{eyebrow}</p>
         )}
         <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">{title}</h2>
         {description && <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">{description}</p>}

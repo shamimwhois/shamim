@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Package, Rss } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api } from '@/shared/api/client';
 import type { PostSummary, Product, SocialLink } from '@/types/api';
-import { Badge, PageLoader, formatDate } from '@/components/ui/Primitives';
+import { Badge, PageLoader, formatDate } from '@/design-system';
 
 interface SocialPayload {
   profile: {

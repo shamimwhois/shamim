@@ -1,85 +1,368 @@
 # DevFolio v3
 
-[![CI](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml)
+[![CI (PHP 8.5 + TypeScript)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml)
+[![Deploy Production](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml)
+![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)
+![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
+![React 19 + TypeScript](https://img.shields.io/badge/React_19-TypeScript_Strict-3178C6?logo=react&logoColor=white)
+![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-10B981)
 
-**DevFolio v3** is a production-grade Senior Laravel Engineer portfolio, technical publishing studio, unified Social Hub, and digital commerce platform rebuilt with a **completely API-driven Laravel 13 backend on PHP 8.5** (`/api/v1/*` + Sanctum 4) and a **React 19 + TypeScript (strict) + Tailwind CSS v4 SPA** bundled by **Vite 8**.
-
----
-
-## Core Architecture (v3)
-
-- **PHP 8.5 + Laravel 13 JSON REST API (`/api/v1/*`)** — Every frontend surface and workspace operates over versioned JSON endpoints protected by **Laravel Sanctum 4** (stateful SPA cookie + stateless Bearer Personal Access Tokens) and additive enum-derived RBAC (`AccountRole`, `AccountPermission`).
-- **React 19 + TypeScript Strict SPA** — Code-split with `React.lazy` and React Router v7 across Public Portfolio, ATS Resume, Technical Blog, Social Hub, Marketplace, Buyer Portal, Author Markdown Studio, Seller Studio, Admin Console, and Account Settings.
-- **Senior Laravel Portfolio & HR Pipeline** — Pure-CSS 3D system architecture blueprint, engineering metrics, case studies, ATS-friendly `/resume`, 3-mode CV Manager (uploaded private `%PDF-`, external HTTPS URL, or web resume), and recruiter inquiry triage (`/admin/inquiries`).
-- **Zero-Simulation Digital Commerce & Real Payments** — Storefront (`/marketplace`), cart + save-for-later, Buy Now / Pay Later invoicing, license entitlements, private artifact downloads, and **5 real payment drivers** (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual Bank/MFS`). Every gateway ships strictly disabled (`is_enabled = false`, `mode = live`) with AES-256 encrypted secrets and zero mock/simulated payment fallbacks.
-- **Hardened Security Posture** — Argon2id password hashing, password-change session invalidation, `AuthenticateWebSession` Sanctum-safe guard, strict CSP (no `'unsafe-eval'` outside HMR), HSTS, `no-store` authenticated API caching, SSRF/path-traversal guards, and full penetration-hardening tests.
-- **Automated CI/CD & Hostinger Zero-Downtime Deployer** — Automatic Pull Requests targeting `v3`, 4-job PHP 8.5 + TypeScript CI pipeline, and automatic Hostinger SSH atomic + FTPS fallback deployment with persistent `.shared/storage` and automatic `/up` rollback.
+**DevFolio v3** is a production-grade **Senior Laravel Engineer portfolio, technical publishing studio, unified Social Hub, and zero-simulation digital commerce platform**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)**.
 
 ---
 
-## Requirements
+## Table of Contents
 
-| Tool | Version | Notes |
+1. [System Architecture](#system-architecture)
+2. [Feature Matrix](#feature-matrix)
+3. [Technology Stack](#technology-stack)
+4. [Modular Project Structure](#modular-project-structure)
+5. [Quick Start & Local Development](#quick-start--local-development)
+6. [Environment Variables](#environment-variables)
+7. [API Reference & OpenAPI 3.1](#api-reference--openapi-31)
+8. [Zero-Simulation Digital Commerce & Real Payments](#zero-simulation-digital-commerce--real-payments)
+9. [Security Posture & Defense-in-Depth](#security-posture--defense-in-depth)
+10. [Quality Gates & Testing](#quality-gates--testing)
+11. [CI/CD & Hostinger Zero-Downtime Deployment](#cicd--hostinger-zero-downtime-deployment)
+12. [Documentation Index](#documentation-index)
+13. [License](#license)
+
+---
+
+## System Architecture
+
+Every user interface surface—public portfolio, ATS resume, technical blog, social hub, marketplace, buyer portal, author studio, seller studio, admin console, and account security—operates exclusively over versioned `/api/v1/*` JSON endpoints. External CLI scripts, CI jobs, and mobile apps consume the exact same contract via Sanctum Bearer Personal Access Tokens.
+
+```mermaid
+flowchart LR
+  subgraph Client["React 19 + TypeScript (Strict) SPA — Vite 8"]
+    UI["Design System\n(Primitives, FormControls, Overlay, Cmd+K)"]
+    Features["Feature & Workspace Views\n(Portfolio, Blog, Social, Marketplace,\nAuth, Author, Seller, Admin, Settings)"]
+    HttpClient["Typed HTTP Client\n(X-XSRF-TOKEN + AbortController\n+ ApiError Field Mapping)"]
+    UI --> Features --> HttpClient
+  end
+
+  subgraph Edge["HTTP Security & Auth Layer (Laravel 13 / PHP 8.5)"]
+    SecHeaders["SecurityHeaders Middleware\n(Strict CSP, HSTS, COOP, no-store)"]
+    Throttle["Rate Limiters\n(api · auth · public-writes)"]
+    Sanctum["Sanctum 4 + AuthenticateWebSession\n(SPA Cookie or Bearer PAT)"]
+    RBAC["Additive Enum RBAC\n(AccountRole · AccountPermission · Policies)"]
+    SecHeaders --> Throttle --> Sanctum --> RBAC
+  end
+
+  subgraph Api["Modular API v1 Controllers"]
+    PubCtrl["Public & Auth\n(Bootstrap, Portfolio, Auth,\nBlog, Marketplace)"]
+    ComCtrl["Commerce & Seller\n(Commerce, Seller)"]
+    DashCtrl["Dashboard/*\n(Post, CommentModeration, Taxonomy)"]
+    AdmCtrl["Admin/*\n(Overview, User, Order,\nPaymentGateway, Inquiry, Settings)"]
+  end
+
+  subgraph Domain["Domain Services & Persistence"]
+    Services["Markdown, ContentCache, OrderService,\nPaymentManager, EntitlementService,\nInvoiceService, CvManager"]
+    DB[("SQLite / MySQL 8\n(Encrypted Sessions &\nAES-256 Gateway Secrets)")]
+    Storage[("Private Storage\n(CV PDFs & Digital Artifacts)")]
+    Gateways["Real Payment Providers\n(Stripe · SSLCommerz · bKash · Nagad · Manual)"]
+    Services --> DB
+    Services --> Storage
+    Services --> Gateways
+  end
+
+  HttpClient -->|"/api/v1/* (JSON)"| SecHeaders
+  RBAC --> Api --> Services
+```
+
+---
+
+## Feature Matrix
+
+| Domain | Key Capabilities |
+| --- | --- |
+| **Senior Portfolio & HR Pipeline** | Pure-CSS 3D system architecture blueprint (`SystemsBlueprint3D`), measurable engineering highlights, deep architectural case studies, ATS-ready `/resume`, **3-mode CV Manager** (private uploaded `%PDF-` with magic-byte validation, verified HTTPS external URL, or web Resume), tracked CV download counter, and recruiter inquiry submission + admin triage (`/admin/inquiries`). |
+| **Technical Publishing Studio** | Searchable & filterable `/blog` with server-sanitized Markdown rendering, automatic Table of Contents, scroll **Reading Progress Bar**, related reading, moderated discussion comments, RSS (`/feed.xml`), XML sitemap (`/sitemap.xml`), live split-pane Markdown preview, draft/publish/archive workflow, and category/tag taxonomy management. |
+| **Unified Social Hub** | Consolidated `/social` hub (with permanent `301` redirect from `/feed`) uniting verified developer profiles, technical dispatches, and recent marketplace releases. |
+| **Digital Marketplace & Commerce** | Filterable storefront (`/marketplace`) with skeleton loaders and pagination, package detail with one-click `CopyButton` for `composer require`, persistent Cart & Save-for-Later, Direct Buy / Pay Later / Free Checkout, sequential `INV-YYYY-NNNNN` printable invoices, automatic license entitlement issuance, private artifact download verification, and Seller Studio (`/seller`) with gross/commission/net analytics. |
+| **Zero-Simulation Real Payments** | 5 real gateway drivers (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual Bank/MFS`), AES-256 encrypted database credentials, webhook signature verification, and strict default-disabled live posture (`is_enabled = false`, `mode = live`, zero mock/fake payment buttons). |
+| **Authentication & Password Recovery** | Argon2id password hashing, stateful SPA cookie sessions + stateless Sanctum Bearer PAT management (up to 10 tokens), **non-enumerating Forgot Password** (`/forgot-password`), **Password Reset** (`/reset-password/:token`) with automatic `remember_token` rotation + full Sanctum token & DB session revocation, password visibility toggle, and 4-level real-time password strength meter. |
+| **Modern UX & Accessibility** | Global `Cmd+K` / `Ctrl+K` RBAC-aware Command Palette, accessible `<ConfirmDialog />` modals (zero native `window.confirm`), inline field validation (`<Field />`), `<ErrorBoundary />`, warm paper-ivory light mode & obsidian-slate dark mode, skip-to-content landmark, and `prefers-reduced-motion` support. |
+
+---
+
+## Technology Stack
+
+| Layer | Technology | Version / Notes |
 | --- | --- | --- |
-| PHP | **8.5+** | `pdo_sqlite`/`pdo_mysql`, `mbstring`, `openssl`, `dom`, `zip`, `bcmath`, `intl`, `sodium` |
-| Composer | 2.x | |
-| Node.js | 22+ | React 19, TypeScript 5.8, Tailwind CSS v4, Vite 8 |
-| SQLite / MySQL | SQLite 3 / MySQL 8 | SQLite locally & in CI; MySQL in production |
+| **Backend Runtime** | PHP | **8.5+** (`mbstring`, `openssl`, `dom`, `zip`, `bcmath`, `intl`, `sodium`, `pdo_sqlite`/`pdo_mysql`) |
+| **Backend Framework** | Laravel | **13.x** (`laravel/sanctum` 4.x, `laravel/ai`, `league/commonmark`) |
+| **Frontend Library** | React + TypeScript | **React 19** + **TypeScript 5.8** (`strict: true`, zero `any`) |
+| **Routing & Styling** | React Router + Tailwind CSS | **React Router v7** (`React.lazy` code splitting) + **Tailwind CSS v4** |
+| **Bundler** | Vite (Rolldown) | **Vite 8** with manual vendor/icon chunking (`vite.config.js`) |
+| **API Specification** | OpenAPI | **OpenAPI 3.1.0** (`docs/openapi.yaml`) + `docs/API.md` |
+| **Database** | SQLite / MySQL | SQLite 3 locally & in CI; MySQL 8 in production |
+| **Quality & Testing** | Pest + Larastan + Pint | **Pest 4**, **Larastan Level 7**, **Laravel Pint**, `tsc --noEmit` |
 
 ---
 
-## Quick Start
+## Modular Project Structure
+
+### Backend (`app/`)
+
+```text
+app/
+├── Console/Commands/            # orders:expire-stale scheduler command
+├── Enums/                       # AccountRole, AccountPermission, PostStatus, OrderStatus, PaymentGatewayDriver...
+├── Http/
+│   ├── Controllers/
+│   │   ├── Api/V1/
+│   │   │   ├── Admin/           # Single-responsibility admin API controllers
+│   │   │   │   ├── InquiryController.php
+│   │   │   │   ├── OrderController.php
+│   │   │   │   ├── OverviewController.php
+│   │   │   │   ├── PaymentGatewayController.php
+│   │   │   │   ├── SettingsController.php
+│   │   │   │   └── UserController.php
+│   │   │   ├── Dashboard/       # Single-responsibility author studio controllers
+│   │   │   │   ├── CommentModerationController.php
+│   │   │   │   ├── PostController.php
+│   │   │   │   └── TaxonomyController.php
+│   │   │   ├── AuthController.php        # register, login, logout, me, forgot/reset password, profile, PATs
+│   │   │   ├── BlogController.php
+│   │   │   ├── BootstrapController.php
+│   │   │   ├── CommerceController.php
+│   │   │   ├── MarketplaceController.php
+│   │   │   ├── PortfolioController.php
+│   │   │   └── SellerController.php
+│   │   ├── Commerce/            # Invoice HTML/download, entitled artifact downloads, payment callbacks/webhooks
+│   │   └── ...                  # SpaController, CvDownloadController, FeedController, SitemapController
+│   ├── Middleware/              # SecurityHeaders, AuthenticateWebSession, EnsureUserHasPermission, EnsureUserHasRole
+│   └── Presenters/              # ApiPresenter (strictly typed API payload projection)
+├── Models/                      # User, Post, Category, Tag, Comment, Product, Order, Payment, Entitlement, ContactInquiry...
+├── Policies/                    # PostPolicy, CommentPolicy, ProductPolicy, OrderPolicy
+└── Services/                    # PaymentManager + 5 real drivers, OrderService, EntitlementService, ContentCache, MarkdownService...
+```
+
+### Frontend (`resources/ts/`)
+
+```text
+resources/ts/
+├── design-system/               # Reusable, accessible UI foundation
+│   ├── CommandPalette.tsx       # Cmd+K / Ctrl+K RBAC-aware quick switcher
+│   ├── FormControls.tsx         # Field (inline errors), PasswordInput (show/hide + strength meter)
+│   ├── Overlay.tsx              # Modal, ConfirmDialog, Skeleton, CardGridSkeleton, Pagination, ErrorBoundary
+│   ├── Primitives.tsx           # Button, Badge, StatCard, Alert, CopyButton, SectionHeader, EmptyState, PageLoader
+│   └── index.ts                 # Barrel exports
+├── shared/
+│   ├── api/client.ts            # Typed fetch client (X-XSRF-TOKEN, AbortSignal, ApiError.fieldMap())
+│   └── hooks/useAsync.ts        # useResource<T>, useDebouncedValue, useDocumentTitle, useKeyboardShortcut
+├── features/                    # Cohesive feature modules
+│   ├── auth/AuthFeature.tsx     # Login, Register, Forgot Password, Reset Password
+│   ├── commerce/CommerceFeature.tsx      # Cart, Checkout, Buyer Orders
+│   └── marketplace/MarketplaceFeature.tsx # Marketplace Catalog & Package Detail
+├── components/
+│   ├── layout/                  # PublicLayout (skip-link + Cmd+K), WorkspaceLayout (sidebar + Cmd+K)
+│   └── ui/SystemsBlueprint3D.tsx
+├── pages/                       # Public Portfolio/About/Resume/Blog/Social, Dashboard, Seller, Admin, AccountSettings
+├── context/AppContext.tsx       # Global auth/site/theme/cart/toast state
+├── types/api.ts                 # Strict TypeScript contracts for every /api/v1/* response
+├── App.tsx                      # Lazy-loaded routes wrapped in ErrorBoundary & RBAC guards
+└── main.tsx                     # React 19 entry point
+```
+
+---
+
+## Quick Start & Local Development
+
+### Prerequisites
+
+- **PHP 8.5+** with required extensions (`pdo_sqlite` or `pdo_mysql`, `mbstring`, `openssl`, `dom`, `zip`, `bcmath`, `intl`, `sodium`)
+- **Composer 2.x**
+- **Node.js 22+** and **npm 10+**
+
+### Installation
 
 ```bash
+# 1. Clone the active v3 branch
+git clone -b v3 https://github.com/shamimwhois/shamim.git
+cd shamim
+
+# 2. Install backend & frontend dependencies
 composer install
 npm install
+
+# 3. Configure environment and application key
 cp .env.example .env
 php artisan key:generate
+
+# 4. Initialize SQLite database and seed local demo data
+touch database/database.sqlite
 php artisan migrate:fresh --seed
+
+# 5. Build production SPA assets (or run `npm run dev` for Vite HMR)
 npm run build
+
+# 6. Start the local server
 php artisan serve
 ```
 
-Visit `http://localhost:8000` (API health check: `GET /api/v1/health`).
+Visit `http://localhost:8000` (health endpoint: `GET http://localhost:8000/api/v1/health`).
 
-### Local Development Accounts (`UserSeeder` — Dev Only)
+### Local Development Accounts (`UserSeeder` — Development Only)
 
-| Email | Role | Password | Workspace |
+| Email | Role | Password | Primary Workspace |
 | --- | --- | --- | --- |
-| `test@example.com` | `admin` | `password` | `/admin` |
-| `seller@example.com` | `seller` | `password` | `/seller` |
-| `user@example.com` | `user` | `password` | `/dashboard` |
+| `test@example.com` | `admin` | `password` | `/admin` (all workspaces) |
+| `seller@example.com` | `seller` | `password` | `/seller`, `/dashboard` |
+| `user@example.com` | `user` | `password` | `/dashboard`, `/orders` |
 
-> Never run `--seed` in production. Production deploys execute `php artisan migrate --force` only.
+> **Production Warning:** Never run `php artisan db:seed` or `--seed` in production. Production deployments run `php artisan migrate --force` only.
 
 ---
 
-## Quality Gates & CI/CD
+## Environment Variables
 
-Every push to `v3`, `main`, or `production` and every pull request runs `.github/workflows/tests.yml` across 4 parallel jobs on **PHP 8.5 + Node 22**:
+See [`.env.example`](.env.example) and [`.env.production.example`](.env.production.example) for complete templates. Key variables:
 
-| Gate | Command | Standard |
+| Variable | Default / Example | Purpose |
 | --- | --- | --- |
-| Code Style & Static Analysis | `vendor/bin/pint --parallel --test` & `vendor/bin/phpstan analyse --memory-limit=1G` | Larastan Level 7 — 0 errors |
-| Frontend Build & Types | `npm run typecheck && npm run build` | Strict TypeScript + Vite 8 split chunks |
-| Pest Test Suite & Caches | `config/route/view/event:cache` + `php artisan test --compact` | 100% passing on PHP 8.5 |
-| Dependency Security Audit | `composer audit --locked` & `npm audit --omit=dev` | 0 advisories |
+| `APP_ENV` / `APP_DEBUG` | `production` / `false` | Must be `production` & `false` live to enforce strict CSP, HSTS, and error masking |
+| `APP_URL` | `https://yourdomain.com` | Canonical base URL for Sanctum stateful domains, password reset links, and SEO feeds |
+| `HASHING_DRIVER` | `argon2id` | Enforces Argon2id password hashing across registration, password rotation, and reset |
+| `DB_CONNECTION` | `sqlite` / `mysql` | SQLite locally/CI; MySQL 8 in production |
+| `SESSION_DRIVER` / `SESSION_ENCRYPT` | `database` / `true` | Encrypted database sessions supporting cross-device revocation on password reset |
+| `SESSION_SECURE_COOKIE` | `true` (prod) | Restricts session & XSRF cookies to HTTPS in production |
+| `MAIL_MAILER` / `MAIL_HOST` | `smtp` (prod) / `log` (dev) | Delivers Password Reset links and transactional notifications |
+| `AI_PROVIDER` / `OPENAI_API_KEY` | Optional | Enables optional AI writing assistance in the Author Studio (gracefully disabled when unset) |
 
 ---
 
-## Documentation
+## API Reference & OpenAPI 3.1
 
-| Document | Topic |
+Full endpoint documentation lives in [`docs/API.md`](docs/API.md) and the machine-readable **OpenAPI 3.1.0** contract at [`docs/openapi.yaml`](docs/openapi.yaml).
+
+### Authentication Modes
+
+1. **Stateful SPA Cookie (Browser):** First call `GET /sanctum/csrf-cookie`, then send `X-XSRF-TOKEN` and `credentials: 'include'` on state-changing requests.
+2. **Stateless Bearer Token (CLI / CI / Mobile):** Pass `device_name` when signing in, or generate a token inside **Settings → Sanctum Personal Access Tokens**:
+
+```bash
+# Authenticate and mint a Sanctum Personal Access Token
+TOKEN=$(curl -sS -X POST https://yourdomain.com/api/v1/auth/login \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"your-password","device_name":"cli"}' \
+  | jq -r '.token')
+
+# Query authenticated profile & RBAC permissions
+curl -sS https://yourdomain.com/api/v1/auth/me \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer ${TOKEN}" | jq .
+
+# Trigger a non-enumerating password reset email
+curl -sS -X POST https://yourdomain.com/api/v1/auth/forgot-password \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com"}'
+```
+
+---
+
+## Zero-Simulation Digital Commerce & Real Payments
+
+Every payment gateway ships **strictly disabled** (`is_enabled = false`, `mode = live`) with **zero mock, fake, or simulated payment paths**. Administrators must enter real provider credentials before a gateway passes readiness verification and appears at checkout.
+
+| Driver | Provider | Mode Support | Credential Storage | Verification Mechanism |
+| --- | --- | --- | --- | --- |
+| `stripe` | Stripe Checkout | `live` / `sandbox` | AES-256 encrypted in DB | HMAC-SHA256 `Stripe-Signature` webhook verification |
+| `sslcommerz` | SSLCommerz (BD) | `live` / `sandbox` | AES-256 encrypted in DB | Server-to-server Validation API (`val_id`) |
+| `bkash` | bKash Tokenized Checkout | `live` / `sandbox` | AES-256 encrypted in DB | Server-side OAuth grant + `executePayment` verification |
+| `nagad` | Nagad Merchant API | `live` / `sandbox` | AES-256 encrypted in DB | RSA signature + server-side `payment_ref_id` verification |
+| `manual` | Bank / MFS Transfer | `live` | Structured instructions | Manual transfer reference submission + Admin verification (`verify-manual`) |
+
+- **Automatic License & Artifact Fulfillment:** Once a payment is verified, `OrderService` atomically transitions the order to `paid`, generates an entitlement license key (`EntitlementService`), and unlocks private storage downloads (`/downloads/{entitlement}`).
+- **Automatic Refund Revocation:** Admin refunds automatically revoke associated entitlements so refunded licenses can no longer download private artifacts.
+
+---
+
+## Security Posture & Defense-in-Depth
+
+| Security Control | Implementation |
 | --- | --- |
-| [`docs/API.md`](docs/API.md) | Live `/api/v1/*` JSON REST API reference & Sanctum authentication |
+| **Password Cryptography** | Argon2id (`HASHING_DRIVER=argon2id`), minimum strength enforcement, and real-time client strength feedback. |
+| **Anti-Enumeration Password Recovery** | `POST /api/v1/auth/forgot-password` returns an identical `200 OK` message regardless of whether the email exists. Resetting via `POST /api/v1/auth/reset-password` rotates `remember_token` and revokes **all** Sanctum tokens and database sessions. |
+| **Sanctum & Session Hardening** | Encrypted DB sessions, `AuthenticateWebSession` pinned explicitly to the `web` guard (Octane/Sanctum-safe), and password-change invalidation of other active sessions. |
+| **Strict HTTP Headers** | `SecurityHeaders` enforces strict CSP (no `'unsafe-eval'` outside local HMR), HSTS (when HTTPS), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, and `Cache-Control: no-store` on authenticated `/api/v1/*` routes. |
+| **Authorization & IDOR Prevention** | Additive enum-derived RBAC (`AccountRole` → `AccountPermission`), route middleware (`permission:*`, `role:*`), model policies (`PostPolicy`, `ProductPolicy`, `OrderPolicy`, `CommentPolicy`), and last-administrator deletion/demotion lock. |
+| **Input, Upload & SSRF Guards** | Strict Markdown HTML sanitization (`html_input => strip`, `allow_unsafe_links => false`), private `%PDF-` magic-byte validation on CV uploads (served with CSP `sandbox`), private disk isolation for digital artifacts, and SSRF-safe HTTPS URL validation blocking private/loopback IP ranges. |
+| **Penetration Testing Suite** | Automated `PenetrationHardeningTest`, `ZeroSimulationPaymentTest`, `AuthAndSanctumTest`, and `ApiV1EndToEndTest` run on every commit. |
+
+---
+
+## Quality Gates & Testing
+
+Run the exact same quality gates enforced in GitHub Actions locally:
+
+```bash
+# 1. Code style check (Laravel Pint)
+vendor/bin/pint --parallel --test
+
+# 2. Static analysis (Larastan Level 7 — 0 errors)
+vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+# 3. Strict TypeScript typechecking & Vite 8 production build
+npm run typecheck
+npm run build
+
+# 4. Laravel production cache compatibility check
+php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan event:cache
+php artisan optimize:clear
+
+# 5. Full Pest test suite (unit, feature, API v1, payment, RBAC, penetration tests)
+php artisan test --compact
+
+# 6. Dependency security audits
+composer audit --locked
+npm audit --omit=dev
+```
+
+---
+
+## CI/CD & Hostinger Zero-Downtime Deployment
+
+The repository's default protected branch is **`v3`** with 4 required CI checks:
+
+| Workflow | Trigger | Behavior |
+| --- | --- | --- |
+| **CI** (`.github/workflows/tests.yml`) | Push / PR to `v3`, `main`, `production` | Runs 4 parallel jobs on **PHP 8.5 + Node 22**: (1) LF line-ending + Pint + Larastan Lv 7, (2) TypeScript strict + Vite 8 build, (3) Cache checks + Pest suite, (4) Composer & npm security audits. |
+| **Auto Pull Request** (`.github/workflows/auto-pr.yml`) | Push to `feature/*`, `fix/*`, `chore/*`, `release/*` | Automatically opens or updates a Pull Request into `v3` with structured diff metrics and a full verification checklist. |
+| **Deploy Production** (`.github/workflows/deploy.yml`) | After `CI` passes on `v3`/`production`, `v*.*.*` tag, or manual dispatch | Builds an immutable release tarball (PHP 8.5 `--no-dev` vendor + Vite 8 assets), deploys atomically over **SSH** (`deploy/hostinger-deploy.sh`) with **FTPS fallback**, links persistent `.shared/storage`, runs `migrate --force`, warms caches, and auto-rolls back if `/up` fails. |
+
+### Hostinger Scheduled Cron Setup
+
+Configure these two cron jobs in Hostinger hPanel (replace `/home/<user>/domains/<domain>/current` with your live release symlink):
+
+```cron
+# Laravel task scheduler (includes daily orders:expire-stale)
+* * * * * /usr/bin/php8.5 /home/<user>/domains/<domain>/current/artisan schedule:run >> /dev/null 2>&1
+```
+
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for full Hostinger secret setup, initial bootstrapping (`deploy/hostinger-setup.sh`), and manual rollback (`deploy/hostinger-rollback.sh`).
+
+---
+
+## Documentation Index
+
+| Document | Purpose |
+| --- | --- |
+| [`docs/API.md`](docs/API.md) | Complete `/api/v1/*` JSON REST API reference & authentication guide |
+| [`docs/openapi.yaml`](docs/openapi.yaml) | Machine-readable **OpenAPI 3.1.0** specification |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | PHP 8.5 CI/CD, Auto-PR workflow, Hostinger zero-downtime deploy & rollback |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Domain boundaries & architectural decisions |
-| [`docs/SCHEMA.md`](docs/SCHEMA.md) & [`docs/ERD.md`](docs/ERD.md) | Database tables, indexes, relationships |
-| [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Additive enum-derived RBAC model |
-| [`CHANGELOG.md`](CHANGELOG.md) | Release history (`v3.0.0`, `v2.0.0`, `v1.0.0`) |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Domain boundaries, caching strategy, and architectural decisions |
+| [`docs/SCHEMA.md`](docs/SCHEMA.md) & [`docs/ERD.md`](docs/ERD.md) | Database tables, composite indexes, and entity relationships |
+| [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Additive enum-derived RBAC matrix (`AccountRole`, `AccountPermission`) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v3.1.0`, `v3.0.0`, `v2.0.0`, `v1.0.0`) |
 
 ---
 
 ## License
 
-Released under the MIT License.
+Released under the [MIT License](LICENSE).

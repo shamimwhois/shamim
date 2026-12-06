@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import {
+  Command,
   FileDown,
   LayoutDashboard,
   Menu,
@@ -12,7 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
-import { Button } from '@/components/ui/Primitives';
+import { Button, CommandPalette } from '@/design-system';
+import { useKeyboardShortcut } from '@/shared/hooks/useAsync';
 
 const navLinks = [
   { to: '/', label: 'Portfolio', end: true },
@@ -26,6 +28,9 @@ const navLinks = [
 export function PublicLayout() {
   const { site, user, cartCount, theme, toggleTheme } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useKeyboardShortcut('k', () => setPaletteOpen((open) => !open), { metaOrCtrl: true });
 
   const brandMark = site?.brand_mark ?? 'shamim';
   const brandName = site?.brand_name ?? 'DevFolio';
@@ -33,6 +38,13 @@ export function PublicLayout() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-[var(--accent)] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to content
+      </a>
+
       <header className="no-print sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-8">
@@ -67,6 +79,15 @@ export function PublicLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open quick navigation (Ctrl+K)"
+              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] xl:inline-flex"
+            >
+              <Command className="h-3.5 w-3.5" />K
+            </button>
+
             {cv?.visible && (
               cv.mode === 'resume' ? (
                 <Link
@@ -173,9 +194,11 @@ export function PublicLayout() {
         )}
       </header>
 
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <Outlet />
       </main>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 
       <footer className="no-print mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 py-10 sm:flex-row sm:items-center sm:px-6">
