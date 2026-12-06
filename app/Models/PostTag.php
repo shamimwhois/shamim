@@ -2,16 +2,15 @@
 
 namespace App\Models;
 
+use App\Actions\Posts\SyncTaxonomyCounts;
+use App\Support\ContentCache;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 
 /**
  * Pivot model for the post_tag table.
  *
- * Eloquent writes pivot rows through the query builder, which fires no model
- * events, so a plain belongsToMany would let a tag's denormalised
- * `posts_count` drift whenever a tag was attached or detached outside
- * SyncPostTags. Declaring the pivot as a model gives attach/detach write paths
- * that can reconcile the counter.
+ * @property int $post_id
+ * @property int $tag_id
  */
 class PostTag extends Pivot
 {
@@ -25,20 +24,25 @@ class PostTag extends Pivot
     /**
      * Indicates the pivot has no single incrementing key.
      *
-     * The table uses a composite (post_id, tag_id) primary key, so Eloquent must
-     * not assume an `id` column exists.
-     *
      * @var bool
      */
     public $incrementing = false;
 
     /**
-     * Reconcile the parent tag's published-post counter after a pivot write.
+     * The pivot table has no timestamp columns.
+     *
+     * @var bool
+     */
+    public $timestamps = false;
+
+    /**
+     * Atomically reconcile the parent tag's published-post counter after a pivot write.
      */
     protected static function booted(): void
     {
         $sync = function (self $pivot): void {
-            Tag::query()->find($pivot->tag_id)?->syncPostsCount();
+            app(SyncTaxonomyCounts::class)->recountByIds([], [(int) $pivot->tag_id]);
+            ContentCache::flush();
         };
 
         static::saved($sync);

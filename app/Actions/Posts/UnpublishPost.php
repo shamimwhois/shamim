@@ -4,24 +4,23 @@ namespace App\Actions\Posts;
 
 use App\Enums\PostStatus;
 use App\Models\Post;
+use Illuminate\Events\NullDispatcher;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Returns a post to draft and removes it from every public surface.
- *
- * Clears `published_at` so the status/timestamp invariant holds: a post that is
- * not published must not carry a publish timestamp.
+ * Returns a published or archived post to draft and removes it from every
+ * public surface, clearing `published_at` so the status/timestamp invariant holds.
  */
 class UnpublishPost
 {
     public function __construct(protected SyncTaxonomyCounts $syncCounts) {}
 
     /**
-     * Unpublish the post, if it is currently published.
+     * Return the post to draft status.
      */
     public function handle(Post $post): Post
     {
-        if ($post->status !== PostStatus::Published) {
+        if ($post->status === PostStatus::Draft && $post->published_at === null) {
             return $post;
         }
 
@@ -31,9 +30,11 @@ class UnpublishPost
                 'published_at' => null,
             ])->save();
 
-            $this->syncCounts->handle($post);
+            if (! Post::getEventDispatcher() || Post::getEventDispatcher() instanceof NullDispatcher) {
+                $this->syncCounts->handle($post);
+            }
 
-            return $post->refresh();
+            return $post;
         });
     }
 }

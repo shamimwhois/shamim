@@ -114,7 +114,7 @@ class EditorAiService
 
             /** @var StructuredAgentResponse $response */
             $response = $agent->prompt(
-                'Review the text and return the corrections.',
+                $agent->promptText(),
                 timeout: (int) config('ai.editor.timeout', 60),
             );
 
@@ -203,10 +203,6 @@ class EditorAiService
     /**
      * Build an image prompt from a rough idea.
      *
-     * Split out from generation so the editor can show the refined prompt to
-     * the author before spending an image call on it — a chance to correct a
-     * misunderstanding cheaply.
-     *
      * @return array{prompt: string, alt_text: string, summary: string}
      */
     public function imagePrompt(string $idea, string $context = '', string $style = 'auto'): array
@@ -218,7 +214,7 @@ class EditorAiService
 
             /** @var StructuredAgentResponse $response */
             $response = $agent->prompt(
-                'Build the image prompt for the idea above.',
+                $agent->promptText(),
                 timeout: (int) config('ai.editor.timeout', 60),
             );
 
@@ -234,10 +230,6 @@ class EditorAiService
 
     /**
      * Generate an image and store it publicly.
-     *
-     * The stored path is returned rather than a data URI: generated images are
-     * routinely several megabytes, and inlining one into the Markdown body
-     * would bloat the post, the export, and every page that renders it.
      *
      * @return array{path: string, url: string, alt_text: string}
      */
@@ -255,11 +247,6 @@ class EditorAiService
             $model = config('ai.editor.image_model') ?: null;
 
             /** @var ImageResponse $response */
-            // `fakeableImageProvider`, not `imageProvider`: the latter returns
-            // the raw provider and bypasses `Ai::fakeImages()`, which would
-            // make this branch untestable and would fire a real HTTP request
-            // in the suite. The fakeable variant behaves identically when
-            // nothing is faked.
             $response = Ai::fakeableImageProvider($provider)->image(
                 $prompt,
                 size: $size,
@@ -289,16 +276,6 @@ class EditorAiService
     }
 
     /**
-     * Translate a category into the constraint list the validator uses.
-     *
-     * @return array{0: int, 1: int}
-     */
-    public function wordBounds(ContentCategory $category): array
-    {
-        return $category->wordRange();
-    }
-
-    /**
      * Throw when no provider is configured.
      */
     protected function ensureConfigured(): void
@@ -320,13 +297,15 @@ class EditorAiService
     {
         Log::warning("Editor AI failed to {$action}.", [
             'exception' => $e::class,
-            'message' => $e->getMessage(),
+            'code' => $e->getCode(),
         ]);
 
+        $rawMessage = strtolower($e->getMessage());
+
         $message = match (true) {
-            str_contains($e->getMessage(), 'timed out'), str_contains($e->getMessage(), 'timeout') => 'The AI provider took too long to respond. Try a shorter passage.',
-            str_contains($e->getMessage(), 'rate limit'), str_contains($e->getMessage(), '429') => 'The AI provider is rate limiting this site. Wait a moment and try again.',
-            str_contains($e->getMessage(), 'Unauthorized'), str_contains($e->getMessage(), '401') => 'The AI provider rejected the configured API key.',
+            str_contains($rawMessage, 'timed out'), str_contains($rawMessage, 'timeout') => 'The AI provider took too long to respond. Try a shorter passage.',
+            str_contains($rawMessage, 'rate limit'), str_contains($rawMessage, '429') => 'The AI provider is rate limiting this site. Wait a moment and try again.',
+            str_contains($rawMessage, 'unauthorized'), str_contains($rawMessage, '401') => 'The AI service is currently unavailable. Please contact an administrator.',
             default => "The AI provider could not {$action}. Please try again.",
         };
 

@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\HasSlug;
+use App\Support\ContentCache;
+use Carbon\CarbonImmutable;
 use Database\Factories\CategoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -10,7 +12,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
@@ -19,15 +20,27 @@ use Illuminate\Support\Carbon;
  * @property string|null $description
  * @property string|null $color
  * @property int $posts_count
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
+ * @property CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $updated_at
  * @property-read Collection<int, Post> $posts
+ * @property-read Collection<int, Post> $publishedPosts
  */
 #[Fillable(['name', 'slug', 'description', 'color'])]
 class Category extends Model
 {
     /** @use HasFactory<CategoryFactory> */
     use HasFactory, HasSlug;
+
+    protected static function booted(): void
+    {
+        static::saved(function (): void {
+            ContentCache::flush();
+        });
+
+        static::deleted(function (): void {
+            ContentCache::flush();
+        });
+    }
 
     /**
      * Get the attribute used for route model binding.

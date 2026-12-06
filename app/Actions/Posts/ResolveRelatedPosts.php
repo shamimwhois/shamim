@@ -3,21 +3,16 @@
 namespace App\Actions\Posts;
 
 use App\Models\Post;
+use App\Support\ContentCache;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * Selects further reading for a post.
- *
- * Ranking is a weighted comparison (shared tag count, then shared category,
- * then recency) that reads far more clearly in PHP than as portable SQL. The
- * candidate set is therefore bounded in the database first, and ranked second,
- * so this does not degrade as the corpus grows.
+ * Selects further reading for a post with deterministic ranking, lean card
+ * columns, and versioned caching.
  */
 class ResolveRelatedPosts
 {
-    /**
-     * Maximum number of tags considered when building the candidate pool.
-     */
     protected const int TAG_FANOUT = 8;
 
     /**
@@ -27,40 +22,83 @@ class ResolveRelatedPosts
      */
     public function handle(Post $post, int $limit = 3): Collection
     {
+        $post->loadMissing('tags:id,slug');
+
+        /** @var list<string> $tagSlugs */
         $tagSlugs = $post->tags
             ->take(self::TAG_FANOUT)
-            ->pluck('slug');
+            ->pluck('slug')
+            ->filter(fn (mixed $slug): bool => is_string($slug))
+            ->values()
+            ->all();
 
-        if ($tagSlugs->isEmpty() && $post->category_id === null) {
+        if ($tagSlugs === [] && $post->category_id === null) {
             return new Collection;
         }
 
-        $candidates = Post::query()
+        /** @var list<int> $rankedIds */
+        $rankedIds = ContentCache::flexible(
+            "related.{$post->getKey()}.{$limit}",
+            900,
+            3600,
+            function () use ($post, $tagSlugs, $limit): array {
+                $candidates = Post::query()
+                    ->published()
+                    ->select(['id', 'category_id', 'published_at'])
+                    ->with('tags:id,slug')
+                    ->whereKeyNot($post->getKey())
+                    ->where(function (Builder $query) use ($post, $tagSlugs): void {
+                        if ($tagSlugs !== []) {
+                            $query->whereHas('tags', fn (Builder $tags) => $tags->whereIn('slug', $tagSlugs));
+                        }
+
+                        if ($post->category_id !== null) {
+                            $method = $tagSlugs !== [] ? 'orWhere' : 'where';
+                            $query->{$method}('category_id', $post->category_id);
+                        }
+                    })
+                    ->recent()
+                    ->limit($limit * 12)
+                    ->get();
+
+                return $this->rank($post, $candidates, $tagSlugs)
+                    ->take($limit)
+                    ->pluck('id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->values()
+                    ->all();
+            },
+        );
+
+        if ($rankedIds === []) {
+            return new Collection;
+        }
+
+        $hydrated = Post::query()
             ->published()
-            ->with(['category', 'tags'])
-            ->whereKeyNot($post->getKey())
-            ->where(function ($query) use ($post, $tagSlugs): void {
-                if ($tagSlugs->isNotEmpty()) {
-                    $query->whereHas('tags', fn ($query) => $query->whereIn('slug', $tagSlugs));
-                }
+            ->cardColumns()
+            ->with(['category:id,name,slug,color', 'tags:id,name,slug'])
+            ->withCount(['approvedComments as comments_count'])
+            ->whereIn('id', $rankedIds)
+            ->get()
+            ->keyBy('id');
 
-                if ($post->category_id !== null) {
-                    $method = $tagSlugs->isNotEmpty() ? 'orWhere' : 'where';
+        $ordered = new Collection;
 
-                    $query->{$method}('category_id', $post->category_id);
-                }
-            })
-            ->limit($limit * 12)
-            ->get();
+        foreach ($rankedIds as $id) {
+            if ($hydrated->has($id)) {
+                $ordered->push($hydrated->get($id));
+            }
+        }
 
-        return $this->rank($post, $candidates, $tagSlugs->all())->take($limit);
+        return $ordered;
     }
 
     /**
-     * Rank candidates by tag overlap, then category match, then recency.
+     * Rank candidates by tag overlap, then category match, then recency & ID tiebreaker.
      *
      * @param  Collection<int, Post>  $candidates
-     * @param  array<int, string>  $tagSlugs
+     * @param  list<string>  $tagSlugs
      * @return Collection<int, Post>
      */
     protected function rank(Post $post, Collection $candidates, array $tagSlugs): Collection
@@ -74,6 +112,7 @@ class ResolveRelatedPosts
                     $sharedTags,
                     $sameCategory ? 1 : 0,
                     $candidate->published_at?->getTimestamp() ?? 0,
+                    $candidate->id,
                 ];
             })
             ->values();

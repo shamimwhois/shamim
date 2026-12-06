@@ -2,21 +2,24 @@
 
 namespace App\Support;
 
+use DOMDocument;
+use DOMElement;
+use DOMNode;
 use Illuminate\Support\Str;
+use League\CommonMark\GithubFlavoredMarkdownConverter;
 
 /**
- * Renders authored markdown into sanitised HTML and a plain-text projection.
+ * Renders authored Markdown into sanitised HTML and a plain-text projection.
  *
- * This is the single entry point for turning `posts.body` into the two derived
- * representations stored alongside it. Nothing else may write `body_html`, so
- * the sanitiser cannot be bypassed by a second code path.
+ * Uses League CommonMark (GFM) for spec-compliant parsing (tables, fenced code
+ * blocks with blank lines, CRLF normalization, snake_case preservation) and a
+ * strict DOM-based allowlist sanitiser so no script or unsafe URL scheme can
+ * ever reach `posts.body_html`, RSS feeds, or live previews.
  */
 class MarkdownRenderer
 {
     /**
      * Tags permitted in rendered output.
-     *
-     * Deliberately excludes every scripting, embedding, and styling vector.
      *
      * @var list<string>
      */
@@ -32,22 +35,44 @@ class MarkdownRenderer
     ];
 
     /**
-     * Render markdown to sanitised HTML.
+     * Dangerous container tags whose content must be removed entirely.
+     *
+     * @var list<string>
+     */
+    protected const array DROP_CONTENT_TAGS = [
+        'script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select', 'svg', 'math',
+    ];
+
+    private ?GithubFlavoredMarkdownConverter $converter = null;
+
+    /**
+     * Render Markdown to sanitised HTML with deduplicated heading anchors.
      */
     public function render(string $markdown): string
     {
-        return $this->sanitize($this->toHtml($markdown));
+        $normalized = str_replace(["\r\n", "\r"], "\n", trim($markdown));
+
+        if ($normalized === '') {
+            return '';
+        }
+
+        $rawHtml = (string) $this->converter()->convert($normalized);
+
+        return $this->sanitize($rawHtml);
     }
 
     /**
-     * Count the words in markdown, for the editor's live statistics.
-     *
-     * Counts against the plain-text projection rather than the raw source, so
-     * syntax characters and code fences do not inflate the figure.
+     * Count the words in Markdown using the plain-text projection.
      */
     public function countWords(string $markdown): int
     {
-        return count(preg_split('/\s+/u', trim($this->toPlainText($markdown)), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $plain = $this->toPlainText($markdown);
+
+        if ($plain === '') {
+            return 0;
+        }
+
+        return count(preg_split('/\s+/u', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }
 
     /**
@@ -61,67 +86,72 @@ class MarkdownRenderer
     }
 
     /**
-     * Project markdown into searchable, printable plain text.
+     * Project Markdown into searchable, printable plain text.
      */
     public function toPlainText(string $markdown): string
     {
-        $text = preg_replace('#<(script|style)\b[^>]*>.*?</\1>#is', ' ', $this->toHtml($markdown)) ?? '';
+        $html = $this->render($markdown);
 
+        if ($html === '') {
+            return '';
+        }
+
+        $text = preg_replace('#<(script|style)\b[^>]*>.*?</\1>#is', ' ', $html) ?? '';
+        $text = preg_replace('/<\/(p|div|h[1-6]|li|blockquote|pre|tr|hr)>/i', ' ', $text) ?? $text;
         $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $text = preg_replace('/\s+/', ' ', $text) ?? $text;
+        $text = preg_replace('/\s+/u', ' ', $text) ?? $text;
 
         return trim($text);
     }
 
     /**
-     * Derive a short excerpt from markdown, breaking on a sentence boundary.
-     */
-    public function toExcerpt(string $markdown, int $limit = 200): string
-    {
-        $text = $this->toPlainText($markdown);
-
-        if (Str::length($text) <= $limit) {
-            return $text;
-        }
-
-        $truncated = Str::substr($text, 0, $limit);
-
-        $lastStop = max(
-            (int) strrpos($truncated, '. '),
-            (int) strrpos($truncated, '! '),
-            (int) strrpos($truncated, '? '),
-        );
-
-        if ($lastStop > (int) ($limit * 0.6)) {
-            return Str::substr($truncated, 0, $lastStop + 1);
-        }
-
-        $lastSpace = (int) strrpos($truncated, ' ');
-
-        return $lastSpace > 0 ? rtrim(Str::substr($truncated, 0, $lastSpace)).'…' : $truncated.'…';
-    }
-
-    /**
      * Extract the document outline (h2 and h3 headings) for a table of contents.
+     *
+     * Reads the deduplicated `id` attributes injected during rendering so TOC
+     * anchor links always match the rendered DOM 1:1.
      *
      * @return array<int, array{level: int, id: string, text: string}>
      */
     public function outline(string $html): array
     {
-        preg_match_all('/<h([23])(?:\s[^>]*)?>(.*?)<\/h\1>/is', $html, $matches, PREG_SET_ORDER);
+        if (trim($html) === '') {
+            return [];
+        }
+
+        $dom = $this->loadHtmlFragment($html);
+        $root = $dom->getElementById('__markdown_root__');
+
+        if (! $root instanceof DOMElement) {
+            return [];
+        }
 
         $headings = [];
+        $usedIds = [];
 
-        foreach ($matches as $match) {
-            $text = trim(html_entity_decode(strip_tags($match[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        foreach ($root->getElementsByTagName('*') as $node) {
+            $tag = strtolower($node->tagName);
+
+            if ($tag !== 'h2' && $tag !== 'h3') {
+                continue;
+            }
+
+            $text = trim(preg_replace('/\s+/u', ' ', $node->textContent) ?? '');
 
             if ($text === '') {
                 continue;
             }
 
+            $id = trim($node->getAttribute('id'));
+
+            if ($id === '') {
+                $id = $this->uniqueHeadingId($text, $usedIds);
+            } else {
+                $usedIds[$id] = true;
+            }
+
             $headings[] = [
-                'level' => (int) $match[1],
-                'id' => Str::slug($text),
+                'level' => (int) substr($tag, 1),
+                'id' => $id,
                 'text' => $text,
             ];
         }
@@ -130,246 +160,322 @@ class MarkdownRenderer
     }
 
     /**
-     * Convert markdown to HTML, injecting anchor ids into headings.
+     * Lazily construct the configured CommonMark GFM converter.
      */
-    protected function toHtml(string $markdown): string
+    protected function converter(): GithubFlavoredMarkdownConverter
     {
-        $blocks = preg_split('/\n{2,}/', trim($markdown)) ?: [];
-
-        $html = '';
-
-        foreach ($blocks as $block) {
-            $html .= $this->renderBlock($block);
-        }
-
-        return $html;
+        return $this->converter ??= new GithubFlavoredMarkdownConverter([
+            'html_input' => 'escape',
+            'allow_unsafe_links' => false,
+            'max_nesting_level' => 25,
+        ]);
     }
 
     /**
-     * Render a single markdown block.
-     */
-    protected function renderBlock(string $block): string
-    {
-        $block = trim($block);
-
-        if ($block === '') {
-            return '';
-        }
-
-        if (str_starts_with($block, '```')) {
-            return $this->renderCodeFence($block);
-        }
-
-        if (preg_match('/^(#{1,6})\s+(.*)$/s', $block, $matches) === 1) {
-            return $this->renderHeading((int) strlen($matches[1]), $matches[2]);
-        }
-
-        if (preg_match('/^[-*+]\s+/m', $block) === 1) {
-            return $this->renderList($block, ordered: false);
-        }
-
-        if (preg_match('/^\d+\.\s+/m', $block) === 1) {
-            return $this->renderList($block, ordered: true);
-        }
-
-        if (str_starts_with($block, '>')) {
-            $inner = preg_replace('/^>\s?/m', '', $block) ?? $block;
-
-            return '<blockquote>'.$this->renderInline($inner).'</blockquote>';
-        }
-
-        if ($block === '---') {
-            return '<hr>';
-        }
-
-        return '<p>'.$this->renderInline($block).'</p>';
-    }
-
-    /**
-     * Render an ATX heading with a slug-based anchor id.
-     */
-    protected function renderHeading(int $level, string $text): string
-    {
-        $level = min(6, max(1, $level));
-        $text = trim($text);
-
-        return sprintf(
-            '<h%d id="%s">%s</h%d>',
-            $level,
-            e(Str::slug($text)),
-            $this->renderInline($text),
-            $level,
-        );
-    }
-
-    /**
-     * Render a fenced code block.
-     */
-    protected function renderCodeFence(string $block): string
-    {
-        $lines = explode("\n", $block);
-        $language = trim(ltrim((string) array_shift($lines), '`'));
-
-        $code = preg_replace('/\n?```\s*$/', '', implode("\n", $lines)) ?? '';
-
-        $languageAttribute = $language !== '' ? ' data-language="'.e($language).'"' : '';
-
-        return '<pre'.$languageAttribute.'><code>'.e($code).'</code></pre>';
-    }
-
-    /**
-     * Render an unordered or ordered list.
-     */
-    protected function renderList(string $block, bool $ordered): string
-    {
-        $tag = $ordered ? 'ol' : 'ul';
-        $pattern = $ordered ? '/^\d+\.\s+/' : '/^[-*+]\s+/';
-
-        $items = [];
-
-        foreach (explode("\n", $block) as $line) {
-            $line = trim($line);
-
-            if ($line === '') {
-                continue;
-            }
-
-            $items[] = '<li>'.$this->renderInline((string) preg_replace($pattern, '', $line)).'</li>';
-        }
-
-        return '<'.$tag.'>'.implode('', $items).'</'.$tag.'>';
-    }
-
-    /**
-     * Render inline markdown: emphasis, code, links, and images.
-     *
-     * Code spans and links are stashed as opaque tokens before the remainder is
-     * escaped, so authored text cannot inject markup through them.
-     */
-    protected function renderInline(string $text): string
-    {
-        $placeholders = [];
-        $index = 0;
-
-        $stash = function (string $value) use (&$placeholders, &$index): string {
-            $key = "\x00TOKEN{$index}\x00";
-            $placeholders[$key] = $value;
-            $index++;
-
-            return $key;
-        };
-
-        $text = preg_replace_callback(
-            '/`([^`]+)`/',
-            fn (array $m): string => $stash('<code>'.e($m[1]).'</code>'),
-            $text,
-        ) ?? $text;
-
-        $text = preg_replace_callback(
-            '/!\[([^\]]*)\]\(([^)\s]+)\)/',
-            fn (array $m): string => $stash('<img src="'.e($m[2]).'" alt="'.e($m[1]).'" loading="lazy">'),
-            $text,
-        ) ?? $text;
-
-        $text = preg_replace_callback(
-            '/\[([^\]]+)\]\(([^)\s]+)\)/',
-            function (array $m) use ($stash): string {
-                $href = $m[2];
-                $attributes = preg_match('#^https?://#i', $href) === 1
-                    ? ' target="_blank" rel="noopener noreferrer"'
-                    : '';
-
-                return $stash('<a href="'.e($href).'"'.$attributes.'>'.$this->renderInline($m[1]).'</a>');
-            },
-            $text,
-        ) ?? $text;
-
-        $text = e($text);
-        $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text) ?? $text;
-        $text = preg_replace('/(?<!\*)\*([^*]+)\*(?!\*)/', '<em>$1</em>', $text) ?? $text;
-        $text = preg_replace('/(?<!_)__([^_]+)__(?!_)/', '<strong>$1</strong>', $text) ?? $text;
-        $text = preg_replace('/(?<!_)_([^_]+)_(?!_)/', '<em>$1</em>', $text) ?? $text;
-        $text = preg_replace('/~~([^~]+)~~/', '<del>$1</del>', $text) ?? $text;
-        $text = nl2br($text);
-
-        return strtr($text, $placeholders);
-    }
-
-    /**
-     * Strip every tag and attribute not on the allow list.
+     * Sanitise HTML via DOMDocument allowlists and enrich headings/code/links.
      */
     protected function sanitize(string $html): string
     {
-        $html = preg_replace('#<(script|style|iframe|object|embed|form|input|button)\b[^>]*>.*?</\1>#is', '', $html) ?? $html;
-        $html = preg_replace('#</?(script|style|iframe|object|embed|form|input|button)\b[^>]*>#is', '', $html) ?? $html;
+        $dom = $this->loadHtmlFragment($html);
+        $root = $dom->getElementById('__markdown_root__');
 
-        $html = strip_tags($html, '<'.implode('><', self::ALLOWED_TAGS).'>');
+        if (! $root instanceof DOMElement) {
+            return '';
+        }
 
-        $html = preg_replace_callback(
-            '/<([a-z][a-z0-9]*)\b([^>]*)>/i',
-            function (array $matches): string {
-                $tag = strtolower($matches[1]);
-                $attributes = $this->sanitizeAttributes($tag, $matches[2]);
+        $usedIds = [];
+        $this->sanitizeChildren($root, $usedIds);
 
-                return '<'.$tag.($attributes ?? '').'>';
-            },
-            $html,
-        ) ?? $html;
+        $output = '';
 
-        return preg_replace('/\s*on\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $html) ?? $html;
+        foreach ($root->childNodes as $child) {
+            $output .= $dom->saveHTML($child) ?: '';
+        }
+
+        return trim($output);
     }
 
     /**
-     * Filter a tag's attributes down to the permitted set.
+     * Recursively sanitise child nodes of a DOM element.
+     *
+     * @param  array<string, bool>  $usedIds
      */
-    protected function sanitizeAttributes(string $tag, string $attributeString): ?string
+    protected function sanitizeChildren(DOMNode $parent, array &$usedIds): void
     {
-        $permitted = match ($tag) {
-            'a' => ['href', 'title', 'target', 'rel'],
-            'img' => ['src', 'alt', 'title', 'loading'],
-            'pre' => ['data-language'],
-            'h1', 'h2', 'h3', 'h4', 'h5', 'h6' => ['id'],
-            default => [],
-        };
+        $children = [];
 
-        if ($permitted === []) {
-            return null;
+        foreach ($parent->childNodes as $child) {
+            $children[] = $child;
         }
 
-        preg_match_all('/([a-z-]+)\s*=\s*("[^"]*"|\'[^\']*\')/i', $attributeString, $matches, PREG_SET_ORDER);
+        foreach ($children as $child) {
+            if ($child->nodeType === XML_COMMENT_NODE) {
+                $parent->removeChild($child);
 
-        $safe = [];
-
-        foreach ($matches as $match) {
-            $name = strtolower($match[1]);
-
-            if (! in_array($name, $permitted, true)) {
                 continue;
             }
 
-            $value = trim($match[2], '"\'');
-
-            if (in_array($name, ['href', 'src'], true) && $this->isUnsafeUrl($value)) {
+            if (! $child instanceof DOMElement) {
                 continue;
             }
 
-            $safe[] = $name.'="'.e($value).'"';
-        }
+            $tag = strtolower($child->tagName);
 
-        return $safe === [] ? null : ' '.implode(' ', $safe);
+            if (in_array($tag, self::DROP_CONTENT_TAGS, true)) {
+                $parent->removeChild($child);
+
+                continue;
+            }
+
+            if (! in_array($tag, self::ALLOWED_TAGS, true)) {
+                $this->sanitizeChildren($child, $usedIds);
+                $this->unwrapNode($child);
+
+                continue;
+            }
+
+            $this->sanitizeElement($child, $tag, $usedIds);
+            $this->sanitizeChildren($child, $usedIds);
+        }
     }
 
     /**
-     * Determine whether a URL uses a scheme that can execute script.
+     * Filter attributes and apply canonical metadata on an allowlisted element.
+     *
+     * @param  array<string, bool>  $usedIds
      */
-    protected function isUnsafeUrl(string $url): bool
+    protected function sanitizeElement(DOMElement $element, string $tag, array &$usedIds): void
     {
-        $scheme = strtolower((string) parse_url(trim($url), PHP_URL_SCHEME));
+        // Promote CommonMark's `<pre><code class="language-php">` onto `<pre data-language="php">`.
+        if ($tag === 'pre') {
+            $dataLanguage = trim($element->getAttribute('data-language'));
 
-        if ($scheme === '') {
+            if ($dataLanguage === '') {
+                foreach ($element->childNodes as $child) {
+                    if ($child instanceof DOMElement && strtolower($child->tagName) === 'code') {
+                        if (preg_match('/\blanguage-([a-z0-9_+#.-]+)\b/i', $child->getAttribute('class'), $matches) === 1) {
+                            $dataLanguage = strtolower($matches[1]);
+                        }
+                    }
+                }
+            }
+
+            $this->removeAllAttributes($element);
+
+            if ($dataLanguage !== '') {
+                $element->setAttribute('data-language', $dataLanguage);
+            }
+
+            return;
+        }
+
+        if (in_array($tag, ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], true)) {
+            $text = trim(preg_replace('/\s+/u', ' ', $element->textContent) ?? '');
+            $this->removeAllAttributes($element);
+
+            if ($text !== '') {
+                $element->setAttribute('id', $this->uniqueHeadingId($text, $usedIds));
+            }
+
+            return;
+        }
+
+        if ($tag === 'a') {
+            $href = trim($element->getAttribute('href'));
+            $title = trim($element->getAttribute('title'));
+
+            $this->removeAllAttributes($element);
+
+            if ($href !== '' && $this->isSafeHref($href)) {
+                $element->setAttribute('href', $href);
+
+                if (preg_match('#^https?://#i', $href) === 1) {
+                    $element->setAttribute('target', '_blank');
+                    $element->setAttribute('rel', 'noopener noreferrer');
+                }
+            }
+
+            if ($title !== '') {
+                $element->setAttribute('title', $title);
+            }
+
+            return;
+        }
+
+        if ($tag === 'img') {
+            $src = trim($element->getAttribute('src'));
+            $alt = $element->getAttribute('alt');
+            $title = trim($element->getAttribute('title'));
+
+            $this->removeAllAttributes($element);
+
+            if ($src === '' || ! $this->isSafeImageSrc($src)) {
+                $element->parentNode?->removeChild($element);
+
+                return;
+            }
+
+            $element->setAttribute('src', $src);
+            $element->setAttribute('alt', $alt);
+            $element->setAttribute('loading', 'lazy');
+
+            if ($title !== '') {
+                $element->setAttribute('title', $title);
+            }
+
+            return;
+        }
+
+        $this->removeAllAttributes($element);
+    }
+
+    /**
+     * Remove every attribute on an element before writing allowlisted ones.
+     */
+    protected function removeAllAttributes(DOMElement $element): void
+    {
+        $names = [];
+
+        foreach ($element->attributes as $attribute) {
+            $names[] = $attribute->name;
+        }
+
+        foreach ($names as $name) {
+            $element->removeAttribute($name);
+        }
+    }
+
+    /**
+     * Replace a disallowed element with its sanitised child nodes.
+     */
+    protected function unwrapNode(DOMElement $element): void
+    {
+        $parent = $element->parentNode;
+
+        if ($parent === null) {
+            return;
+        }
+
+        while ($element->firstChild !== null) {
+            $parent->insertBefore($element->firstChild, $element);
+        }
+
+        $parent->removeChild($element);
+    }
+
+    /**
+     * Load an HTML fragment into a UTF-8 DOMDocument inside a root sentinel.
+     */
+    protected function loadHtmlFragment(string $html): DOMDocument
+    {
+        $dom = new DOMDocument('1.0', 'UTF-8');
+        $previous = libxml_use_internal_errors(true);
+
+        $wrapped = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div id="__markdown_root__">'
+            .$html
+            .'</div></body></html>';
+
+        $dom->loadHTML($wrapped, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        return $dom;
+    }
+
+    /**
+     * Generate a deduplicated slug ID for a heading.
+     *
+     * @param  array<string, bool>  $usedIds
+     */
+    protected function uniqueHeadingId(string $text, array &$usedIds): string
+    {
+        $base = Str::slug($text);
+        $base = $base !== '' ? $base : 'section';
+        $candidate = $base;
+        $counter = 2;
+
+        while (isset($usedIds[$candidate])) {
+            $candidate = "{$base}-{$counter}";
+            $counter++;
+        }
+
+        $usedIds[$candidate] = true;
+
+        return $candidate;
+    }
+
+    /**
+     * Determine whether an anchor `href` uses an explicitly safe URL scheme or
+     * relative target. Fails closed on control characters, protocol-relative
+     * URLs, or malformed URLs that `parse_url()` cannot parse.
+     */
+    protected function isSafeHref(string $url): bool
+    {
+        return $this->isSafeUrl($url, ['http', 'https', 'mailto'], allowFragment: true);
+    }
+
+    /**
+     * Determine whether an image `src` uses an explicitly safe HTTP(S) or
+     * site-relative path (never `mailto:`, `data:`, `javascript:`, or `//`).
+     */
+    protected function isSafeImageSrc(string $url): bool
+    {
+        return $this->isSafeUrl($url, ['http', 'https'], allowFragment: false);
+    }
+
+    /**
+     * Strict fail-closed URL validator.
+     *
+     * @param  list<string>  $allowedSchemes
+     */
+    protected function isSafeUrl(string $url, array $allowedSchemes, bool $allowFragment): bool
+    {
+        $trimmed = trim($url);
+
+        if ($trimmed === '') {
             return false;
         }
 
-        return ! in_array($scheme, ['http', 'https', 'mailto'], true);
+        // Reject ASCII C0 control characters and DEL anywhere in the URL;
+        // browsers strip them before scheme resolution (WHATWG URL §4.3).
+        if (preg_match('/[\x00-\x1F\x7F]/', $trimmed) === 1) {
+            return false;
+        }
+
+        // Reject protocol-relative URLs (//evil.com) and backslash tricks.
+        if (str_starts_with($trimmed, '//') || str_starts_with($trimmed, '\\')) {
+            return false;
+        }
+
+        $decoded = html_entity_decode($trimmed, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        if (preg_match('/[\x00-\x1F\x7F]/', $decoded) === 1) {
+            return false;
+        }
+
+        $parts = parse_url($decoded);
+
+        // Fail closed when PHP cannot parse the URL (e.g. `javascript://foo:bar`).
+        if ($parts === false) {
+            return false;
+        }
+
+        if (isset($parts['scheme'])) {
+            return in_array(strtolower($parts['scheme']), $allowedSchemes, true);
+        }
+
+        // Reject any colon before the first `/`, `?`, or `#` (obfuscated scheme).
+        $firstDelimiter = strcspn($decoded, '/?#');
+        $prefix = substr($decoded, 0, $firstDelimiter);
+
+        if (str_contains($prefix, ':')) {
+            return false;
+        }
+
+        if (! $allowFragment && str_starts_with($decoded, '#')) {
+            return false;
+        }
+
+        return true;
     }
 }

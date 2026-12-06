@@ -21,7 +21,7 @@ class CorrectionRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()?->hasPermission(AccountPermission::CreatePost) ?? false;
+        return $this->user()?->hasPermission(AccountPermission::PublishPost) ?? false;
     }
 
     /**

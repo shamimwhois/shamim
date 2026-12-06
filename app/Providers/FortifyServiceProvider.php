@@ -73,22 +73,35 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
+        RateLimiter::for('two-factor', function (Request $request): array {
+            $loginId = (string) ($request->session()->get('login.id') ?? 'guest');
+
+            return [
+                Limit::perMinute(5)->by($loginId.'|'.$request->ip()),
+                Limit::perMinute(15)->by('2fa-ip|'.$request->ip()),
+            ];
         });
 
-        RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+        RateLimiter::for('login', function (Request $request): array {
+            $username = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return [
+                Limit::perMinute(5)->by($username.'|'.$request->ip()),
+                Limit::perMinute(20)->by('login-ip|'.$request->ip()),
+            ];
         });
 
-        RateLimiter::for('passkeys', function (Request $request) {
-            $credentialId = $request->input('credential.id');
+        RateLimiter::for('passkeys', function (Request $request): array {
+            $credentialId = (string) $request->input('credential.id', '');
+            $limits = [
+                Limit::perMinute(10)->by('passkey-ip|'.$request->ip()),
+            ];
 
-            return Limit::perMinute(10)->by(
-                ($credentialId ?: $request->session()->getId()).'|'.$request->ip(),
-            );
+            if ($credentialId !== '') {
+                $limits[] = Limit::perMinute(10)->by('passkey-cred|'.hash('sha256', $credentialId).'|'.$request->ip());
+            }
+
+            return $limits;
         });
     }
 }

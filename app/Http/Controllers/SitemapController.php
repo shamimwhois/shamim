@@ -2,43 +2,48 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Category;
+use App\Enums\ProductStatus;
 use App\Models\Post;
-use App\Models\Tag;
+use App\Models\Product;
+use App\Support\ContentCache;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Schema;
 
 /**
- * XML sitemap covering every publicly reachable URL.
+ * XML sitemap covering indexable canonical URLs with versioned caching.
  *
- * Post entries expose `lastmod` from `updated_at` so crawlers re-fetch posts
- * that were corrected rather than only those newly published.
+ * Filtered blog query URLs (`?category=` / `?tag=`) carry `<meta name="robots" content="noindex">`
+ * and are deliberately excluded so the sitemap never contradicts robots directives.
  */
 class SitemapController extends Controller
 {
     public function __invoke(): Response
     {
-        $posts = Post::query()
-            ->published()
-            ->recent()
-            ->select(['id', 'slug', 'updated_at', 'published_at'])
-            ->get();
+        $xml = ContentCache::flexible('sitemap.xml', 1800, 3600, function (): string {
+            $posts = Post::query()
+                ->published()
+                ->recent()
+                ->select(['id', 'slug', 'is_featured', 'updated_at', 'published_at'])
+                ->get();
 
-        $categories = Category::query()
-            ->ordered()
-            ->whereHas('publishedPosts')
-            ->get();
+            $products = Schema::hasTable('products')
+                ? Product::query()
+                    ->where('status', ProductStatus::Published)
+                    ->orderByDesc('is_featured')
+                    ->orderByDesc('updated_at')
+                    ->select(['id', 'slug', 'is_featured', 'updated_at', 'published_at'])
+                    ->get()
+                : collect();
 
-        $tags = Tag::query()
-            ->popular()
-            ->whereHas('posts', fn ($query) => $query->published())
-            ->get();
-
-        return response()
-            ->view('sitemap', [
+            return view('sitemap', [
                 'posts' => $posts,
-                'categories' => $categories,
-                'tags' => $tags,
-            ])
-            ->header('Content-Type', 'application/xml; charset=UTF-8');
+                'products' => $products,
+            ])->render();
+        });
+
+        return response($xml, 200, [
+            'Content-Type' => 'application/xml; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=1800, stale-while-revalidate=1800',
+        ]);
     }
 }

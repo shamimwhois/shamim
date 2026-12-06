@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Editor;
 
 use App\Data\TextCorrection;
+use App\Enums\AccountPermission;
 use App\Enums\ContentCategory;
 use App\Enums\ContentTone;
 use App\Enums\CorrectionType;
@@ -16,6 +17,7 @@ use App\Services\EditorAiException;
 use App\Services\EditorAiService;
 use App\Support\MarkdownRenderer;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * JSON endpoints backing the rich text editor's AI features.
@@ -47,11 +49,13 @@ class EditorAiController extends Controller
      * The editor calls this on mount so it can hide the AI affordances entirely
      * on an unconfigured site, rather than rendering buttons that 503.
      */
-    public function capabilities(): JsonResponse
+    public function capabilities(Request $request): JsonResponse
     {
+        $canUseAi = (bool) $request->user()?->hasPermission(AccountPermission::PublishPost);
+
         return response()->json([
-            'configured' => $this->ai->isConfigured(),
-            'images' => $this->ai->isImageGenerationAvailable(),
+            'configured' => $canUseAi && $this->ai->isConfigured(),
+            'images' => $canUseAi && $this->ai->isImageGenerationAvailable(),
             'categories' => ContentCategory::toArray(),
             'tones' => ContentTone::toArray(),
             'correction_types' => CorrectionType::toArray(),

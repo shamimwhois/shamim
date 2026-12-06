@@ -26,7 +26,7 @@ class PreviewRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'markdown' => ['present', 'string', 'max:100000'],
+            'markdown' => ['present', 'nullable', 'string', 'max:100000'],
         ];
     }
 

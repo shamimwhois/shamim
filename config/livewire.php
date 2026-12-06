@@ -66,7 +66,6 @@ return [
 
     'component_locations' => [
         resource_path('views/components'),
-        resource_path('views/livewire'),
     ],
 
     /*
@@ -120,11 +119,11 @@ return [
 
     'temporary_file_upload' => [
         'disk' => null,
-        'rules' => null,
+        'rules' => ['file', 'max:12288'],
         'directory' => null,
-        'middleware' => null,
+        'middleware' => ['throttle:60,1'],
         'preview_mimes' => [
-            'png', 'gif', 'bmp', 'svg', 'wav', 'mp4',
+            'png', 'gif', 'bmp', 'wav', 'mp4',
             'mov', 'avi', 'wmv', 'mp3', 'm4a',
             'jpg', 'jpeg', 'mpga', 'webp', 'wma',
         ],

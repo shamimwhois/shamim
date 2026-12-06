@@ -5,92 +5,110 @@ namespace App\Actions\Posts;
 use App\Enums\PostStatus;
 use App\Models\Post;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class CreatePost
 {
     public function __construct(
         protected HydratePostContent $hydrateContent,
         protected SyncPostTags $syncTags,
+        protected PublishPost $publishPost,
+        protected ArchivePost $archivePost,
     ) {}
 
     /**
      * Create a post for the given author.
      *
-     * The row is always written as a draft. Publishing is delegated to
-     * {@see PublishPost}, which owns the status/published_at invariant, so this
-     * action cannot produce an inconsistently published post.
+     * Retries once with a freshly generated unique slug if a concurrent write
+     * wins the slug race on the database UNIQUE constraint.
      *
      * @param  array<string, mixed>  $data
-     * @param  array<int, int>  $tagIds
+     * @param  array<int, int|string>  $tagIds
      */
     public function handle(User $author, array $data, array $tagIds = []): Post
     {
-        return DB::transaction(function () use ($author, $data, $tagIds): Post {
-            $derived = $this->hydrateContent->handle([
-                'body' => $data['body'] ?? '',
-                'excerpt' => $data['excerpt'] ?? null,
-            ]);
+        $title = (string) ($data['title'] ?? '');
+        $body = (string) ($data['body'] ?? '');
+        $requestedSlug = isset($data['slug']) && is_string($data['slug']) ? $data['slug'] : null;
 
-            // Read `status` defensively: it is optional, and accessing it before
-            // the null-coalesce guard throws when the caller omits the key.
-            $requestedStatus = ($data['status'] ?? null) instanceof PostStatus
-                ? $data['status']
-                : PostStatus::from($data['status'] ?? PostStatus::Draft->value);
+        $derived = $this->hydrateContent->handle([
+            'body' => $body,
+            'excerpt' => $data['excerpt'] ?? null,
+        ]);
 
-            $post = new Post;
+        $requestedStatus = ($data['status'] ?? null) instanceof PostStatus
+            ? $data['status']
+            : PostStatus::from((string) ($data['status'] ?? PostStatus::Draft->value));
 
-            $post->fill([
-                'user_id' => $author->id,
-                'category_id' => $data['category_id'] ?? null,
-                'title' => $data['title'],
-                'body' => $data['body'] ?? '',
-                'slug' => $this->resolveSlug($data['slug'] ?? null, $data['title']),
-                'excerpt' => $derived['excerpt'],
-                'status' => PostStatus::Draft,
-                'is_featured' => (bool) ($data['is_featured'] ?? false),
-                'published_at' => null,
-            ]);
+        $attempt = 0;
 
-            $post->forceFill([
-                'body_html' => $derived['body_html'],
-                'body_text' => $derived['body_text'],
-                'word_count' => $derived['word_count'],
-                'reading_time' => $derived['reading_time'],
-            ]);
+        while (true) {
+            try {
+                return DB::transaction(function () use ($author, $data, $title, $body, $requestedSlug, $derived, $requestedStatus, $tagIds, $attempt): Post {
+                    $slug = $attempt === 0
+                        ? $this->resolveSlug($requestedSlug, $title)
+                        : Post::generateUniqueSlug($requestedSlug ?: $title);
 
-            $post->save();
+                    $post = new Post;
 
-            $this->syncTags->handle($post, $tagIds);
+                    $post->fill([
+                        'category_id' => $data['category_id'] ?? null,
+                        'title' => $title,
+                        'body' => $body,
+                        'slug' => $slug,
+                        'excerpt' => $derived['excerpt'],
+                    ]);
 
-            if ($requestedStatus === PostStatus::Published) {
-                app(PublishPost::class)->handle($post);
+                    $post->forceFill([
+                        'user_id' => $author->id,
+                        'status' => PostStatus::Draft,
+                        'is_featured' => (bool) ($data['is_featured'] ?? false),
+                        'published_at' => null,
+                        'body_html' => $derived['body_html'],
+                        'body_text' => $derived['body_text'],
+                        'word_count' => $derived['word_count'],
+                        'reading_time' => $derived['reading_time'],
+                    ]);
+
+                    $post->save();
+
+                    $this->syncTags->handle($post, $tagIds);
+
+                    if ($requestedStatus === PostStatus::Published) {
+                        $this->publishPost->handle($post);
+                    } elseif ($requestedStatus === PostStatus::Archived) {
+                        $this->archivePost->handle($post);
+                    }
+
+                    return $post->refresh();
+                });
+            } catch (UniqueConstraintViolationException $e) {
+                $attempt++;
+
+                if ($attempt >= 2) {
+                    throw $e;
+                }
             }
-
-            return $post->refresh();
-        });
+        }
     }
 
     /**
-     * Choose the slug to persist, keeping the author's wording where possible.
-     *
-     * The editor's slug field is auto-filled from the title but is editable, and
-     * the author's choice is the one that ends up in the public URL — so it is
-     * preserved rather than regenerated. It still has to be made unique, because
-     * `slug` carries a UNIQUE index and a second post genuinely cannot reuse it.
-     * Duplicating the slug silently would be worse than suffixing it: the author
-     * would believe two posts share a URL when only one can.
+     * Choose the slug to persist, checking every existing row (including
+     * published, archived, draft, and soft-deleted posts) so it never collides
+     * with the UNIQUE index.
      */
     protected function resolveSlug(?string $requested, string $title): string
     {
-        $requested = trim((string) $requested);
+        $normalized = Str::slug(trim((string) $requested));
 
-        if ($requested === '') {
+        if ($normalized === '') {
             return Post::generateUniqueSlug($title);
         }
 
-        $taken = Post::query()->draftOrTrashedWithSlug($requested)->exists();
+        $taken = Post::query()->occupyingSlug($normalized)->exists();
 
-        return $taken ? Post::generateUniqueSlug($requested) : $requested;
+        return $taken ? Post::generateUniqueSlug($normalized) : $normalized;
     }
 }

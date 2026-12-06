@@ -2,70 +2,74 @@
 
 namespace App\Concerns;
 
+use App\Support\SqlLike;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
+/**
+ * @phpstan-require-extends Model
+ */
 trait HasSlug
 {
     /**
+     * Maximum length for the unsuffixed base slug, leaving room for `-999999`
+     * within a standard VARCHAR(255) column.
+     */
+    private const int MAX_BASE_SLUG_LENGTH = 240;
+
+    /**
      * Generate a slug that is unique for this model's table.
-     *
-     * Appends an incrementing suffix when a collision is detected, following the
-     * same suffix strategy used by {@see GeneratesUniqueTeamSlugs}.
      *
      * Soft-deleted rows are included in the collision check when the model uses
      * SoftDeletes: `slug` carries a real UNIQUE index, so a slug only becomes
-     * reusable once the row is gone for good. `$excludeId` exists for the
-     * restore path, where the row playing the role of "the slug I already own"
-     * is trashed.
+     * reusable once the row is permanently deleted.
      */
     public static function generateUniqueSlug(string $source, ?int $excludeId = null): string
     {
         $base = Str::slug($source) ?: 'untitled';
 
+        if (strlen($base) > self::MAX_BASE_SLUG_LENGTH) {
+            $base = rtrim(substr($base, 0, self::MAX_BASE_SLUG_LENGTH), '-') ?: 'untitled';
+        }
+
         $query = static::query();
 
-        // Soft-deleted rows still hold their slug in a UNIQUE index, so they must
-        // be considered when checking for a collision — otherwise a new post
-        // could try to reuse the slug of a tombstone and fail at the database.
-        //
-        // The trait is shared with Category and Tag, which do not soft-delete, so
-        // withTrashed() is only reached when the model mixes the trait in. The
-        // call is resolved at runtime; PHPStan sees the builder for the concrete
-        // model and cannot narrow it, hence the targeted ignore.
         if (in_array(SoftDeletes::class, class_uses_recursive(static::class), true)) {
-            /** @phpstan-ignore method.notFound (WithTrashed is supplied by SoftDeletes at runtime.) */
+            /** @phpstan-ignore method.notFound (withTrashed is supplied by SoftDeletes at runtime.) */
             $query->withTrashed();
         }
 
-        $query->where(function ($query) use ($base): void {
-            $query->where('slug', $base)->orWhere('slug', 'like', $base.'-%');
+        $query->where(function (Builder $query) use ($base): void {
+            $query->where('slug', $base);
+            SqlLike::orWherePrefix($query, 'slug', $base.'-');
         });
 
         if ($excludeId !== null) {
             $query->whereKeyNot($excludeId);
         }
 
-        $existing = $query->pluck('slug');
+        /** @var list<string> $existing */
+        $existing = $query->pluck('slug')
+            ->filter(fn (mixed $slug): bool => is_string($slug))
+            ->values()
+            ->all();
 
-        if ($existing->isEmpty()) {
+        // Only suffix when the exact base slug is actually taken; sibling slugs
+        // such as `laravel-tips` must never prevent using `laravel`.
+        if (! in_array($base, $existing, true)) {
             return $base;
         }
 
-        $highestSuffix = $existing
-            ->map(function (string $slug) use ($base): ?int {
-                if ($slug === $base) {
-                    return 0;
-                }
+        $highestSuffix = 0;
+        $pattern = '/^'.preg_quote($base, '/').'-(\d+)$/';
 
-                if (preg_match('/^'.preg_quote($base, '/').'-(\d+)$/', $slug, $matches) === 1) {
-                    return (int) $matches[1];
-                }
-
-                return null;
-            })
-            ->filter(fn (?int $suffix): bool => $suffix !== null)
-            ->max() ?? 0;
+        foreach ($existing as $slug) {
+            if (preg_match($pattern, $slug, $matches) === 1) {
+                $highestSuffix = max($highestSuffix, (int) $matches[1]);
+            }
+        }
 
         return $base.'-'.($highestSuffix + 1);
     }

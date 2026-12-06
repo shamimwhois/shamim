@@ -28,7 +28,6 @@ return [
         'image_provider' => env('AI_EDITOR_IMAGE_PROVIDER'),
         'image_model' => env('AI_EDITOR_IMAGE_MODEL'),
         'images_enabled' => env('AI_EDITOR_IMAGES_ENABLED', true),
-        'max_tokens' => (int) env('AI_EDITOR_MAX_TOKENS', 2048),
         'timeout' => (int) env('AI_EDITOR_TIMEOUT', 60),
     ],
 
@@ -96,7 +95,7 @@ return [
             'deployment' => env('AZURE_OPENAI_DEPLOYMENT', 'gpt-6-sol'),
             'embedding_deployment' => env('AZURE_OPENAI_EMBEDDING_DEPLOYMENT', 'text-embedding-3-small'),
             'image_deployment' => env('AZURE_OPENAI_IMAGE_DEPLOYMENT', 'gpt-image-2.5-flare'),
-            'store' => env('AZURE_OPENAI_STORE', true),
+            'store' => env('AZURE_OPENAI_STORE', false),
         ],
 
         'bedrock' => [
@@ -161,7 +160,7 @@ return [
             'driver' => 'openai',
             'key' => env('OPENAI_API_KEY'),
             'url' => env('OPENAI_URL', 'https://api.openai.com/v1'),
-            'store' => env('OPENAI_STORE', true),
+            'store' => env('OPENAI_STORE', false),
         ],
 
         'openai-compatible' => [

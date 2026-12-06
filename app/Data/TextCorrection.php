@@ -7,29 +7,18 @@ use App\Enums\CorrectionType;
 /**
  * A single correction suggested by the copy editor.
  *
- * ## Why this carries offsets as well as text
- *
- * A suggestion has to be applied to the exact span it describes. Carrying only
- * `original`/`replacement` leaves the client to locate the span by string
- * search, which silently corrupts the document when the same phrase appears
- * more than once — "the the" collapsed in one place and not another. Offsets
- * make the edit unambiguous.
- *
- * Offsets are supplied by the model but **re-verified against the source text**
- * in {@see self::fromArray()}. A model that returns a correct-offset-pair is
- * common; one that returns a stale offset after a previous edit is also common.
- * When the offsets do not agree with the text at that span, they are
- * recomputed by search, and the suggestion is dropped entirely if it cannot be
- * placed. Trusting the model's arithmetic is what produces edits that land
- * somewhere random.
+ * Offsets are stored as **UTF-16 code-unit indices**, matching JavaScript's
+ * `String.prototype.slice()` and `<textarea>.selectionStart/End` so multi-byte
+ * characters (em-dashes, curly quotes, accents, emoji) never drift when
+ * applying corrections in the browser.
  */
 readonly class TextCorrection
 {
     /**
      * @param  string  $original  The exact substring to replace.
      * @param  string  $replacement  What to replace it with.
-     * @param  int  $start  Byte offset of the span start in the source.
-     * @param  int  $end  Byte offset of the span end in the source.
+     * @param  int  $start  UTF-16 code-unit offset of the span start in the source.
+     * @param  int  $end  UTF-16 code-unit offset of the span end in the source.
      */
     public function __construct(
         public string $original,
@@ -43,15 +32,6 @@ readonly class TextCorrection
     /**
      * Build a correction from the model's structured output.
      *
-     * Returns null when the suggestion cannot be placed in the source text, or
-     * when it is a no-op. Both cases are routine: models occasionally return a
-     * "correction" identical to the original, and an empty suggestion shown to
-     * an author erodes trust in the whole list.
-     *
-     * Offsets from the model are accepted only when `substr($source, $start,
-     * $end - $start)` actually equals `original`. Otherwise they are recomputed
-     * by searching for the original text.
-     *
      * @param  array<string, mixed>  $data
      */
     public static function fromArray(array $data, string $source): ?self
@@ -59,7 +39,6 @@ readonly class TextCorrection
         $original = trim((string) ($data['original'] ?? ''));
         $replacement = (string) ($data['replacement'] ?? '');
 
-        // Nothing to find, or nothing actually changed.
         if ($original === '' || $original === $replacement) {
             return null;
         }
@@ -70,26 +49,30 @@ readonly class TextCorrection
             return null;
         }
 
+        $sourceUtf16 = (string) mb_convert_encoding($source, 'UTF-16LE', 'UTF-8');
+        $originalUtf16 = (string) mb_convert_encoding($original, 'UTF-16LE', 'UTF-8');
+        $sourceUnits = intdiv(strlen($sourceUtf16), 2);
+        $originalUnits = intdiv(strlen($originalUtf16), 2);
+
         $start = isset($data['start']) && is_numeric($data['start']) ? (int) $data['start'] : -1;
         $end = $start >= 0 && isset($data['end']) && is_numeric($data['end']) ? (int) $data['end'] : -1;
 
         $offsetsTrustworthy = $start >= 0
             && $end > $start
-            && $end <= strlen($source)
-            && substr($source, $start, $end - $start) === $original;
+            && ($end - $start) === $originalUnits
+            && $end <= $sourceUnits
+            && substr($sourceUtf16, $start * 2, $originalUnits * 2) === $originalUtf16;
 
         if (! $offsetsTrustworthy) {
-            // Recompute. `strpos` finds the first occurrence, which is the
-            // right default: earlier text is more likely to be what the model
-            // was reading when it made the suggestion.
-            $position = strpos($source, $original);
+            $bytePosition = strpos($source, $original);
 
-            if ($position === false) {
+            if ($bytePosition === false) {
                 return null;
             }
 
-            $start = $position;
-            $end = $position + strlen($original);
+            $prefixUtf16 = (string) mb_convert_encoding(substr($source, 0, $bytePosition), 'UTF-16LE', 'UTF-8');
+            $start = intdiv(strlen($prefixUtf16), 2);
+            $end = $start + $originalUnits;
         }
 
         return new self(
@@ -111,8 +94,7 @@ readonly class TextCorrection
     }
 
     /**
-     * A stable identity for this suggestion, used to track which ones the
-     * author has accepted or dismissed across re-renders.
+     * A stable identity for this suggestion across re-renders.
      */
     public function id(): string
     {

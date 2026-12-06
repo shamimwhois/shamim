@@ -45,17 +45,23 @@ class EnsureAccountPermission
         if (($permissions[0] ?? null) === 'all') {
             $requireAll = true;
             array_shift($permissions);
+        } elseif (isset($permissions[0]) && str_starts_with($permissions[0], 'all:')) {
+            $requireAll = true;
+            $permissions[0] = substr($permissions[0], 4);
         }
 
-        $required = array_filter(
-            array_map(
-                fn (string $permission) => AccountPermission::tryFrom($permission),
-                $permissions,
-            ),
-        );
+        abort_if($permissions === [], 500, 'Route declares no valid permission.');
 
-        /* An alias with no resolvable permission is a typo, not an allow. */
-        abort_if($required === [], 500, 'Route declares no valid permission.');
+        $required = [];
+
+        foreach ($permissions as $permission) {
+            $resolved = AccountPermission::tryFrom(trim($permission));
+
+            /* Fail closed: any typo'd or unknown permission is a configuration error. */
+            abort_if($resolved === null, 500, "Route declares unknown permission [{$permission}].");
+
+            $required[] = $resolved;
+        }
 
         $granted = $requireAll
             ? $user->hasAllPermissions(...$required)

@@ -4,14 +4,13 @@ namespace App\Actions\Posts;
 
 use App\Enums\PostStatus;
 use App\Models\Post;
-use App\Models\Tag;
+use Illuminate\Events\NullDispatcher;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Makes a post publicly readable.
  *
- * This is one of only two writers of `published_at`, and the sole place where
- * the status/timestamp invariant for publishing is enforced.
+ * Owns the `status = published` / `published_at !== null` invariant.
  */
 class PublishPost
 {
@@ -32,25 +31,19 @@ class PublishPost
                 'published_at' => $post->published_at ?? now(),
             ])->save();
 
-            $this->syncCounts->handle($post);
+            if (! Post::getEventDispatcher() || Post::getEventDispatcher() instanceof NullDispatcher) {
+                $this->syncCounts->handle($post);
+            }
 
-            return $post->refresh();
+            return $post;
         });
     }
 
     /**
-     * Determine whether the post is in a state that can be published.
+     * Determine whether the post has the minimum authored content required to publish.
      */
     public function canPublish(Post $post): bool
     {
-        if (trim($post->title) === '' || trim($post->body) === '') {
-            return false;
-        }
-
-        $hasTags = $post->relationLoaded('tags')
-            ? $post->tags->isNotEmpty()
-            : $post->tags()->exists();
-
-        return $hasTags || Tag::query()->exists();
+        return trim($post->title) !== '' && trim($post->body) !== '';
     }
 }

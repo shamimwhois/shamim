@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\CommentStatus;
+use App\Support\ContentCache;
+use Carbon\CarbonImmutable;
 use Database\Factories\CommentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -11,7 +13,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
@@ -20,18 +21,29 @@ use Illuminate\Support\Carbon;
  * @property int|null $parent_id
  * @property string $body
  * @property CommentStatus $status
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
+ * @property CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $updated_at
  * @property-read Post $post
  * @property-read User $user
  * @property-read Comment|null $parent
  * @property-read Collection<int, Comment> $replies
  */
-#[Fillable(['post_id', 'user_id', 'parent_id', 'body', 'status'])]
+#[Fillable(['post_id', 'parent_id', 'body'])]
 class Comment extends Model
 {
     /** @use HasFactory<CommentFactory> */
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::saved(function (): void {
+            ContentCache::flush();
+        });
+
+        static::deleted(function (): void {
+            ContentCache::flush();
+        });
+    }
 
     /**
      * Get the attributes that should be cast.

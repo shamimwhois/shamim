@@ -2,62 +2,95 @@
 
 namespace App\Actions\Posts;
 
+use App\Enums\PostStatus;
 use App\Models\Category;
 use App\Models\Post;
 use App\Models\Tag;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Reconciles the denormalised published-post counters on categories and tags.
+ * Atomically reconciles denormalised published-post counters on categories and tags.
  *
- * Counts are recalculated rather than incremented or decremented. A recount is
- * idempotent, so a transition that runs twice — or a future code path that
- * forgets to touch counters — self-heals on the next write instead of drifting.
+ * Uses single atomic SQL correlated-subquery UPDATEs rather than PHP read-then-write
+ * loops so concurrent publish/unpublish transitions cannot suffer lost updates and
+ * full corpus reconciliation runs in O(1) queries.
  */
 class SyncTaxonomyCounts
 {
     /**
-     * Recount published posts for the post's category and each of its tags.
+     * Recount published posts for the post's current (and optional previous)
+     * category and each of its tags.
+     *
+     * @param  list<int>  $extraTagIds
      */
-    public function handle(Post $post): void
+    public function handle(Post $post, ?int $previousCategoryId = null, array $extraTagIds = []): void
     {
-        $categoryId = $post->category_id;
+        $categoryIds = array_values(array_unique(array_filter(
+            [$post->category_id, $previousCategoryId],
+            fn (?int $id): bool => $id !== null,
+        )));
 
-        if ($categoryId !== null) {
-            $category = Category::query()->find($categoryId);
+        /** @var list<int> $attachedTagIds */
+        $attachedTagIds = DB::table('post_tag')
+            ->where('post_id', $post->id)
+            ->pluck('tag_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
 
-            if ($category !== null) {
-                $category->forceFill([
-                    'posts_count' => $category->publishedPosts()->count(),
-                ])->save();
-            }
+        $tagIds = array_values(array_unique([...$attachedTagIds, ...$extraTagIds]));
+
+        $this->recountByIds($categoryIds, $tagIds);
+    }
+
+    /**
+     * Atomically recount specific category and tag IDs.
+     *
+     * @param  list<int>  $categoryIds
+     * @param  list<int>  $tagIds
+     */
+    public function recountByIds(array $categoryIds, array $tagIds): void
+    {
+        $published = PostStatus::Published->value;
+
+        if ($categoryIds !== []) {
+            Category::query()
+                ->whereIn('id', $categoryIds)
+                ->update([
+                    'posts_count' => DB::raw(
+                        "(SELECT COUNT(*) FROM posts WHERE posts.category_id = categories.id AND posts.status = '{$published}' AND posts.published_at IS NOT NULL AND posts.deleted_at IS NULL)"
+                    ),
+                ]);
         }
 
-        foreach ($post->tags()->get() as $tag) {
-            $this->recountTag($tag);
+        if ($tagIds !== []) {
+            Tag::query()
+                ->whereIn('id', $tagIds)
+                ->update([
+                    'posts_count' => DB::raw(
+                        "(SELECT COUNT(*) FROM post_tag INNER JOIN posts ON posts.id = post_tag.post_id WHERE post_tag.tag_id = tags.id AND posts.status = '{$published}' AND posts.published_at IS NOT NULL AND posts.deleted_at IS NULL)"
+                    ),
+                ]);
         }
     }
 
     /**
-     * Recount the published posts carrying a tag.
-     */
-    public function recountTag(Tag $tag): void
-    {
-        $tag->forceFill([
-            'posts_count' => $tag->posts()->published()->count(),
-        ])->save();
-    }
-
-    /**
-     * Recount every category and tag. Used to reconcile drift.
+     * Atomically recount every category and tag in two SQL queries.
      */
     public function handleAll(): void
     {
-        Category::query()->each(function (Category $category): void {
-            $category->forceFill([
-                'posts_count' => $category->publishedPosts()->count(),
-            ])->save();
-        });
+        $published = PostStatus::Published->value;
 
-        Tag::query()->each(fn (Tag $tag) => $this->recountTag($tag));
+        Category::query()->update([
+            'posts_count' => DB::raw(
+                "(SELECT COUNT(*) FROM posts WHERE posts.category_id = categories.id AND posts.status = '{$published}' AND posts.published_at IS NOT NULL AND posts.deleted_at IS NULL)"
+            ),
+        ]);
+
+        Tag::query()->update([
+            'posts_count' => DB::raw(
+                "(SELECT COUNT(*) FROM post_tag INNER JOIN posts ON posts.id = post_tag.post_id WHERE post_tag.tag_id = tags.id AND posts.status = '{$published}' AND posts.published_at IS NOT NULL AND posts.deleted_at IS NULL)"
+            ),
+        ]);
     }
 }

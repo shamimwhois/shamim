@@ -5,7 +5,7 @@ namespace App\Concerns;
 use App\Enums\AccountPermission;
 use App\Enums\AccountRole;
 use App\Enums\RolePlan;
-use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Account-level role and permission behaviour.
@@ -14,6 +14,8 @@ use App\Models\User;
  * independent of any other account. It is the only authorisation axis in the
  * application — the team-scoped role axis and the team feature itself were
  * removed, so there is no longer a second, narrower role to reconcile against.
+ *
+ * @phpstan-require-extends Model
  *
  * @property AccountRole $role
  */
@@ -60,74 +62,6 @@ trait HasAccountRole
     public function hasAnyPermission(AccountPermission ...$permissions): bool
     {
         return $this->accountRole()->hasAnyPermission(...$permissions);
-    }
-
-    /**
-     * Determine whether the account holds exactly the given role.
-     */
-    public function hasRole(AccountRole $role): bool
-    {
-        return $this->accountRole() === $role;
-    }
-
-    /**
-     * Determine whether the account's role is at least as privileged as the given one.
-     */
-    public function isAtLeastRole(AccountRole $role): bool
-    {
-        return $this->accountRole()->isAtLeast($role);
-    }
-
-    /**
-     * Determine whether the account is a plain user.
-     */
-    public function isUser(): bool
-    {
-        return $this->hasRole(AccountRole::User);
-    }
-
-    /**
-     * Determine whether the account is a seller.
-     */
-    public function isSeller(): bool
-    {
-        return $this->hasRole(AccountRole::Seller);
-    }
-
-    /**
-     * Determine whether the account is an administrator.
-     */
-    public function isAdmin(): bool
-    {
-        return $this->hasRole(AccountRole::Admin);
-    }
-
-    /**
-     * Determine whether the account may reach the admin panel.
-     */
-    public function canAccessAdminPanel(): bool
-    {
-        return $this->accountRole()->canAccessAdminPanel();
-    }
-
-    /**
-     * Determine whether the account may act on a resource owned by `$owner`.
-     *
-     * This is the single rule every ownership check should route through: an
-     * account may act on its own records, and an admin may act on anyone's.
-     * Stating it once means the "admins can do anything" clause cannot be
-     * forgotten in one policy and remembered in another.
-     *
-     * Guards against a self-referential comparison that would let an account
-     * act on a record with no owner.
-     */
-    public function canActOn(mixed $owner): bool
-    {
-        if ($owner instanceof self) {
-            return $owner->is($this) || $this->isAdmin();
-        }
-
-        return $this->isAdmin();
     }
 
     /**

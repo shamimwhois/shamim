@@ -3,25 +3,39 @@
 namespace App\Http\Controllers;
 
 use App\Models\Post;
+use App\Support\ContentCache;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Cache;
 
 /**
- * RSS 2.0 feed for the writing.
+ * RSS 2.0 feed for published writing.
  *
- * Kept as a plain controller rather than a Livewire component: feeds are
- * fetched by machines, need to be cheap, and gain nothing from reactivity.
- * Cached for an hour because the underlying content changes at human speed.
+ * Uses eager-loaded relations (zero N+1 queries), stale-while-revalidate
+ * caching scoped by canonical origin & version (automatically invalidated on
+ * post/taxonomy mutations), and safe CDATA escaping.
  */
 class FeedController extends Controller
 {
     public function __invoke(): Response
     {
-        $xml = Cache::remember('feed.xml', now()->addHour(), function (): string {
+        $xml = ContentCache::flexible('feed.xml', 1800, 3600, function (): string {
             $posts = Post::query()
                 ->published()
                 ->recent()
-                ->with('tags')
+                ->select([
+                    'id',
+                    'user_id',
+                    'category_id',
+                    'title',
+                    'slug',
+                    'excerpt',
+                    'body_html',
+                    'published_at',
+                ])
+                ->with([
+                    'user:id,name',
+                    'category:id,name',
+                    'tags:id,name',
+                ])
                 ->limit(30)
                 ->get();
 
@@ -30,7 +44,7 @@ class FeedController extends Controller
 
         return response($xml, 200, [
             'Content-Type' => 'application/rss+xml; charset=UTF-8',
-            'Cache-Control' => 'public, max-age=3600',
+            'Cache-Control' => 'public, max-age=1800, stale-while-revalidate=1800',
         ]);
     }
 }

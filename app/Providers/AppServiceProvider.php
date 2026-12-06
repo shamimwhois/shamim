@@ -2,14 +2,23 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\EnsureAccountPermission;
 use App\Models\Post;
 use App\Observers\PostObserver;
+use App\Services\SiteSettings;
 use App\Support\Seo;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
+use Illuminate\Auth\Middleware\RequirePassword;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Middleware\TrustHosts;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Livewire\Livewire;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -21,10 +30,10 @@ class AppServiceProvider extends ServiceProvider
         /*
          * SEO metadata is scoped, not shared: every Livewire request gets a
          * fresh instance, so a page can never inherit the previous page's
-         * share card. The head partial resolves it lazily, so pages that do not
-         * declare metadata still render correctly from the fallbacks.
+         * share card.
          */
         $this->app->scoped(Seo::class);
+        $this->app->scoped(SiteSettings::class);
     }
 
     /**
@@ -32,13 +41,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        /*
-         * Category and tag counters are denormalised and rendered in public
-         * navigation. Reconciling them on every post write — rather than only
-         * inside the publish/unpublish actions — keeps the invariant true for
-         * imports, console commands and tests as well.
-         */
         Post::observe(PostObserver::class);
+
+        Livewire::addPersistentMiddleware([
+            EnsureAccountPermission::class,
+            EnsureEmailIsVerified::class,
+            RequirePassword::class,
+        ]);
 
         $this->configureDefaults();
     }
@@ -50,18 +59,41 @@ class AppServiceProvider extends ServiceProvider
     {
         Date::use(CarbonImmutable::class);
 
+        Model::shouldBeStrict(! app()->isProduction());
+
         DB::prohibitDestructiveCommands(
             app()->isProduction(),
         );
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
-            ? Password::min(12)
-                ->mixedCase()
-                ->letters()
-                ->numbers()
-                ->symbols()
-                ->uncompromised()
-            : null,
-        );
+        if (app()->isProduction()) {
+            URL::forceScheme('https');
+        }
+
+        $trustedProxies = config('app.trusted_proxies');
+
+        if (is_string($trustedProxies) && trim($trustedProxies) !== '') {
+            TrustProxies::at(trim($trustedProxies));
+        }
+
+        $trustedHosts = config('app.trusted_hosts');
+
+        if (is_array($trustedHosts) && $trustedHosts !== []) {
+            /** @var list<string> $hosts */
+            $hosts = array_values(array_filter($trustedHosts, 'is_string'));
+            TrustHosts::at(fn (): array => $hosts);
+        }
+
+        Password::defaults(function (): Password {
+            if (app()->environment(['production', 'staging'])) {
+                return Password::min(12)
+                    ->mixedCase()
+                    ->letters()
+                    ->numbers()
+                    ->symbols()
+                    ->uncompromised();
+            }
+
+            return Password::min(8);
+        });
     }
 }

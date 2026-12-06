@@ -3,36 +3,43 @@
 namespace App\Actions\Posts;
 
 use App\Models\Post;
+use Illuminate\Events\NullDispatcher;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Soft-deletes a post.
- *
- * The row is retained so a published URL that is linked externally can be
- * restored. Public queries exclude trashed rows by Eloquent's default.
+ * Soft-deletes and restores posts atomically while keeping taxonomy counters accurate.
  */
 class DeletePost
 {
     public function __construct(protected SyncTaxonomyCounts $syncCounts) {}
 
     /**
-     * Soft-delete the post and reconcile its taxonomy counters.
+     * Soft-delete the post and reconcile its taxonomy counters afterwards.
      */
     public function handle(Post $post): void
     {
-        $this->syncCounts->handle($post);
+        DB::transaction(function () use ($post): void {
+            $post->delete();
 
-        $post->delete();
+            if (! Post::getEventDispatcher() || Post::getEventDispatcher() instanceof NullDispatcher) {
+                $this->syncCounts->handle($post);
+            }
+        });
     }
 
     /**
-     * Restore a soft-deleted post.
+     * Restore a soft-deleted post and reconcile its taxonomy counters.
      */
     public function restore(Post $post): Post
     {
-        $post->restore();
+        return DB::transaction(function () use ($post): Post {
+            $post->restore();
 
-        $this->syncCounts->handle($post);
+            if (! Post::getEventDispatcher() || Post::getEventDispatcher() instanceof NullDispatcher) {
+                $this->syncCounts->handle($post);
+            }
 
-        return $post->refresh();
+            return $post;
+        });
     }
 }

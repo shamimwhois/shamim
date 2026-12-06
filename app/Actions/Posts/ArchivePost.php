@@ -4,6 +4,8 @@ namespace App\Actions\Posts;
 
 use App\Enums\PostStatus;
 use App\Models\Post;
+use Illuminate\Events\NullDispatcher;
+use Illuminate\Support\Facades\DB;
 
 class ArchivePost
 {
@@ -18,12 +20,14 @@ class ArchivePost
             return $post;
         }
 
-        $post->forceFill(['status' => PostStatus::Archived])->save();
+        return DB::transaction(function () use ($post): Post {
+            $post->forceFill(['status' => PostStatus::Archived])->save();
 
-        if ($post->status !== PostStatus::Published) {
-            app(SyncTaxonomyCounts::class)->handle($post);
-        }
+            if (! Post::getEventDispatcher() || Post::getEventDispatcher() instanceof NullDispatcher) {
+                $this->syncCounts->handle($post);
+            }
 
-        return $post->refresh();
+            return $post;
+        });
     }
 }
