@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Patched all Composer (`laravel/framework`, `livewire/livewire`, `symfony/*`, `web-auth/webauthn-lib`) and npm (`vite-plus` 1.9, `@voidzero-dev/vite-plus-core` 8.4, `ws`) security advisories to zero known vulnerabilities.
 - Split TipTap rich-text editor into standalone `resources/js/editor.js`, reducing the public `app.js` payload by 72.6% (`4.56 kB`).
 - Standardized admin and dashboard form controls onto `.sui-control` and formatted all 33 `⚡` Livewire single-file components cleanly with Laravel Pint.
 - Updated `composer.json` metadata, SQLite setup step, PHPStan 1G memory limit, and `platform-check: false` for shared-host PHP compatibility.
