@@ -85,6 +85,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Setup PHP 8.4 (for vendor Flux CSS assets)
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php84-
+
+      - name: Install Flux vendor stylesheet dependency
+        run: composer install --no-dev --no-scripts --no-interaction --prefer-dist --no-progress
+
       - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

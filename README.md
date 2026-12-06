@@ -66,7 +66,7 @@ Every push to `main`, `production`, or `feat/**` and every pull request runs `.g
 | Code Style (PHP + Livewire `⚡` SFCs) | `vendor/bin/pint --parallel --test` | Blocking |
 | Static Analysis | `vendor/bin/phpstan analyse --memory-limit=1G --no-progress` | Level 7 — Zero errors |
 | Production Frontend Build | `npm run build` | Vite 8 split bundles |
-| Test Suite | `php artisan test --compact` | **349 passing (1,742 assertions)** |
+| Test Suite | `php artisan test --compact` | **352 passing (1,754 assertions)** |
 | Dependency Security Audit | `composer audit --locked` & `npm audit --omit=dev` | Advisory summary |
 
 Run all local gates at once:
