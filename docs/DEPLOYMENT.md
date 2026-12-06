@@ -1,53 +1,85 @@
-# CI/CD & Production Deployment Guide
+# CI/CD, Automatic Pull Requests & Hostinger Auto-Deploy Guide
 
-This repository uses GitHub Actions for continuous integration (`.github/workflows/tests.yml`) and gated atomic releases to Hostinger shared hosting or any SSH-accessible PHP 8.3+/8.4 host (`.github/workflows/deploy.yml`).
+This repository ships a complete end-to-end GitHub Actions delivery system:
+- **Automatic Pull Requests (`.github/workflows/auto-pr.yml`)**: Pushing any working branch (`feat/**`, `fix/**`, `chore/**`, `refactor/**`, `perf/**`, `docs/**`, `ci/**`, `hotfix/**`) automatically creates or refreshes a Pull Request into `main` with a categorized change table, commit log, labels, and quality checklist.
+- **Continuous Integration (`.github/workflows/tests.yml`)**: Runs 4 parallel cached jobs on PHP 8.4 + Node 22 (LF check, Laravel Pint + 33 `⚡` Livewire SFCs, Larastan Level 7, Vite 8 build, production cache verification `config/route/view/event:cache`, full Pest test suite, and Composer/npm security audit).
+- **Automatic Hostinger Deployer (`.github/workflows/deploy.yml`)**: Automatically builds an immutable release artifact and deploys to Hostinger whenever **CI** passes on **`main`**, **`production`**, or any **`v*.*.*`** semantic tag (or manual `workflow_dispatch`).
 
-## Branch & Release Workflow
+## Hostinger Automatic Deployer Architecture
 
-| Branch / Tag | Role | Automation |
-| --- | --- | --- |
-| `main` | Default integration branch (PR target) | Runs full **CI** suite (LF check, Pint + Livewire SFCs, PHPStan Level 7, Vite 8 build, Pest suite, security audit) |
-| `production` | Production release branch | Runs **CI** → triggers **Deploy Production** only when CI is green |
-| `v*.*.*` tags | Versioned semantic releases (`scripts/release.sh`) | Runs **CI** + verifies `CHANGELOG.md` entry → builds & deploys immutable artifact |
+```text
+Push / Merge PR to `main` (or `production` / `v*.*.*` tag)
+   │
+   ▼
+CI (4 parallel jobs + production cache verification)
+   │ fails -> stops immediately
+   ▼ (only when 100% green)
+Deploy Production
+   ├─ Build immutable `devfolio-release` (git archive + production vendor/ + public/build/)
+   ├─ Transport A (Recommended): Zero-downtime Atomic SSH Deploy
+   │    ├─ Upload to `<deploy_path>.incoming` via rsync over SSH
+   │    ├─ Write `.env` securely from `HOSTINGER_APP_ENV`
+   │    ├─ Link persistent `<deploy_path>.shared/storage` (preserves uploaded CVs, product files, blog media, logs)
+   │    ├─ Run `deploy/hostinger-deploy.sh` (PHP extensions check, migrate --force, storage:link, caches)
+   │    ├─ Atomically swap `.incoming` -> live (outgoing parked at `.previous`)
+   │    └─ Verify `GET ${APP_URL}/up` -> AUTOMATIC ROLLBACK via `deploy/hostinger-rollback.sh` if unhealthy!
+   └─ Transport B (Plans without SSH): Automatic FTPS mirror via `lftp` (preserves `.env` and `storage/app/`)
+```
 
-## Pipeline Architecture
+## One-Time Hostinger Server Setup (SSH Plans)
 
-1. **CI (`.github/workflows/tests.yml`)** runs 4 parallel jobs on PHP 8.4 + Node 22 with Composer & npm caching:
-   - `quality`: LF line-ending verification, Laravel Pint (`--parallel --test`), explicit Pint verification on all `⚡` Livewire single-file components, and Larastan/PHPStan Level 7 (`--memory-limit=1G`).
-   - `frontend`: `npm ci && npm run build` (Vite 8) with bundle manifest verification.
-   - `tests`: Full Pest feature & unit suite (`php artisan test --compact`) covering security penetration defenses, digital commerce & zero-simulation payment gateways, database/cache optimization, portfolio, and social hub.
-   - `security`: Advisory lockfile scan (`composer audit --locked` & `npm audit --omit=dev`) summarized in the GitHub Actions job summary.
+1. Enable **SSH Access** in Hostinger hPanel → **Advanced → SSH Access** (port is typically `65002`).
+2. **Disable hPanel → Advanced → Git auto-deploy** (Hostinger disables `proc_open`, so server-side Composer fails and overwrites CI builds; `deploy/hostinger-deploy.sh` aborts if `.git` exists).
+3. Run the idempotent server bootstrap once over SSH (replace `u123456789` and `example.com`):
 
-2. **CD (`.github/workflows/deploy.yml`)** builds an immutable release artifact in CI (never running Composer or Node on shared hosting):
-   - Exports tracked files via `git archive` (`.gitattributes` `export-ignore` strips `tests/`, `docs/`, `.github/`, and dev tooling).
-   - Bundles production `vendor/` (`composer install --no-dev --optimize-autoloader --classmap-authoritative`) and compiled `public/build/` assets.
-   - Uploads atomically to `${HOSTINGER_DEPLOY_PATH}.incoming`, writes `.env` from `HOSTINGER_APP_ENV`, runs `deploy/hostinger-deploy.sh` (extension checks, `migrate --force`, `storage:link`, route/config/view/event caches), and atomically swaps `.incoming` → live while keeping `.previous` for instant rollback.
+```bash
+ssh -p 65002 u123456789@<host> 'bash -s' < deploy/hostinger-setup.sh \
+  /home/u123456789/domains/example.com/devfolio \
+  /home/u123456789/domains/example.com/public_html \
+  symlink
+```
 
-## Required GitHub Secrets (for Automatic Hostinger Deploys)
+> If your Hostinger plan blocks symlinked `public_html`, replace `symlink` with `bridge` to install an `index.php` front-controller bridge instead.
+
+## Required GitHub Secrets
 
 Configure in **Repository Settings → Secrets and variables → Actions**:
 
-| Secret | Example / Description |
+### Option A — Atomic SSH Deploy (Recommended)
+
+| Secret | Description |
 | --- | --- |
 | `HOSTINGER_HOST` | Hostinger SSH hostname or IP |
-| `HOSTINGER_PORT` | `65002` (or `22` on VPS) |
-| `HOSTINGER_USER` | `u123456789` |
-| `HOSTINGER_SSH_KEY` | Dedicated Ed25519 private key added to `~/.ssh/authorized_keys` on the host |
-| `HOSTINGER_KNOWN_HOSTS` | Output of `ssh-keyscan -p 65002 <host>` |
-| `HOSTINGER_DEPLOY_PATH` | `/home/u123456789/domains/example.com/devfolio` (outside `public_html`) |
+| `HOSTINGER_PORT` | SSH port (optional; defaults to `65002`) |
+| `HOSTINGER_USER` | Hostinger SSH username (e.g. `u123456789`) |
+| `HOSTINGER_SSH_KEY` | Dedicated Ed25519 private key whose public key is in `~/.ssh/authorized_keys` |
+| `HOSTINGER_DEPLOY_PATH` | App directory outside `public_html` (e.g. `/home/u123456789/domains/example.com/devfolio`) |
 | `HOSTINGER_APP_ENV` | Full production `.env` derived from `.env.production.example` |
+| `HOSTINGER_KNOWN_HOSTS` | *(Optional)* Output of `ssh-keyscan -p 65002 <host>` for strict host-key pinning |
 
-Optional repository variable:
-- `APP_URL`: When set (e.g., `https://shamim.dev`), the workflow verifies `GET ${APP_URL}/up` after swapping the release.
+### Option B — FTPS Fallback (Hostinger Plans Without SSH)
 
-> Until these secrets are configured, `Deploy Production` builds and verifies the `devfolio-release` artifact and safely skips SSH upload instead of failing.
+| Secret | Description |
+| --- | --- |
+| `HOSTINGER_FTP_HOST` | Hostinger FTP hostname |
+| `HOSTINGER_FTP_USER` | FTP username |
+| `HOSTINGER_FTP_PASSWORD` | FTP password |
+| `HOSTINGER_FTP_PATH` | *(Optional)* Remote path (defaults to `/`) |
 
-## Important Hostinger Guardrails
+### Optional Repository Variable (Enables Post-Deploy Health Check & Auto-Rollback)
 
-- **Disable hPanel → Advanced → Git auto-deploy** for the deploy path. Hostinger disables `proc_open`, so server-side Composer fails and overwrites CI-built releases. `deploy/hostinger-deploy.sh` explicitly aborts if `.git` is detected.
-- **Payment Gateways**: All 5 providers (Stripe, SSLCommerz, bKash, Nagad, Manual Bank Transfer) ship disabled in `live` mode with zero simulation paths. Configure real credentials encrypted in **Admin → Payment Gateways** after deployment.
+- `APP_URL` (in **Settings → Secrets and variables → Actions → Variables**): e.g. `https://shamim.dev`. When set, `Deploy Production` checks `GET ${APP_URL}/up` after swapping and automatically rolls back to `.previous` if the check fails.
 
-## Instant Rollback
+## Hostinger Cron Jobs (Queue & Scheduler)
+
+Add in hPanel → **Advanced → Cron Jobs** (runs `orders:expire-stale`, `cache:prune-database`, `posts:recount`, `auth:clear-resets`, and drains database queues):
+
+```bash
+* * * * * cd /home/u123456789/domains/example.com/devfolio && php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /home/u123456789/domains/example.com/devfolio && php artisan queue:work --stop-when-empty --max-time=55 >> /dev/null 2>&1
+```
+
+## Manual Rollback
 
 ```bash
 ssh -p 65002 u123456789@<host> \
@@ -57,5 +89,5 @@ ssh -p 65002 u123456789@<host> \
 ## Cutting a Tagged Release
 
 ```bash
-scripts/release.sh 2.0.0
+scripts/release.sh 2.1.0
 ```
