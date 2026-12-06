@@ -40,37 +40,9 @@ enum RolePlan: string
     public function tagline(): string
     {
         return match ($this) {
-            self::Free => __('Read, write and publish your own work.'),
-            self::Seller => __('Publish and sell your own products.'),
+            self::Free => __('Draft posts, join discussions, and manage your account.'),
+            self::Seller => __('Publish articles and manage your own product listings.'),
             self::Platform => __('Operate the whole platform.'),
-        };
-    }
-
-    /**
-     * Get the plan's feature list, as bullet points for display.
-     *
-     * @return array<int, string>
-     */
-    public function features(): array
-    {
-        return match ($this) {
-            self::Free => [
-                __('Author and edit your own posts'),
-                __('Moderate comments on your own posts'),
-                __('Join teams and collaborate'),
-            ],
-            self::Seller => [
-                __('Everything in Free'),
-                __('Publish posts without review'),
-                __('Create and manage product listings'),
-                __('Track your own sales and support requests'),
-            ],
-            self::Platform => [
-                __('Everything in Seller'),
-                __('Manage users, roles and sellers'),
-                __('Review, approve and moderate listings'),
-                __('Configure payments and view audit history'),
-            ],
         };
     }
 
@@ -110,18 +82,5 @@ enum RolePlan: string
     public function canSell(): bool
     {
         return ($this->productListingLimit() ?? 1) > 0;
-    }
-
-    /**
-     * Get every plan as a value/label pair.
-     *
-     * @return array<int, array{value: string, label: string}>
-     */
-    public static function options(): array
-    {
-        return collect(self::cases())
-            ->map(fn (self $plan) => ['value' => $plan->value, 'label' => $plan->label()])
-            ->values()
-            ->toArray();
     }
 }

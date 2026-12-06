@@ -21,14 +21,6 @@ enum PostStatus: string
     }
 
     /**
-     * Determine whether posts in this status are visible to the public.
-     */
-    public function isPublic(): bool
-    {
-        return $this === self::Published;
-    }
-
-    /**
      * Get the Flux badge colour token for the status.
      */
     public function badgeColor(): string
@@ -38,18 +30,5 @@ enum PostStatus: string
             self::Published => 'green',
             self::Archived => 'zinc',
         };
-    }
-
-    /**
-     * Get every status as a value/label pair.
-     *
-     * @return array<int, array{value: string, label: string}>
-     */
-    public static function options(): array
-    {
-        return collect(self::cases())
-            ->map(fn (self $status) => ['value' => $status->value, 'label' => $status->label()])
-            ->values()
-            ->toArray();
     }
 }

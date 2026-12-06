@@ -21,14 +21,6 @@ enum CommentStatus: string
     }
 
     /**
-     * Determine whether comments in this status are visible to the public.
-     */
-    public function isPublic(): bool
-    {
-        return $this === self::Approved;
-    }
-
-    /**
      * Get the Flux badge colour token for the status.
      */
     public function badgeColor(): string

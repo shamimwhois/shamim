@@ -195,22 +195,6 @@ enum ContentCategory: string
     }
 
     /**
-     * Get every case as a value => label map, for a `<select>` input.
-     *
-     * @return array<string, string>
-     */
-    public static function options(): array
-    {
-        $options = [];
-
-        foreach (self::cases() as $case) {
-            $options[$case->value] = $case->label();
-        }
-
-        return $options;
-    }
-
-    /**
      * Get every case as a plain array for JSON and the front end.
      *
      * @return array<int, array{value: string, label: string, description: string, icon: string, tone: string, word_count: int, min_words: int, max_words: int, requires_source: bool, produces_outline: bool}>

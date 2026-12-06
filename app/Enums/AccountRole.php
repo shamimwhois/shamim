@@ -85,10 +85,6 @@ enum AccountRole: string
                 AccountPermission::CreatePost,
                 AccountPermission::UpdateOwnPost,
                 AccountPermission::DeleteOwnPost,
-
-                AccountPermission::UseDeveloperLab,
-                AccountPermission::UseAiHub,
-                AccountPermission::UseIdeas,
             ],
 
             self::Seller => [
@@ -97,14 +93,10 @@ enum AccountRole: string
                 AccountPermission::PublishPost,
                 AccountPermission::ManageTaxonomy,
 
-                AccountPermission::UseMarketplace,
-
                 AccountPermission::CreateProduct,
                 AccountPermission::UpdateOwnProduct,
                 AccountPermission::DeleteOwnProduct,
                 AccountPermission::SubmitProductForReview,
-                AccountPermission::ViewOwnSales,
-                AccountPermission::ManageOwnSupportTickets,
             ],
 
             self::Admin => AccountPermission::cases(),
@@ -171,14 +163,6 @@ enum AccountRole: string
     }
 
     /**
-     * Determine whether this role reaches the admin panel.
-     */
-    public function canAccessAdminPanel(): bool
-    {
-        return $this->hasPermission(AccountPermission::AccessAdminPanel);
-    }
-
-    /**
      * Get the route name of this role's dashboard home.
      *
      * These are the canonical, role-owned dashboard routes. They are
@@ -212,19 +196,6 @@ enum AccountRole: string
         return collect(self::cases())
             ->filter(fn (self $role) => $role !== self::Admin)
             ->filter(fn (self $role) => $actorRole->isAtLeast($role))
-            ->map(fn (self $role) => ['value' => $role->value, 'label' => $role->label()])
-            ->values()
-            ->toArray();
-    }
-
-    /**
-     * Get every role as a value/label pair.
-     *
-     * @return array<int, array{value: string, label: string}>
-     */
-    public static function options(): array
-    {
-        return collect(self::cases())
             ->map(fn (self $role) => ['value' => $role->value, 'label' => $role->label()])
             ->values()
             ->toArray();

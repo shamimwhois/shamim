@@ -27,19 +27,11 @@ enum AccountPermission: string
 
     case ManageTaxonomy = 'taxonomy:manage';
 
-    // --- Platform modules --------------------------------------------------
-    case UseDeveloperLab = 'dev-lab:use';
-    case UseAiHub = 'ai-hub:use';
-    case UseMarketplace = 'marketplace:use';
-    case UseIdeas = 'ideas:use';
-
     // --- Selling -----------------------------------------------------------
     case CreateProduct = 'product:create';
     case UpdateOwnProduct = 'product:update-own';
     case DeleteOwnProduct = 'product:delete-own';
     case SubmitProductForReview = 'product:submit';
-    case ViewOwnSales = 'sale:view-own';
-    case ManageOwnSupportTickets = 'support:manage-own';
 
     // --- Administration ----------------------------------------------------
     case AccessAdminPanel = 'admin:access';
@@ -47,11 +39,9 @@ enum AccountPermission: string
     case ManageRoles = 'role:manage';
     case ReviewProducts = 'product:review';
     case ManageAnyProduct = 'product:manage-any';
-    case ManageSellers = 'seller:manage';
     case ViewAnySales = 'sale:view-any';
     case ProcessRefunds = 'refund:process';
     case ConfigurePayments = 'payment:configure';
-    case ViewAuditLog = 'audit:view';
 
     /**
      * Get the display label for the permission.
@@ -67,26 +57,18 @@ enum AccountPermission: string
             self::PublishPost => __('Publish posts'),
             self::ModerateComments => __('Moderate comments'),
             self::ManageTaxonomy => __('Manage categories and tags'),
-            self::UseDeveloperLab => __('Use the Developer Lab'),
-            self::UseAiHub => __('Use the AI Knowledge Hub'),
-            self::UseMarketplace => __('Use the Marketplace'),
-            self::UseIdeas => __('Use the Ideas workspace'),
             self::CreateProduct => __('Create products'),
             self::UpdateOwnProduct => __('Edit own products'),
             self::DeleteOwnProduct => __('Delete own products'),
             self::SubmitProductForReview => __('Submit products for review'),
-            self::ViewOwnSales => __('View own sales'),
-            self::ManageOwnSupportTickets => __('Manage own support tickets'),
             self::AccessAdminPanel => __('Access the admin panel'),
             self::ManageUsers => __('Manage users'),
             self::ManageRoles => __('Manage roles'),
             self::ReviewProducts => __('Review submitted products'),
             self::ManageAnyProduct => __('Manage any product'),
-            self::ManageSellers => __('Manage sellers'),
             self::ViewAnySales => __('View all sales'),
             self::ProcessRefunds => __('Process refunds'),
             self::ConfigurePayments => __('Configure payment providers'),
-            self::ViewAuditLog => __('View the audit log'),
         };
     }
 
@@ -106,29 +88,19 @@ enum AccountPermission: string
             self::ModerateComments,
             self::ManageTaxonomy => PermissionGroup::Moderation,
 
-            self::UseDeveloperLab,
-            self::UseAiHub,
-            self::UseIdeas => PermissionGroup::Platform,
-
-            self::UseMarketplace => PermissionGroup::Selling,
-
             self::CreateProduct,
             self::UpdateOwnProduct,
             self::DeleteOwnProduct,
-            self::SubmitProductForReview,
-            self::ViewOwnSales,
-            self::ManageOwnSupportTickets => PermissionGroup::Selling,
+            self::SubmitProductForReview => PermissionGroup::Selling,
 
             self::AccessAdminPanel,
             self::ManageUsers,
             self::ManageRoles,
             self::ReviewProducts,
             self::ManageAnyProduct,
-            self::ManageSellers,
             self::ViewAnySales,
             self::ProcessRefunds,
-            self::ConfigurePayments,
-            self::ViewAuditLog => PermissionGroup::Administration,
+            self::ConfigurePayments => PermissionGroup::Administration,
         };
     }
 
@@ -138,23 +110,6 @@ enum AccountPermission: string
     public function groupLabel(): string
     {
         return $this->group()->label();
-    }
-
-    /**
-     * Get every permission as a value/label pair.
-     *
-     * @return array<int, array{value: string, label: string, group: string}>
-     */
-    public static function options(): array
-    {
-        return collect(self::cases())
-            ->map(fn (self $permission) => [
-                'value' => $permission->value,
-                'label' => $permission->label(),
-                'group' => $permission->group()->value,
-            ])
-            ->values()
-            ->toArray();
     }
 
     /**
