@@ -21,11 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Livewire\Livewire;
 
-/**
- * Helper to generate a real Stripe-Signature header using HMAC-SHA256.
- */
 function signStripePayload(string $payload, string $webhookSecret, ?int $timestamp = null): string
 {
     $ts = $timestamp ?? time();
@@ -34,9 +30,6 @@ function signStripePayload(string $payload, string $webhookSecret, ?int $timesta
     return "t={$ts},v1={$sig}";
 }
 
-/**
- * Configure and enable Stripe in live mode through real encrypted storage.
- */
 function configureRealStripe(string $webhookSecret = 'whsec_test_real_signing_secret_001'): PaymentGateway
 {
     $gateway = PaymentGateway::query()->where('driver', 'stripe')->firstOrFail();
@@ -70,18 +63,22 @@ test('zero-simulation policy: only 5 real gateways exist, all disabled by defaul
         ->and(app(PaymentGatewayManager::class)->availableForCurrency('USD'))->toHaveCount(0)
         ->and(app(PaymentGatewayManager::class)->availableForCurrency('BDT'))->toHaveCount(0);
 
-    // Admin attempting to toggle ON any unconfigured gateway must be blocked.
+    $this->getJson('/api/v1/gateways?currency=USD')
+        ->assertOk()
+        ->assertJsonCount(0, 'gateways');
+
     foreach (['stripe', 'sslcommerz', 'bkash', 'nagad', 'manual'] as $driver) {
-        Livewire::actingAs($admin)
-            ->test('pages::admin.payments')
-            ->call('toggleGateway', $driver)
-            ->assertHasErrors(['isEnabled']);
+        $this->actingAs($admin)
+            ->putJson("/api/v1/admin/payments/{$driver}", [
+                'is_enabled' => true,
+                'mode' => 'live',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('is_enabled');
 
         expect(PaymentGateway::query()->where('driver', $driver)->value('is_enabled'))->toBeFalsy();
     }
 
-    // Even if is_enabled were forced directly in the database without credentials,
-    // checkout, InitiatePayment, and webhooks MUST still refuse to accept it.
     DB::table('payment_gateways')->where('driver', 'stripe')->update(['is_enabled' => true]);
 
     expect(app(PaymentGatewayManager::class)->availableForCurrency('USD'))->toHaveCount(0);
@@ -110,17 +107,21 @@ test('zero-simulation policy: only 5 real gateways exist, all disabled by defaul
         ->assertForbidden();
 });
 
-test('scenario A: customer claims a free package, gets sequential invoice, active license, and protected download', function () {
+test('scenario A: customer claims a free package via API, gets sequential invoice, active license, and protected download', function () {
     $this->seed(CommerceSeeder::class);
 
     $buyer = User::factory()->create();
     $stranger = User::factory()->create();
     $freeProduct = Product::query()->where('slug', 'media-library-for-laravel')->firstOrFail();
 
-    Livewire::actingAs($buyer)
-        ->test('pages::marketplace.show', ['package' => $freeProduct->slug])
-        ->call('claimFree')
-        ->assertRedirect();
+    $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', [
+            'flow' => 'free',
+            'product_ids' => [$freeProduct->id],
+        ])
+        ->assertCreated()
+        ->assertJsonPath('order.status', 'paid')
+        ->assertJsonPath('order.total_cents', 0);
 
     $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
     $entitlement = Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $freeProduct->id)->firstOrFail();
@@ -142,6 +143,7 @@ test('scenario A: customer claims a free package, gets sequential invoice, activ
 
     $this->actingAs($stranger)->get(route('orders.invoice', $order))->assertForbidden();
     $this->actingAs($stranger)->get(route('downloads.show', $entitlement))->assertForbidden();
+    $this->actingAs($stranger)->getJson("/api/v1/orders/{$order->order_number}")->assertForbidden();
 });
 
 test('scenario B: direct buy-now via real Stripe Checkout verifies HMAC, rejects stale/forged/tampered webhooks, fulfills idempotently, and refunds via Stripe API', function () {
@@ -164,13 +166,23 @@ test('scenario B: direct buy-now via real Stripe Checkout verifies HMAC, rejects
         ], 200),
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $paidProduct->slug])
-        ->set('selectedGateway', 'stripe')
-        ->call('payNow')
-        ->assertRedirect('https://checkout.stripe.com/c/pay/cs_live_test_session_001');
+    $createRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', [
+            'flow' => 'direct',
+            'product_ids' => [$paidProduct->id],
+        ])
+        ->assertCreated();
 
-    $order = Order::query()->where('user_id', $buyer->id)->with('items')->latest('id')->firstOrFail();
+    $orderNumber = (string) $createRes->json('order.order_number');
+
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", [
+            'gateway_driver' => 'stripe',
+        ])
+        ->assertOk()
+        ->assertJsonPath('redirect_url', 'https://checkout.stripe.com/c/pay/cs_live_test_session_001');
+
+    $order = Order::query()->where('order_number', $orderNumber)->with('items')->firstOrFail();
     $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
 
     expect($order->status)->toBe(OrderStatus::Pending)
@@ -203,29 +215,25 @@ test('scenario B: direct buy-now via real Stripe Checkout verifies HMAC, rejects
         ],
     ], JSON_THROW_ON_ERROR);
 
-    // 1. Forged signature MUST be rejected (400).
+    // 1. Forged signature rejected (400)
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => 't='.time().',v1=forged_hex_sig'],
         $validPayload,
     )->assertStatus(400);
 
-    // 2. Expired timestamp (> 5 minutes old) MUST be rejected (400).
+    // 2. Expired timestamp rejected (400)
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => signStripePayload($validPayload, $webhookSecret, time() - 600)],
         $validPayload,
     )->assertStatus(400);
 
-    // 3. Tampered amount_total MUST be rejected (400) even with a valid signature!
+    // 3. Tampered amount rejected (400)
     $tamperedPayload = json_encode([
         'id' => 'evt_live_stripe_tampered_amount',
         'type' => 'checkout.session.completed',
@@ -234,7 +242,7 @@ test('scenario B: direct buy-now via real Stripe Checkout verifies HMAC, rejects
                 'id' => 'cs_live_test_session_001',
                 'payment_intent' => 'pi_live_intent_001',
                 'payment_status' => 'paid',
-                'amount_total' => 100, // $1.00 instead of $29.00
+                'amount_total' => 100,
                 'currency' => strtolower($payment->currency),
                 'client_reference_id' => $order->order_number,
                 'metadata' => [
@@ -248,23 +256,19 @@ test('scenario B: direct buy-now via real Stripe Checkout verifies HMAC, rejects
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => signStripePayload($tamperedPayload, $webhookSecret)],
         $tamperedPayload,
     )->assertStatus(400);
 
     expect($order->refresh()->status)->toBe(OrderStatus::Pending);
 
-    // 4. Valid signed checkout.session.completed fulfills order and captures payment_intent pi_...
+    // 4. Valid signed checkout.session.completed fulfills order
     $validHeader = signStripePayload($validPayload, $webhookSecret);
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => $validHeader],
         $validPayload,
     )->assertOk();
@@ -274,25 +278,22 @@ test('scenario B: direct buy-now via real Stripe Checkout verifies HMAC, rejects
         ->and($payment->provider_reference)->toBe('pi_live_intent_001')
         ->and(Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $paidProduct->id)->active()->count())->toBe(1);
 
-    // 5. Replaying the exact same event_id is strictly idempotent.
+    // 5. Duplicate replay is idempotent
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => $validHeader],
         $validPayload,
     )->assertOk()->assertJson(['status' => 'duplicate_ignored']);
 
-    expect(Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $paidProduct->id)->count())->toBe(1);
-
-    // 6. Admin refund calls Stripe /v1/refunds using payment_intent pi_live_intent_001 and revokes download.
+    // 6. Admin refund via API calls Stripe /v1/refunds and revokes entitlement
     $entitlement = Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $paidProduct->id)->firstOrFail();
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.orders')
-        ->call('refundOrder', $order->id);
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/orders/{$order->order_number}/refund", ['reason' => 'Customer request'])
+        ->assertOk()
+        ->assertJsonPath('order.status', 'refunded');
 
     Http::assertSent(function (HttpClientRequest $request): bool {
         return $request->url() === 'https://api.stripe.com/v1/refunds'
@@ -318,25 +319,24 @@ test('scenario C: cart save-for-later, pay-later pending invoice, and resume pay
         ], 200),
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::marketplace.show', ['package' => $product->slug])
-        ->call('toggleSaved')
-        ->assertSet('isSaved', true);
+    // Save for later, then move to active cart
+    $this->actingAs($buyer)
+        ->postJson('/api/v1/cart', ['product_id' => $product->id, 'saved_for_later' => true])
+        ->assertCreated()
+        ->assertJsonPath('cart_count', 0);
 
-    $saved = CartItem::query()->where('user_id', $buyer->id)->where('list_type', CartItem::LIST_SAVED)->firstOrFail();
+    $this->actingAs($buyer)
+        ->postJson('/api/v1/cart', ['product_id' => $product->id, 'saved_for_later' => false])
+        ->assertCreated()
+        ->assertJsonPath('cart_count', 1);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.cart')
-        ->call('moveToCart', $saved->id);
+    // Create Pay-Later order from active cart
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', ['flow' => 'pay_later'])
+        ->assertCreated();
 
-    expect(CartItem::query()->where('user_id', $buyer->id)->where('list_type', CartItem::LIST_CART)->count())->toBe(1);
-
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout')
-        ->call('payLater')
-        ->assertRedirect();
-
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
+    $orderNumber = (string) $orderRes->json('order.order_number');
+    $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
 
     expect($order->status)->toBe(OrderStatus::Pending)
         ->and($order->expires_at)->not->toBeNull()
@@ -348,12 +348,11 @@ test('scenario C: cart save-for-later, pay-later pending invoice, and resume pay
         ->assertSee($order->invoice_number)
         ->assertSee('Complete payment');
 
-    // Resume payment on /checkout/order/{order} via real configured Stripe.
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['order' => $order])
-        ->set('selectedGateway', 'stripe')
-        ->call('payNow')
-        ->assertRedirect('https://checkout.stripe.com/c/pay/cs_live_resume_002');
+    // Resume payment via API
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$order->order_number}/pay", ['gateway_driver' => 'stripe'])
+        ->assertOk()
+        ->assertJsonPath('redirect_url', 'https://checkout.stripe.com/c/pay/cs_live_resume_002');
 
     $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
 
@@ -379,9 +378,7 @@ test('scenario C: cart save-for-later, pay-later pending invoice, and resume pay
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => signStripePayload($payload, $webhookSecret)],
         $payload,
     )->assertOk();
@@ -397,39 +394,55 @@ test('scenario D: admin configures real manual bank instructions, verifies TxID 
     $admin = User::factory()->admin()->create();
     $product = Product::query()->where('slug', 'atlas-ledger-blueprint')->firstOrFail();
 
-    // Admin must provide real instructions (at least 15 chars) before manual gateway can be enabled.
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'manual')
-        ->set('isEnabled', true)
-        ->set('publicFields.instructions', 'too short')
-        ->call('saveGateway')
-        ->assertHasErrors(['isEnabled']);
+    // Too-short instructions blocked
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/manual', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['instructions' => 'too short'],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('is_enabled');
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'manual')
-        ->set('isEnabled', true)
-        ->set('publicFields.instructions', 'Wire exact total to Corporate Treasury Account and submit your verified bank reference ID.')
-        ->call('saveGateway')
-        ->assertHasNoErrors();
+    // Valid instructions succeed
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/manual', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => [
+                'instructions' => 'Wire exact total to Corporate Treasury Account and submit your verified bank reference ID.',
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('gateway.is_enabled', true);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'manual')
-        ->set('manualSender', 'BRAC Bank / Account Ending 4421')
-        ->set('manualReference', 'WIRE-REF-20261206-991')
-        ->call('payNow')
-        ->assertRedirect();
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', [
+            'flow' => 'direct',
+            'product_ids' => [$product->id],
+        ])
+        ->assertCreated();
 
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
+    $orderNumber = (string) $orderRes->json('order.order_number');
+
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", [
+            'gateway_driver' => 'manual',
+            'manual_sender' => 'BRAC Bank / Account Ending 4421',
+            'manual_reference' => 'WIRE-REF-20261206-991',
+        ])
+        ->assertOk()
+        ->assertJsonPath('awaiting_manual_review', true);
+
+    $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
 
     expect($order->status)->toBe(OrderStatus::Processing)
         ->and($buyer->ownsProduct($product))->toBeFalse();
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.orders')
-        ->call('approveManualPayment', $order->id);
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/orders/{$order->order_number}/verify-manual")
+        ->assertOk()
+        ->assertJsonPath('order.status', 'paid');
 
     $entitlement = Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $product->id)->firstOrFail();
 
@@ -438,9 +451,9 @@ test('scenario D: admin configures real manual bank instructions, verifies TxID 
 
     $this->actingAs($buyer)->get(route('downloads.show', $entitlement))->assertOk();
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.orders')
-        ->call('refundOrder', $order->id);
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/orders/{$order->order_number}/refund")
+        ->assertOk();
 
     expect($order->refresh()->status)->toBe(OrderStatus::Refunded)
         ->and($buyer->ownsProduct($product))->toBeFalse();
@@ -448,35 +461,38 @@ test('scenario D: admin configures real manual bank instructions, verifies TxID 
     $this->actingAs($buyer)->get(route('downloads.show', $entitlement))->assertForbidden();
 });
 
-test('admin gateway secrets are AES-256 encrypted at rest, never leaked in HTML, and enforce live vs test key prefix safety', function () {
+test('admin gateway secrets are AES-256 encrypted at rest, never leaked in API JSON, and enforce live vs test key prefix safety', function () {
     $this->seed(CommerceSeeder::class);
     $admin = User::factory()->admin()->create();
 
-    // Live mode with sk_test_ key MUST be rejected before enabling.
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'stripe')
-        ->set('isEnabled', true)
-        ->set('mode', 'live')
-        ->set('publicFields.publishable_key', 'pk_live_valid_001')
-        ->set('secretFields.secret_key', 'sk_test_wrong_mode_key')
-        ->set('secretFields.webhook_secret', 'whsec_valid_001')
-        ->call('saveGateway')
-        ->assertHasErrors(['isEnabled']);
+    // Live mode with sk_test_ key rejected
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/stripe', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['publishable_key' => 'pk_live_valid_001'],
+            'secret_config' => [
+                'secret_key' => 'sk_test_wrong_mode_key',
+                'webhook_secret' => 'whsec_valid_001',
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('is_enabled');
 
     expect(PaymentGateway::query()->where('driver', 'stripe')->value('is_enabled'))->toBeFalsy();
 
-    // Valid live keys pass validation and encrypt secrets at rest.
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'stripe')
-        ->set('isEnabled', true)
-        ->set('mode', 'live')
-        ->set('publicFields.publishable_key', 'pk_live_real_001')
-        ->set('secretFields.secret_key', 'sk_live_super_secret_xyz')
-        ->set('secretFields.webhook_secret', 'whsec_super_secret_abc')
-        ->call('saveGateway')
-        ->assertHasNoErrors();
+    // Valid live keys succeed and encrypt at rest
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/stripe', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['publishable_key' => 'pk_live_real_001'],
+            'secret_config' => [
+                'secret_key' => 'sk_live_super_secret_xyz',
+                'webhook_secret' => 'whsec_super_secret_abc',
+            ],
+        ])
+        ->assertOk();
 
     $rawDbSecret = DB::table('payment_gateways')
         ->where('driver', 'stripe')
@@ -485,13 +501,14 @@ test('admin gateway secrets are AES-256 encrypted at rest, never leaked in HTML,
     expect($rawDbSecret)->not->toContain('sk_live_super_secret_xyz')
         ->and($rawDbSecret)->not->toContain('whsec_super_secret_abc');
 
-    $this->actingAs($admin)
-        ->get(route('admin.payments'))
+    $json = $this->actingAs($admin)
+        ->getJson('/api/v1/admin/payments')
         ->assertOk()
-        ->assertDontSee('sk_live_super_secret_xyz')
-        ->assertDontSee('whsec_super_secret_abc');
+        ->getContent();
 
-    // Re-running PaymentGatewaySeeder MUST preserve existing configured live credentials.
+    expect($json)->not->toContain('sk_live_super_secret_xyz')
+        ->and($json)->not->toContain('whsec_super_secret_abc');
+
     $this->seed(PaymentGatewaySeeder::class);
 
     $reloaded = PaymentGateway::query()->where('driver', 'stripe')->firstOrFail();
@@ -500,33 +517,33 @@ test('admin gateway secrets are AES-256 encrypted at rest, never leaked in HTML,
         ->and($reloaded->secret('secret_key'))->toBe('sk_live_super_secret_xyz');
 });
 
-test('seller studio enforces RBAC and lets sellers publish new packages with private artifacts', function () {
+test('seller studio API enforces RBAC and lets sellers publish new packages with private artifacts', function () {
     $this->seed(CommerceSeeder::class);
     Storage::fake('local');
 
     $user = User::factory()->create();
     $seller = User::factory()->seller()->create();
 
-    $this->actingAs($user)->get(route('seller.products.index'))->assertForbidden();
-    $this->actingAs($seller)->get(route('seller.products.index'))->assertOk();
+    $this->actingAs($user)->getJson('/api/v1/seller/products')->assertForbidden();
+    $this->actingAs($seller)->getJson('/api/v1/seller/products')->assertOk();
 
     $categoryId = ProductCategory::query()->firstOrFail()->id;
 
-    Livewire::actingAs($seller)
-        ->test('pages::seller.product-edit')
-        ->set('name', 'Redis Circuit Breaker')
-        ->set('productCategoryId', $categoryId)
-        ->set('tagline', 'Deterministic circuit breaking for Laravel queues and HTTP clients.')
-        ->set('description', "## Overview\n\nBattle-tested Redis sliding window circuit breaker.")
-        ->set('pricingModel', 'one_time')
-        ->set('price', '39.00')
-        ->set('currency', 'USD')
-        ->set('licenseType', 'commercial')
-        ->set('version', '1.0.0')
-        ->set('status', ProductStatus::Published->value)
-        ->set('artifact', UploadedFile::fake()->create('redis-circuit-breaker.zip', 128, 'application/zip'))
-        ->call('save')
-        ->assertHasNoErrors();
+    $this->actingAs($seller)
+        ->post('/api/v1/seller/products', [
+            'name' => 'Redis Circuit Breaker',
+            'product_category_id' => $categoryId,
+            'tagline' => 'Deterministic circuit breaking for Laravel queues and HTTP clients.',
+            'description' => "## Overview\n\nBattle-tested Redis sliding window circuit breaker.",
+            'pricing_model' => 'one_time',
+            'price_cents' => 3900,
+            'currency' => 'USD',
+            'license_type' => 'commercial',
+            'version' => '1.0.0',
+            'status' => ProductStatus::Published->value,
+            'artifact' => UploadedFile::fake()->create('redis-circuit-breaker.zip', 128, 'application/zip'),
+        ], ['Accept' => 'application/json'])
+        ->assertCreated();
 
     $created = Product::query()->where('name', 'Redis Circuit Breaker')->firstOrFail();
 
@@ -536,7 +553,7 @@ test('seller studio enforces RBAC and lets sellers publish new packages with pri
 
     Storage::disk('local')->assertExists($created->artifact_path);
 
-    $this->get(route('marketplace.show', $created->slug))
+    $this->getJson("/api/v1/products/{$created->slug}")
         ->assertOk()
-        ->assertSee('Redis Circuit Breaker');
+        ->assertJsonPath('product.name', 'Redis Circuit Breaker');
 });

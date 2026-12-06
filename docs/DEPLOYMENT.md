@@ -1,17 +1,17 @@
 # CI/CD, Automatic Pull Requests & Hostinger Auto-Deploy Guide
 
 This repository ships a complete end-to-end GitHub Actions delivery system:
-- **Automatic Pull Requests (`.github/workflows/auto-pr.yml`)**: Pushing any working branch (`feat/**`, `fix/**`, `chore/**`, `refactor/**`, `perf/**`, `docs/**`, `ci/**`, `hotfix/**`) automatically creates or refreshes a Pull Request into `main` with a categorized change table, commit log, labels, and quality checklist.
-- **Continuous Integration (`.github/workflows/tests.yml`)**: Runs 4 parallel cached jobs on PHP 8.4 + Node 22 (LF check, Laravel Pint + 33 `⚡` Livewire SFCs, Larastan Level 7, Vite 8 build, production cache verification `config/route/view/event:cache`, full Pest test suite, and Composer/npm security audit).
-- **Automatic Hostinger Deployer (`.github/workflows/deploy.yml`)**: Automatically builds an immutable release artifact and deploys to Hostinger whenever **CI** passes on **`main`**, **`production`**, or any **`v*.*.*`** semantic tag (or manual `workflow_dispatch`).
+- **Automatic Pull Requests (`.github/workflows/auto-pr.yml`)**: Pushing any working branch (`feat/**`, `fix/**`, `chore/**`, `refactor/**`, `perf/**`, `docs/**`, `ci/**`, `hotfix/**`) automatically creates or refreshes a Pull Request into `v3` with a categorized change table, commit log, labels, and quality checklist.
+- **Continuous Integration (`.github/workflows/tests.yml`)**: Runs 4 parallel cached jobs on **PHP 8.5** + Node 22 (LF check, Laravel Pint, Larastan Level 7, strict `tsc --noEmit` TypeScript check + React 19 Vite 8 build, production cache verification `config/route/view/event:cache`, full Pest test suite, and Composer/npm security audit).
+- **Automatic Hostinger Deployer (`.github/workflows/deploy.yml`)**: Automatically builds an immutable release artifact and deploys to Hostinger whenever **CI** passes on **`v3`**, **`main`**, **`production`**, or any **`v*.*.*`** semantic tag (or manual `workflow_dispatch`).
 
 ## Hostinger Automatic Deployer Architecture
 
 ```text
-Push / Merge PR to `main` (or `production` / `v*.*.*` tag)
+Push / Merge PR to `v3` (or `main` / `production` / `v*.*.*` tag)
    │
    ▼
-CI (4 parallel jobs + production cache verification)
+CI (4 parallel jobs on PHP 8.5 + TypeScript + production cache verification)
    │ fails -> stops immediately
    ▼ (only when 100% green)
 Deploy Production

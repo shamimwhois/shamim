@@ -3,10 +3,12 @@ name: CI
 on:
   push:
     branches:
+      - v3
       - main
       - production
   pull_request:
     branches:
+      - v3
       - main
       - production
   workflow_dispatch:
@@ -40,10 +42,10 @@ jobs:
           fi
           echo "All tracked text files use LF."
 
-      - name: Setup PHP 8.4
+      - name: Setup PHP 8.5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, sodium
           tools: composer:v2
           coverage: none
@@ -56,20 +58,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php84-
+          key: composer-${{ runner.os }}-php85-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php85-
 
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Check PHP formatting (Laravel Pint)
         run: vendor/bin/pint --parallel --test
-
-      - name: Check Livewire single-file components formatting (⚡)
-        run: |
-          mapfile -d '' files < <(find resources/views -name "*⚡*" -print0)
-          echo "Checking ${#files[@]} Livewire single-file components..."
-          vendor/bin/pint --test "${files[@]}"
 
       - name: Static analysis (PHPStan / Larastan Level 7)
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
@@ -84,27 +80,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup PHP 8.4 (for vendor Flux CSS assets)
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: '8.4'
-          tools: composer:v2
-          coverage: none
-
-      - name: Get Composer cache directory
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Composer packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php84-
-
-      - name: Install Flux vendor stylesheet dependency
-        run: composer install --no-dev --no-scripts --no-interaction --prefer-dist --no-progress
-
       - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -114,13 +89,16 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
-      - name: Build production assets (Vite 8)
+      - name: TypeScript strict typecheck
+        run: npm run typecheck
+
+      - name: Build production assets (React 19 + TypeScript + Vite 8)
         run: npm run build
 
-      - name: Verify Vite manifest and split bundles
+      - name: Verify Vite manifest and code-split bundles
         run: |
           test -f public/build/manifest.json
-          echo "### Vite Production Assets" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Vite 8 + React 19 Production Assets" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           ls -lh public/build/assets >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -135,10 +113,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup PHP 8.4
+      - name: Setup PHP 8.5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, sodium
           tools: composer:v2
           coverage: none
@@ -157,8 +135,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php84-
+          key: composer-${{ runner.os }}-php85-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php85-
 
       - name: Install dependencies
         run: |
@@ -187,7 +165,7 @@ jobs:
           php artisan view:clear
           php artisan event:clear
 
-      - name: Run full Pest test suite
+      - name: Run full Pest test suite on PHP 8.5
         run: php artisan test --compact
 
   security:
@@ -200,10 +178,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup PHP 8.4
+      - name: Setup PHP 8.5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           tools: composer:v2
           coverage: none
 

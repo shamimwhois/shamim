@@ -31,9 +31,9 @@ return [
 
         'years_of_experience' => (int) env('PORTFOLIO_AUTHOR_YEARS', 9),
 
-        'bio' => 'Senior Laravel engineer specialising in distributed PHP 8.4 backends, relational database performance, secure multi-gateway payments, and developer tooling. I care about the boring parts that keep production calm: reversible migrations, bounded queries, idempotent queues, and architectures a new teammate can navigate on day one.',
+        'bio' => 'Senior Laravel engineer specialising in distributed PHP 8.5 JSON APIs, relational database performance, secure multi-gateway payments, and React/TypeScript interfaces. I care about the boring parts that keep production calm: reversible migrations, bounded queries, idempotent queues, and architectures a new teammate can navigate on day one.',
 
-        'long_bio' => 'I have spent the last nine years building and scaling production web platforms across the Laravel and PHP ecosystem, with hands-on depth in PostgreSQL, Redis, TypeScript, Go, and containerised cloud infrastructure. Most of my impact lives in the unglamorous middle layer — the boundary between a product requirement and a database that has to hold up under peak load for the next three years.
+        'long_bio' => 'I have spent the last nine years building and scaling production web platforms across the Laravel and PHP ecosystem, with hands-on depth in PostgreSQL, Redis, React, TypeScript, Go, and containerised cloud infrastructure. Most of my impact lives in the unglamorous middle layer — the boundary between a product requirement and a database that has to hold up under peak load for the next three years.
 
 I write here because writing is how I test whether I actually understand a system. The articles on this site are the distilled versions of architecture reviews, EXPLAIN plans, queue incidents, and security audits from real production systems.',
 
@@ -46,18 +46,18 @@ I write here because writing is how I test whether I actually understand a syste
         'engineering_standards' => [
             [
                 'label' => 'Runtime & Strictness',
-                'value' => 'Laravel 13 · PHP 8.4',
-                'detail' => 'Eloquent strict mode, typed readonly DTOs, Action classes, immutable timestamps.',
+                'value' => 'Laravel 13 · PHP 8.5',
+                'detail' => 'Eloquent strict mode, typed readonly DTOs, Action classes, Sanctum API & immutable timestamps.',
             ],
             [
                 'label' => 'Automated Verification',
-                'value' => '350+ Pest Tests · PHPStan Lv 7',
-                'detail' => 'Zero-error static analysis, Pint style enforcement, and real Http::fake() crypto tests.',
+                'value' => 'Pest 5 · PHPStan Lv 7 · TS Strict',
+                'detail' => 'Zero-error PHPStan Level 7, strict TypeScript typechecking, Pint, and real Http::fake() crypto tests.',
             ],
             [
                 'label' => 'Security & Payments',
                 'value' => 'OWASP · HMAC & RSA-2048',
-                'detail' => 'Argon2id, Passkeys/2FA, AES-256 encrypted secrets, zero-simulation real gateway drivers.',
+                'detail' => 'Argon2id, Sanctum SPA/Token auth, AES-256 encrypted secrets, zero-simulation real gateway drivers.',
             ],
             [
                 'label' => 'Data & Caching',
@@ -77,11 +77,11 @@ I write here because writing is how I test whether I actually understand a syste
 
         'expertise' => [
             [
-                'title' => 'Laravel & Backend Architecture',
+                'title' => 'Laravel 13 & PHP 8.5 API Architecture',
                 'domain' => 'laravel',
-                'description' => 'Service boundaries, Action-driven domain modelling, strict Eloquent contracts, and modular monoliths that stay fast to change in year three.',
+                'description' => 'Versioned JSON REST APIs, Action-driven domain modelling, strict Eloquent contracts, and modular monoliths that stay fast to change in year three.',
                 'icon' => 'cube-transparent',
-                'tags' => ['Laravel 13', 'PHP 8.4', 'Eloquent Strict', 'Action Pattern', 'REST APIs'],
+                'tags' => ['Laravel 13', 'PHP 8.5', 'Sanctum', 'Action Pattern', 'REST APIs'],
             ],
             [
                 'title' => 'Database Performance & SQL',
@@ -93,7 +93,7 @@ I write here because writing is how I test whether I actually understand a syste
             [
                 'title' => 'Payments, Security & RBAC',
                 'domain' => 'security',
-                'description' => 'Cryptographically verified webhooks (HMAC-SHA256 & OpenSSL RSA-2048), idempotent double-entry ledgers, Argon2id, Passkeys, 2FA, and OWASP ASVS hardening.',
+                'description' => 'Cryptographically verified webhooks (HMAC-SHA256 & OpenSSL RSA-2048), idempotent double-entry ledgers, Argon2id, RBAC policies, and OWASP ASVS hardening.',
                 'icon' => 'shield-check',
                 'tags' => ['Stripe', 'SSLCommerz', 'bKash / Nagad', 'OWASP', 'Argon2id'],
             ],
@@ -105,16 +105,16 @@ I write here because writing is how I test whether I actually understand a syste
                 'tags' => ['Laravel Horizon', 'Redis Streams', 'OpenTelemetry', 'Prometheus', 'Sentry'],
             ],
             [
-                'title' => 'Reactive Laravel Interfaces',
-                'domain' => 'laravel',
-                'description' => 'Server-driven UI with Livewire 4, Alpine.js, Tailwind CSS v4, and accessible WCAG AA design systems — shipping rich workflows without SPA sprawl.',
+                'title' => 'React & TypeScript Interfaces',
+                'domain' => 'frontend',
+                'description' => 'Strictly-typed React 19 SPAs backed by versioned Laravel APIs, Vite 8 code-splitting, Tailwind CSS v4 design tokens, and accessible WCAG AA workflows.',
                 'icon' => 'bolt',
-                'tags' => ['Livewire 4', 'Alpine.js', 'Tailwind CSS 4', 'Flux UI', 'WCAG AA'],
+                'tags' => ['React 19', 'TypeScript', 'Vite 8', 'Tailwind CSS 4', 'WCAG AA'],
             ],
             [
                 'title' => 'Testing, CI & Technical Leadership',
                 'domain' => 'devops',
-                'description' => 'High-signal Pest test suites, PHPStan Level 7 CI gates, Architecture Decision Records (ADRs), blameless incident reviews, and engineering mentorship.',
+                'description' => 'High-signal Pest test suites, PHPStan Level 7 CI gates, zero-downtime Hostinger atomic releases, Architecture Decision Records (ADRs), and mentorship.',
                 'icon' => 'beaker',
                 'tags' => ['Pest 5', 'PHPStan Lv 7', 'GitHub Actions', 'Docker', 'ADRs'],
             ],

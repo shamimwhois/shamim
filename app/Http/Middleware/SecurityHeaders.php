@@ -7,16 +7,10 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Attaches baseline HTTP security headers to every application response.
- *
- * Prevents clickjacking, MIME sniffing, cross-origin window leaks, referrer
- * leakage on sensitive routes, and bfcache exposure on authenticated views.
+ * Attaches hardened HTTP security headers to every API and SPA response.
  */
 class SecurityHeaders
 {
-    /**
-     * Handle an incoming request.
-     */
     public function handle(Request $request, Closure $next): Response
     {
         /** @var Response $response */
@@ -31,7 +25,13 @@ class SecurityHeaders
         $response->headers->set('Cross-Origin-Resource-Policy', 'same-origin', false);
 
         if (! $response->headers->has('Content-Security-Policy')) {
-            $connectSrc = app()->isProduction() ? "connect-src 'self' wss:" : "connect-src 'self' ws: wss:";
+            $viteHot = ! app()->isProduction() && file_exists(public_path('hot'));
+            $scriptSrc = $viteHot
+                ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:5173 http://127.0.0.1:5173"
+                : "script-src 'self' 'unsafe-inline'";
+            $connectSrc = $viteHot
+                ? "connect-src 'self' ws: wss: http://localhost:5173 http://127.0.0.1:5173"
+                : "connect-src 'self' wss:";
 
             $response->headers->set(
                 'Content-Security-Policy',
@@ -42,9 +42,9 @@ class SecurityHeaders
                     "frame-ancestors 'none'",
                     "object-src 'none'",
                     "img-src 'self' data: https:",
-                    "font-src 'self' data:",
-                    "style-src 'self' 'unsafe-inline'",
-                    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+                    "font-src 'self' data: https://fonts.bunny.net",
+                    "style-src 'self' 'unsafe-inline' https://fonts.bunny.net",
+                    $scriptSrc,
                     $connectSrc,
                 ]),
             );
@@ -59,13 +59,14 @@ class SecurityHeaders
         }
 
         if ($request->user() !== null && $request->is(
+            'api/*',
             'admin', 'admin/*',
             'seller', 'seller/*',
             'dashboard', 'dashboard/*',
             'settings', 'settings/*',
             'cart',
             'checkout', 'checkout/*',
-            'orders/*',
+            'orders', 'orders/*',
         )) {
             $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
             $response->headers->set('Pragma', 'no-cache');

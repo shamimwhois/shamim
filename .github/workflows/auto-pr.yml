@@ -18,9 +18,9 @@ on:
         required: false
         default: ''
       base:
-        description: 'Target branch (e.g. main or production)'
+        description: 'Target branch (defaults to active v3 branch)'
         required: false
-        default: 'main'
+        default: 'v3'
 
 concurrency:
   group: auto-pr-${{ github.ref }}
@@ -44,7 +44,7 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const head = (context.payload.inputs?.head || context.ref.replace(/^refs\/heads\//, '')).trim();
-            const base = (context.payload.inputs?.base || 'main').trim();
+            const base = (context.payload.inputs?.base || 'v3').trim();
 
             if (!head || head === base) {
               core.info(`Skipping Auto PR: head (${head}) matches base (${base}).`);
@@ -75,9 +75,9 @@ jobs:
             const totalDeletions = files.reduce((sum, f) => sum + (f.deletions || 0), 0);
 
             const categories = [
-              { label: 'Application & Domain', match: (p) => p.startsWith('app/') || p.startsWith('bootstrap/') || p.startsWith('routes/') },
+              { label: 'API & Backend (PHP 8.5)', match: (p) => p.startsWith('app/') || p.startsWith('bootstrap/') || p.startsWith('routes/') },
               { label: 'Commerce & Payments', match: (p) => /Commerce|Payments|Payment|Order|Product|marketplace|commerce/i.test(p) },
-              { label: 'Views & Frontend', match: (p) => p.startsWith('resources/') || p.startsWith('public/') || p === 'vite.config.js' },
+              { label: 'React + TypeScript SPA', match: (p) => p.startsWith('resources/') || p.startsWith('public/') || p === 'vite.config.js' || p === 'tsconfig.json' },
               { label: 'Database & Migrations', match: (p) => p.startsWith('database/') },
               { label: 'Tests', match: (p) => p.startsWith('tests/') || p === 'phpunit.xml' },
               { label: 'CI/CD & Hostinger Deploy', match: (p) => p.startsWith('.github/') || p.startsWith('deploy/') || p.startsWith('scripts/') },
@@ -133,9 +133,9 @@ jobs:
               areaRows,
               '',
               '### CI/CD & Production Quality Gates',
-              '- [ ] **Code Quality & Static Analysis** (LF check, Laravel Pint + 33 `⚡` Livewire SFCs, Larastan Level 7)',
-              '- [ ] **Frontend Production Build** (Flux CSS + Vite 8 split bundles)',
-              '- [ ] **Pest Test Suite & Cache Verification** (`config:cache`, `route:cache`, `view:cache`, `event:cache` + full suite)',
+              '- [ ] **Code Quality & Static Analysis** (PHP 8.5, LF check, Laravel Pint, Larastan Level 7)',
+              '- [ ] **Frontend Production Build** (`tsc --noEmit` strict TypeScript + React 19 + Vite 8 split bundles)',
+              '- [ ] **Pest Test Suite & Cache Verification** (`config:cache`, `route:cache`, `view:cache`, `event:cache` + full PHP 8.5 suite)',
               '- [ ] **Dependency Security Audit** (0 Composer / npm production advisories)',
               '- [ ] **Zero-Simulation & Production Safety** (no mock payment fallbacks, backward-compatible migrations)',
               endMarker,

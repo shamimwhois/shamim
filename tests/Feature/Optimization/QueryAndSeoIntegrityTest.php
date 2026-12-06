@@ -6,9 +6,7 @@ use App\Models\Comment;
 use App\Models\Post;
 use App\Models\Product;
 use App\Models\User;
-use App\Support\DashboardNavigation;
 use Database\Seeders\CommerceSeeder;
-use Illuminate\Support\Facades\DB;
 
 test('Post::search escapes literal SQLite LIKE metacharacters so % and _ never act as wildcards', function () {
     $literal = Post::factory()->published()->create([
@@ -61,7 +59,7 @@ test('sitemap includes canonical portfolio and marketplace product URLs and excl
         ->not->toContain('?tag=');
 });
 
-test('pending comment count ignores soft-deleted posts and executes only once across dashboard, sidenav, icon rail, and navbar', function () {
+test('dashboard overview pending comment metrics ignore soft-deleted posts', function () {
     $admin = User::factory()->admin()->create();
     $activePost = Post::factory()->published()->create();
     $deletedPost = Post::factory()->published()->create();
@@ -70,17 +68,8 @@ test('pending comment count ignores soft-deleted posts and executes only once ac
     Comment::factory()->count(4)->for($deletedPost)->create(['status' => 'pending']);
     $deletedPost->delete();
 
-    expect(DashboardNavigation::pendingCommentCount($admin))->toBe(2);
-
-    DB::enableQueryLog();
-    DB::flushQueryLog();
-
-    $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk();
-
-    $commentCountQueries = collect(DB::getQueryLog())
-        ->filter(fn (array $q): bool => str_contains(strtolower($q['query']), 'count(*)') && str_contains(strtolower($q['query']), '"comments"'))
-        ->count();
-
-    // Admin Dashboard, sidenav, collapsed rail, and navbar all share ONE request-memoized query.
-    expect($commentCountQueries)->toBe(1);
+    $this->actingAs($admin)
+        ->getJson('/api/v1/dashboard/overview')
+        ->assertOk()
+        ->assertJsonPath('metrics.pending_comments', 2);
 });

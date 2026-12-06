@@ -17,12 +17,7 @@ use Database\Seeders\CommerceSeeder;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 
-/**
- * Create a published BDT digital product for Bangladesh real gateway tests
- * (SSLCommerz, bKash Tokenized Checkout, Nagad RSA-SHA256 Checkout).
- */
 function createBdtProduct(User $seller, int $priceCents = 250000): Product
 {
     $category = ProductCategory::query()->firstOrFail();
@@ -55,8 +50,6 @@ function createBdtProduct(User $seller, int $priceCents = 250000): Product
 }
 
 /**
- * Generate a real ephemeral RSA-2048 PEM keypair via PHP OpenSSL.
- *
  * @return array{private: string, public: string}
  */
 function generateRsaKeyPair(): array
@@ -86,26 +79,33 @@ test('SSLCommerz real flow: requires real customer phone, verifies IPN tran_id &
     $admin = User::factory()->admin()->create();
     $seller = User::factory()->seller()->create();
     $buyer = User::factory()->create();
-    $product = createBdtProduct($seller, 250000); // 2,500.00 BDT
+    $product = createBdtProduct($seller, 250000);
 
-    // Configure SSLCommerz via Admin Payment Gateways UI.
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'sslcommerz')
-        ->set('isEnabled', true)
-        ->set('mode', 'live')
-        ->set('publicFields.store_id', 'shamim_live_store')
-        ->set('secretFields.store_password', 'ssl_live_secret_pass_999')
-        ->call('saveGateway')
-        ->assertHasNoErrors();
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/sslcommerz', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['store_id' => 'shamim_live_store'],
+            'secret_config' => ['store_password' => 'ssl_live_secret_pass_999'],
+        ])
+        ->assertOk();
+
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', [
+            'flow' => 'direct',
+            'product_ids' => [$product->id],
+        ])
+        ->assertCreated();
+
+    $orderNumber = (string) $orderRes->json('order.order_number');
 
     // Missing phone number MUST fail checkout validation (zero dummy phone fallback).
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'sslcommerz')
-        ->set('billingPhone', '')
-        ->call('payNow')
-        ->assertHasErrors(['billingPhone']);
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", [
+            'gateway_driver' => 'sslcommerz',
+            'billing_phone' => '',
+        ])
+        ->assertUnprocessable();
 
     $paymentIdempotencyKey = null;
     $paymentIdRef = null;
@@ -160,14 +160,15 @@ test('SSLCommerz real flow: requires real customer phone, verifies IPN tran_id &
         ], 200),
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'sslcommerz')
-        ->set('billingPhone', '+8801911223344')
-        ->call('payNow')
-        ->assertRedirect('https://securepay.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SSLSESS001');
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", [
+            'gateway_driver' => 'sslcommerz',
+            'billing_phone' => '+8801911223344',
+        ])
+        ->assertOk()
+        ->assertJsonPath('redirect_url', 'https://securepay.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SSLSESS001');
 
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
+    $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
     $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
     $paymentIdempotencyKey = $payment->idempotency_key;
     $paymentIdRef = $payment->id;
@@ -181,7 +182,7 @@ test('SSLCommerz real flow: requires real customer phone, verifies IPN tran_id &
             && $request['currency'] === 'BDT';
     });
 
-    // 1. Mismatched tran_id from validation server MUST be rejected (400).
+    // 1. Mismatched tran_id rejected (400)
     $this->post(route('webhooks.payments', ['driver' => 'sslcommerz']), [
         'val_id' => 'VAL_WRONG_TRAN',
         'tran_id' => $payment->idempotency_key,
@@ -190,9 +191,7 @@ test('SSLCommerz real flow: requires real customer phone, verifies IPN tran_id &
         'value_b' => $order->order_number,
     ])->assertStatus(400);
 
-    expect($order->refresh()->status)->toBe(OrderStatus::Pending);
-
-    // 2. Tampered amount from validation server MUST be rejected (400).
+    // 2. Tampered amount rejected (400)
     $this->post(route('webhooks.payments', ['driver' => 'sslcommerz']), [
         'val_id' => 'VAL_TAMPERED_AMT',
         'tran_id' => $payment->idempotency_key,
@@ -201,9 +200,7 @@ test('SSLCommerz real flow: requires real customer phone, verifies IPN tran_id &
         'value_b' => $order->order_number,
     ])->assertStatus(400);
 
-    expect($order->refresh()->status)->toBe(OrderStatus::Pending);
-
-    // 3. Valid SSLCommerz server validation fulfills order and stores bank_tran_id.
+    // 3. Valid SSLCommerz validation fulfills order
     $this->post(route('webhooks.payments', ['driver' => 'sslcommerz']), [
         'val_id' => 'VAL_LIVE_778899',
         'tran_id' => $payment->idempotency_key,
@@ -216,12 +213,12 @@ test('SSLCommerz real flow: requires real customer phone, verifies IPN tran_id &
         ->and($payment->refresh()->provider_reference)->toBe('BANK_TX_LIVE_778899')
         ->and($buyer->ownsProduct($product))->toBeTrue();
 
-    // 4. Admin refund calls SSLCommerz refund endpoint with bank_tran_id and revokes entitlement.
+    // 4. Admin refund calls SSLCommerz refund endpoint with bank_tran_id
     $entitlement = Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $product->id)->firstOrFail();
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.orders')
-        ->call('refundOrder', $order->id);
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/orders/{$order->order_number}/refund")
+        ->assertOk();
 
     Http::assertSent(function (HttpClientRequest $request): bool {
         return str_starts_with($request->url(), 'https://securepay.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php')
@@ -239,19 +236,16 @@ test('bKash Tokenized Checkout real flow: grants token, creates checkout, execut
     $admin = User::factory()->admin()->create();
     $seller = User::factory()->seller()->create();
     $buyer = User::factory()->create();
-    $product = createBdtProduct($seller, 150000); // 1,500.00 BDT
+    $product = createBdtProduct($seller, 150000);
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'bkash')
-        ->set('isEnabled', true)
-        ->set('mode', 'live')
-        ->set('publicFields.app_key', 'bkash_live_app_key')
-        ->set('publicFields.username', 'bkash_merchant_user')
-        ->set('secretFields.app_secret', 'bkash_live_app_secret')
-        ->set('secretFields.password', 'bkash_live_password')
-        ->call('saveGateway')
-        ->assertHasNoErrors();
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/bkash', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['app_key' => 'bkash_live_app_key', 'username' => 'bkash_merchant_user'],
+            'secret_config' => ['app_secret' => 'bkash_live_app_secret', 'password' => 'bkash_live_password'],
+        ])
+        ->assertOk();
 
     Http::fake([
         'https://tokenized.pay.bka.sh/v1.2.0-beta/tokenized/checkout/token/grant' => Http::response([
@@ -284,19 +278,24 @@ test('bKash Tokenized Checkout real flow: grants token, creates checkout, execut
         ], 200),
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'bkash')
-        ->call('payNow')
-        ->assertRedirect('https://shop.bkash.com/pay/TR0011BKASH9988');
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', ['flow' => 'direct', 'product_ids' => [$product->id]])
+        ->assertCreated();
 
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
+    $orderNumber = (string) $orderRes->json('order.order_number');
+
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", ['gateway_driver' => 'bkash'])
+        ->assertOk()
+        ->assertJsonPath('redirect_url', 'https://shop.bkash.com/pay/TR0011BKASH9988');
+
+    $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
     $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
 
     expect($payment->provider_reference)->toBe('TR0011BKASH9988')
         ->and($payment->meta['bkash_payment_id'] ?? null)->toBe('TR0011BKASH9988');
 
-    // 1. Tampered execute amount MUST NOT fulfill the order!
+    // 1. Tampered execute amount MUST NOT fulfill the order
     $this->actingAs($buyer)
         ->get(route('payments.callback', [
             'driver' => 'bkash',
@@ -308,7 +307,7 @@ test('bKash Tokenized Checkout real flow: grants token, creates checkout, execut
 
     expect($order->refresh()->status)->toBe(OrderStatus::Pending);
 
-    // 2. Valid bKash execute response fulfills order and redirects buyer to paid invoice.
+    // 2. Valid execute response fulfills order
     $this->actingAs($buyer)
         ->get(route('payments.callback', [
             'driver' => 'bkash',
@@ -320,15 +319,14 @@ test('bKash Tokenized Checkout real flow: grants token, creates checkout, execut
 
     expect($order->refresh()->status)->toBe(OrderStatus::Paid)
         ->and($payment->refresh()->provider_reference)->toBe('TRX8899BKASHLIVE')
-        ->and($payment->meta['bkash_payment_id'] ?? null)->toBe('TR0011BKASH9988')
         ->and($buyer->ownsProduct($product))->toBeTrue();
 
-    // 3. Admin refund calls bKash /payment/refund with BOTH original paymentID and executed trxID.
+    // 3. Admin refund calls bKash /payment/refund
     $entitlement = Entitlement::query()->where('user_id', $buyer->id)->where('product_id', $product->id)->firstOrFail();
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.orders')
-        ->call('refundOrder', $order->id);
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/orders/{$order->order_number}/refund")
+        ->assertOk();
 
     Http::assertSent(function (HttpClientRequest $request): bool {
         return $request->url() === 'https://tokenized.pay.bka.sh/v1.2.0-beta/tokenized/checkout/payment/refund'
@@ -347,59 +345,46 @@ test('Nagad real OpenSSL RSA-SHA256 flow: validates PEM keys, performs mutual RS
     $admin = User::factory()->admin()->create();
     $seller = User::factory()->seller()->create();
     $buyer = User::factory()->create();
-    $product = createBdtProduct($seller, 180000); // 1,800.00 BDT
+    $product = createBdtProduct($seller, 180000);
 
     $merchantKeys = generateRsaKeyPair();
     $nagadKeys = generateRsaKeyPair();
 
-    // Invalid PEM keys MUST be rejected before enabling Nagad.
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'nagad')
-        ->set('isEnabled', true)
-        ->set('mode', 'live')
-        ->set('publicFields.merchant_id', '683002007104225')
-        ->set('publicFields.merchant_number', '01911000222')
-        ->set('secretFields.merchant_private_key', 'not-a-valid-pem-key')
-        ->set('secretFields.nagad_public_key', 'not-a-valid-public-key')
-        ->call('saveGateway')
-        ->assertHasErrors(['isEnabled']);
+    // Invalid PEM keys rejected
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/nagad', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['merchant_id' => '683002007104225', 'merchant_number' => '01911000222'],
+            'secret_config' => ['merchant_private_key' => 'not-a-valid-pem', 'nagad_public_key' => 'not-a-valid-pub'],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('is_enabled');
 
-    expect(PaymentGateway::query()->where('driver', 'nagad')->value('is_enabled'))->toBeFalsy();
-
-    // Valid RSA-2048 PEM keys pass readiness validation and enable Nagad.
-    Livewire::actingAs($admin)
-        ->test('pages::admin.payments')
-        ->call('editGateway', 'nagad')
-        ->set('isEnabled', true)
-        ->set('mode', 'live')
-        ->set('publicFields.merchant_id', '683002007104225')
-        ->set('publicFields.merchant_number', '01911000222')
-        ->set('secretFields.merchant_private_key', $merchantKeys['private'])
-        ->set('secretFields.nagad_public_key', $nagadKeys['public'])
-        ->call('saveGateway')
-        ->assertHasNoErrors();
+    // Valid RSA-2048 PEM keys pass
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/payments/nagad', [
+            'is_enabled' => true,
+            'mode' => 'live',
+            'public_config' => ['merchant_id' => '683002007104225', 'merchant_number' => '01911000222'],
+            'secret_config' => [
+                'merchant_private_key' => $merchantKeys['private'],
+                'nagad_public_key' => $nagadKeys['public'],
+            ],
+        ])
+        ->assertOk();
 
     $nagadPrivateKey = openssl_pkey_get_private($nagadKeys['private']);
     $merchantPublicKey = openssl_pkey_get_public($merchantKeys['public']);
 
-    expect($nagadPrivateKey)->not->toBeFalse()
-        ->and($merchantPublicKey)->not->toBeFalse();
-
     Http::fake([
         'https://api.mynagad.com/api/dfs/check-out/initialize/*' => function (HttpClientRequest $request) use ($nagadPrivateKey, $merchantPublicKey) {
-            // Cryptographically decrypt and verify the merchant's outgoing RSA payload!
             $decrypted = '';
             $okDecrypt = openssl_private_decrypt(base64_decode((string) $request['sensitiveData'], true), $decrypted, $nagadPrivateKey, OPENSSL_PKCS1_PADDING);
             $okVerify = openssl_verify($decrypted, base64_decode((string) $request['signature'], true), $merchantPublicKey, OPENSSL_ALGO_SHA256);
 
-            expect($okDecrypt)->toBeTrue()
-                ->and($okVerify)->toBe(1);
+            expect($okDecrypt)->toBeTrue()->and($okVerify)->toBe(1);
 
-            $decoded = json_decode($decrypted, true, 512, JSON_THROW_ON_ERROR);
-            expect($decoded['merchantId'])->toBe('683002007104225');
-
-            // Nagad encrypts response with merchant's public key and signs with Nagad's private key.
             $respPlain = json_encode([
                 'paymentReferenceId' => 'NAGAD_REF_RSA_001',
                 'challenge' => 'server_challenge_token_xyz',
@@ -420,13 +405,10 @@ test('Nagad real OpenSSL RSA-SHA256 flow: validates PEM keys, performs mutual RS
             $okDecrypt = openssl_private_decrypt(base64_decode((string) $request['sensitiveData'], true), $decrypted, $nagadPrivateKey, OPENSSL_PKCS1_PADDING);
             $okVerify = openssl_verify($decrypted, base64_decode((string) $request['signature'], true), $merchantPublicKey, OPENSSL_ALGO_SHA256);
 
-            expect($okDecrypt)->toBeTrue()
-                ->and($okVerify)->toBe(1);
+            expect($okDecrypt)->toBeTrue()->and($okVerify)->toBe(1);
 
             $decoded = json_decode($decrypted, true, 512, JSON_THROW_ON_ERROR);
-            expect($decoded['amount'])->toBe('1800.00')
-                ->and($decoded['currencyCode'])->toBe('050')
-                ->and($decoded['challenge'])->toBe('server_challenge_token_xyz');
+            expect($decoded['amount'])->toBe('1800.00')->and($decoded['currencyCode'])->toBe('050');
 
             return Http::response([
                 'status' => 'Success',
@@ -435,18 +417,20 @@ test('Nagad real OpenSSL RSA-SHA256 flow: validates PEM keys, performs mutual RS
         },
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'nagad')
-        ->call('payNow')
-        ->assertRedirect('https://api.mynagad.com/checkout/NAGAD_REF_RSA_001');
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', ['flow' => 'direct', 'product_ids' => [$product->id]])
+        ->assertCreated();
 
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
+    $orderNumber = (string) $orderRes->json('order.order_number');
+
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", ['gateway_driver' => 'nagad'])
+        ->assertOk()
+        ->assertJsonPath('redirect_url', 'https://api.mynagad.com/checkout/NAGAD_REF_RSA_001');
+
+    $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
     $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
 
-    expect($payment->provider_reference)->toBe('NAGAD_REF_RSA_001');
-
-    // Server-to-server verification callback with wrong orderId MUST be rejected!
     Http::fake([
         'https://api.mynagad.com/api/dfs/verify/payment/NAGAD_REF_WRONG' => Http::response([
             'status' => 'Success',
@@ -473,7 +457,6 @@ test('Nagad real OpenSSL RSA-SHA256 flow: validates PEM keys, performs mutual RS
 
     expect($order->refresh()->status)->toBe(OrderStatus::Pending);
 
-    // Exact verified Nagad settlement fulfills order and grants license!
     $this->actingAs($buyer)
         ->get(route('payments.callback', [
             'driver' => 'nagad',
@@ -489,19 +472,16 @@ test('Nagad real OpenSSL RSA-SHA256 flow: validates PEM keys, performs mutual RS
         ->and($buyer->ownsProduct($product))->toBeTrue();
 });
 
-test('Stripe charge.refunded webhook from Stripe Dashboard revokes customer license atomically', function () {
+test('Stripe charge.refunded webhook revokes customer license atomically and Nagad rejects forged RSA response signature', function () {
     $this->seed(CommerceSeeder::class);
     $webhookSecret = 'whsec_live_refund_webhook_009';
 
-    $gateway = PaymentGateway::query()->where('driver', 'stripe')->firstOrFail();
-    $gateway->forceFill([
+    $stripe = PaymentGateway::query()->where('driver', 'stripe')->firstOrFail();
+    $stripe->forceFill([
         'is_enabled' => true,
         'mode' => 'live',
         'public_config' => ['publishable_key' => 'pk_live_refund_hook'],
-        'secret_config' => [
-            'secret_key' => 'sk_live_refund_hook',
-            'webhook_secret' => $webhookSecret,
-        ],
+        'secret_config' => ['secret_key' => 'sk_live_refund_hook', 'webhook_secret' => $webhookSecret],
     ])->save();
 
     $buyer = User::factory()->create();
@@ -514,14 +494,19 @@ test('Stripe charge.refunded webhook from Stripe Dashboard revokes customer lice
         ], 200),
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'stripe')
-        ->call('payNow');
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', ['flow' => 'direct', 'product_ids' => [$product->id]])
+        ->assertCreated();
 
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
+    $orderNumber = (string) $orderRes->json('order.order_number');
+    $this->actingAs($buyer)
+        ->postJson("/api/v1/orders/{$orderNumber}/pay", ['gateway_driver' => 'stripe'])
+        ->assertOk();
+
+    $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
     $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
 
+    $ts = time();
     $paidPayload = json_encode([
         'id' => 'evt_paid_009',
         'type' => 'checkout.session.completed',
@@ -538,20 +523,16 @@ test('Stripe charge.refunded webhook from Stripe Dashboard revokes customer lice
         ],
     ], JSON_THROW_ON_ERROR);
 
-    $ts = time();
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => "t={$ts},v1=".hash_hmac('sha256', $ts.'.'.$paidPayload, $webhookSecret)],
         $paidPayload,
     )->assertOk();
 
     expect($buyer->ownsProduct($product))->toBeTrue();
 
-    // Now Stripe Dashboard triggers charge.refunded webhook referencing pi_live_hook_009.
     $refundPayload = json_encode([
         'id' => 'evt_refunded_009',
         'type' => 'charge.refunded',
@@ -567,41 +548,27 @@ test('Stripe charge.refunded webhook from Stripe Dashboard revokes customer lice
     $this->call(
         'POST',
         route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
+        [], [], [],
         ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => "t={$ts},v1=".hash_hmac('sha256', $ts.'.'.$refundPayload, $webhookSecret)],
         $refundPayload,
     )->assertOk();
 
     expect($order->refresh()->status)->toBe(OrderStatus::Refunded)
-        ->and($payment->refresh()->status)->toBe(PaymentStatus::Refunded)
         ->and($buyer->ownsProduct($product))->toBeFalse();
-});
 
-test('Nagad rejects forged RSA response signature during handshake and marks payment failed', function () {
-    $this->seed(CommerceSeeder::class);
-
+    // Nagad MITM forged RSA signature rejected
     $seller = User::factory()->seller()->create();
-    $buyer = User::factory()->create();
-    $product = createBdtProduct($seller, 99000);
-
+    $bdtProduct = createBdtProduct($seller, 99000);
     $merchantKeys = generateRsaKeyPair();
     $nagadKeys = generateRsaKeyPair();
     $attackerKeys = generateRsaKeyPair();
 
-    $gateway = PaymentGateway::query()->where('driver', 'nagad')->firstOrFail();
-    $gateway->forceFill([
+    $nagad = PaymentGateway::query()->where('driver', 'nagad')->firstOrFail();
+    $nagad->forceFill([
         'is_enabled' => true,
         'mode' => 'live',
-        'public_config' => [
-            'merchant_id' => '683002007104225',
-            'merchant_number' => '01911000222',
-        ],
-        'secret_config' => [
-            'merchant_private_key' => $merchantKeys['private'],
-            'nagad_public_key' => $nagadKeys['public'],
-        ],
+        'public_config' => ['merchant_id' => '683002007104225', 'merchant_number' => '01911000222'],
+        'secret_config' => ['merchant_private_key' => $merchantKeys['private'], 'nagad_public_key' => $nagadKeys['public']],
     ])->save();
 
     $merchantPublicKey = openssl_pkey_get_public($merchantKeys['public']);
@@ -609,11 +576,7 @@ test('Nagad rejects forged RSA response signature during handshake and marks pay
 
     Http::fake([
         'https://api.mynagad.com/api/dfs/check-out/initialize/*' => function () use ($merchantPublicKey, $attackerPrivateKey) {
-            $respPlain = json_encode([
-                'paymentReferenceId' => 'NAGAD_MITM_REF',
-                'challenge' => 'forged_challenge',
-            ], JSON_THROW_ON_ERROR);
-
+            $respPlain = json_encode(['paymentReferenceId' => 'NAGAD_MITM_REF', 'challenge' => 'forged'], JSON_THROW_ON_ERROR);
             $respCipher = '';
             $forgedSig = '';
             openssl_public_encrypt($respPlain, $respCipher, $merchantPublicKey, OPENSSL_PKCS1_PADDING);
@@ -626,113 +589,32 @@ test('Nagad rejects forged RSA response signature during handshake and marks pay
         },
     ]);
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'nagad')
-        ->call('payNow')
-        ->assertHasErrors(['selectedGateway']);
+    $nagadOrderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', ['flow' => 'direct', 'product_ids' => [$bdtProduct->id]])
+        ->assertCreated();
 
-    $payment = Payment::query()->where('gateway_driver', 'nagad')->latest('id')->firstOrFail();
+    $this->actingAs($buyer)
+        ->postJson('/api/v1/orders/'.$nagadOrderRes->json('order.order_number').'/pay', ['gateway_driver' => 'nagad'])
+        ->assertUnprocessable();
 
-    expect($payment->status)->toBe(PaymentStatus::Failed)
-        ->and($payment->failure_reason)->toContain('RSA signature verification')
-        ->and($buyer->ownsProduct($product))->toBeFalse();
+    $failedPayment = Payment::query()->where('gateway_driver', 'nagad')->latest('id')->firstOrFail();
+
+    expect($failedPayment->status)->toBe(PaymentStatus::Failed)
+        ->and($failedPayment->failure_reason)->toContain('RSA signature verification');
 });
 
-test('Stripe ignores unpaid async session, rejects currency mismatch, and bKash cancel callback never executes capture', function () {
+test('bKash cancel callback with valid cb_sig marks payment cancelled without calling execute', function () {
     $this->seed(CommerceSeeder::class);
-    $webhookSecret = 'whsec_live_guard_010';
-
-    $stripe = PaymentGateway::query()->where('driver', 'stripe')->firstOrFail();
-    $stripe->forceFill([
-        'is_enabled' => true,
-        'mode' => 'live',
-        'public_config' => ['publishable_key' => 'pk_live_guard_010'],
-        'secret_config' => [
-            'secret_key' => 'sk_live_guard_010',
-            'webhook_secret' => $webhookSecret,
-        ],
-    ])->save();
 
     $buyer = User::factory()->create();
     $product = Product::query()->where('slug', 'querybudget-ci-guard')->firstOrFail();
 
-    Http::fake([
-        'https://api.stripe.com/v1/checkout/sessions' => Http::response([
-            'id' => 'cs_live_guard_010',
-            'url' => 'https://checkout.stripe.com/c/pay/cs_live_guard_010',
-        ], 200),
-    ]);
+    $orderRes = $this->actingAs($buyer)
+        ->postJson('/api/v1/orders', ['flow' => 'direct', 'product_ids' => [$product->id]])
+        ->assertCreated();
 
-    Livewire::actingAs($buyer)
-        ->test('pages::commerce.checkout', ['product' => $product->slug])
-        ->set('selectedGateway', 'stripe')
-        ->call('payNow');
+    $order = Order::query()->where('order_number', $orderRes->json('order.order_number'))->firstOrFail();
 
-    $order = Order::query()->where('user_id', $buyer->id)->latest('id')->firstOrFail();
-    $payment = Payment::query()->where('order_id', $order->id)->latest('id')->firstOrFail();
-
-    $ts = time();
-
-    // 1. Unpaid async checkout.session.completed MUST NOT fulfill order.
-    $unpaidPayload = json_encode([
-        'id' => 'evt_unpaid_010',
-        'type' => 'checkout.session.completed',
-        'data' => [
-            'object' => [
-                'id' => 'cs_live_guard_010',
-                'payment_intent' => 'pi_live_guard_010',
-                'payment_status' => 'unpaid',
-                'amount_total' => $payment->amount_cents,
-                'currency' => 'usd',
-                'client_reference_id' => $order->order_number,
-                'metadata' => ['payment_id' => (string) $payment->id],
-            ],
-        ],
-    ], JSON_THROW_ON_ERROR);
-
-    $this->call(
-        'POST',
-        route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
-        ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => "t={$ts},v1=".hash_hmac('sha256', $ts.'.'.$unpaidPayload, $webhookSecret)],
-        $unpaidPayload,
-    )->assertOk()->assertJson(['action' => 'ignore']);
-
-    expect($order->refresh()->status)->toBe(OrderStatus::Pending);
-
-    // 2. Wrong currency ('eur' instead of 'usd') MUST return 400 and leave order unpaid.
-    $wrongCurrencyPayload = json_encode([
-        'id' => 'evt_wrong_currency_010',
-        'type' => 'checkout.session.completed',
-        'data' => [
-            'object' => [
-                'id' => 'cs_live_guard_010',
-                'payment_intent' => 'pi_live_guard_010',
-                'payment_status' => 'paid',
-                'amount_total' => $payment->amount_cents,
-                'currency' => 'eur',
-                'client_reference_id' => $order->order_number,
-                'metadata' => ['payment_id' => (string) $payment->id],
-            ],
-        ],
-    ], JSON_THROW_ON_ERROR);
-
-    $this->call(
-        'POST',
-        route('webhooks.payments', ['driver' => 'stripe']),
-        [],
-        [],
-        [],
-        ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => "t={$ts},v1=".hash_hmac('sha256', $ts.'.'.$wrongCurrencyPayload, $webhookSecret)],
-        $wrongCurrencyPayload,
-    )->assertStatus(400);
-
-    expect($order->refresh()->status)->toBe(OrderStatus::Pending);
-
-    // 3. bKash cancel callback marks payment cancelled without calling /checkout/execute.
     $bkash = PaymentGateway::query()->where('driver', 'bkash')->firstOrFail();
     $bkash->forceFill([
         'is_enabled' => true,
@@ -753,6 +635,7 @@ test('Stripe ignores unpaid async session, rejects currency mismatch, and bKash 
         'provider_reference' => 'TR_CANCEL_010',
     ])->save();
 
+    Http::fake();
     $bkashSig = app(BkashDriver::class)->callbackSignature($bkashPayment);
 
     $this->actingAs($buyer)

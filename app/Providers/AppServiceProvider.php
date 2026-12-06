@@ -2,68 +2,46 @@
 
 namespace App\Providers;
 
-use App\Http\Middleware\EnsureAccountPermission;
 use App\Models\Post;
 use App\Observers\PostObserver;
 use App\Services\SiteSettings;
 use App\Support\Seo;
 use Carbon\CarbonImmutable;
-use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
-use Illuminate\Auth\Middleware\RequirePassword;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Middleware\TrustHosts;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
-use Livewire\Livewire;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
-        /*
-         * SEO metadata is scoped, not shared: every Livewire request gets a
-         * fresh instance, so a page can never inherit the previous page's
-         * share card.
-         */
         $this->app->scoped(Seo::class);
         $this->app->scoped(SiteSettings::class);
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
         Post::observe(PostObserver::class);
 
-        Livewire::addPersistentMiddleware([
-            EnsureAccountPermission::class,
-            EnsureEmailIsVerified::class,
-            RequirePassword::class,
-        ]);
-
         $this->configureDefaults();
+        $this->configureRateLimiters();
     }
 
-    /**
-     * Configure default behaviors for production-ready applications.
-     */
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
 
         Model::shouldBeStrict(! app()->isProduction());
 
-        DB::prohibitDestructiveCommands(
-            app()->isProduction(),
-        );
+        DB::prohibitDestructiveCommands(app()->isProduction());
 
         if (app()->isProduction()) {
             URL::forceScheme('https');
@@ -94,6 +72,27 @@ class AppServiceProvider extends ServiceProvider
             }
 
             return Password::min(8);
+        });
+    }
+
+    protected function configureRateLimiters(): void
+    {
+        RateLimiter::for('api', function (Request $request): Limit {
+            $user = $request->user();
+
+            return Limit::perMinute(120)->by((string) ($user !== null ? $user->id : $request->ip()));
+        });
+
+        RateLimiter::for('auth', function (Request $request): Limit {
+            $email = strtolower(trim((string) $request->input('email', '')));
+
+            return Limit::perMinute(10)->by($email.'|'.$request->ip());
+        });
+
+        RateLimiter::for('public-writes', function (Request $request): Limit {
+            $user = $request->user();
+
+            return Limit::perMinute(12)->by((string) ($user !== null ? $user->id : $request->ip()));
         });
     }
 }

@@ -87,6 +87,7 @@ test('capabilities are gated on the create-post permission', function () {
     // consults the permission rather than merely admitting any logged-in user:
     // an account that reports no permissions must be refused.
     $user = Mockery::mock(User::factory()->create())->makePartial();
+    $user->shouldReceive('withAccessToken')->andReturnSelf();
     $user->shouldReceive('hasAnyPermission')->once()->andReturnFalse();
 
     $this->actingAs($user)
@@ -96,6 +97,7 @@ test('capabilities are gated on the create-post permission', function () {
 
 test('the editor endpoints admit an account that holds create-post', function () {
     $user = Mockery::mock(User::factory()->create())->makePartial();
+    $user->shouldReceive('withAccessToken')->andReturnSelf();
     $user->shouldReceive('hasAnyPermission')->andReturnTrue();
 
     $this->actingAs($user)

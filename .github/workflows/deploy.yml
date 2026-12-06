@@ -4,7 +4,7 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
-    branches: [main, production]
+    branches: [v3, main, production]
   push:
     tags:
       - 'v*.*.*'
@@ -59,10 +59,10 @@ jobs:
           fi
           echo "CHANGELOG.md documents release ${version}."
 
-      - name: Setup PHP 8.4
+      - name: Setup PHP 8.5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pdo, pdo_mysql, sodium
           tools: composer:v2
           coverage: none
@@ -75,8 +75,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-prod-${{ runner.os }}-php84-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-prod-${{ runner.os }}-php84-
+          key: composer-prod-${{ runner.os }}-php85-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-prod-${{ runner.os }}-php85-
 
       - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -94,9 +94,10 @@ jobs:
             --no-interaction \
             --no-progress
 
-      - name: Build production frontend assets
+      - name: Typecheck and build React 19 + TypeScript frontend assets
         run: |
           npm ci
+          npm run typecheck
           npm run build
 
       - name: Assemble immutable release artifact

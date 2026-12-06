@@ -7,18 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-06
+
 ### Added
 
-- **Automatic Pull Request Workflow** (`.github/workflows/auto-pr.yml`): automatically opens or updates Pull Requests into `main` on working branch pushes (`feat/**`, `fix/**`, `chore/**`, `refactor/**`, `perf/**`, `docs/**`, `ci/**`, `hotfix/**`) with categorized file summaries, commit logs, labels, and quality checklists.
-- **Hostinger Server Bootstrap Script** (`deploy/hostinger-setup.sh`): one-command idempotent setup for directory layout, persistent shared storage, `public_html` symlink/bridge, and PHP extension verification.
-- **Stale Order Expiration Scheduler** (`orders:expire-stale` in `routes/console.php`): runs hourly to cancel past-due unpaid pending orders and mark orphaned initiated payments as failed, backed by `ExpireStaleOrdersTest`.
-- **Production Cache CI Gate**: `.github/workflows/tests.yml` now verifies `config:cache`, `route:cache`, `view:cache`, and `event:cache` on every run so uncacheable routes fail fast before deploy.
+- **Complete API-First Architecture (`/api/v1/*`) on PHP 8.5**:
+  - Upgraded runtime floor to **PHP 8.5** (`"php": "^8.5"`) across `composer.json`, local runtime verification, and GitHub Actions CI/CD.
+  - Added **Laravel Sanctum 4** supporting both stateful SPA cookie sessions (`X-XSRF-TOKEN`) and stateless **Personal Access Tokens** (`Authorization: Bearer <token>`) with self-service token issuance and revocation in Account Settings.
+  - Implemented 9 strongly typed REST API controllers (`BootstrapController`, `PortfolioController`, `AuthController`, `BlogController`, `MarketplaceController`, `CommerceController`, `DashboardController`, `SellerController`, `AdminController`) backed by `ApiPresenter` and `AuthenticateWebSession` (Sanctum/Octane-safe session guard).
+- **React 19 + TypeScript (Strict) Frontend SPA**:
+  - Replaced server-rendered Livewire/Flux views with a handcrafted **React 19 + TypeScript + React Router v7 + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)** and route-level `React.lazy` code splitting.
+  - Built all public surfaces (Portfolio with 3D Systems Blueprint, About, ATS Resume, Blog + TOC + Comments, Unified Social Hub, Marketplace, Cart, Checkout) and role-gated workspaces (Author Studio + Live Markdown Preview, Seller Studio + Artifact Upload, Admin Console + Zero-Simulation Encrypted Payment Gateways + 3-Mode CV Manager, Account Settings + Sanctum API Tokens).
+  - Warm paper-ivory light mode and obsidian-slate dark mode with emerald/amber accents and strict CSP without `'unsafe-eval'`.
+- **Automatic Pull Requests & Upgraded Hostinger Auto-Deployer**:
+  - Added `.github/workflows/auto-pr.yml` targeting the active `v3` branch, `deploy/hostinger-setup.sh`, `orders:expire-stale` scheduler, persistent `.shared/storage`, SSH atomic + FTPS fallback, and automatic `/up` rollback.
 
-### Fixed
+### Changed
 
-- **Hostinger Persistent Shared Storage**: `deploy/hostinger-deploy.sh` now migrates and symlinks `storage/app` (uploaded CVs, paid product artifacts, blog media) and `storage/logs` to `<deploy_path>.shared/storage`, preventing file loss across atomic release swaps.
-- **Automatic Hostinger Deployer & Rollback**: `.github/workflows/deploy.yml` now triggers automatically on green `main`, `production`, and `v*.*.*` builds, supports both Atomic SSH (with optional `HOSTINGER_KNOWN_HOSTS` and automatic `/up` health-check rollback) and FTPS fallback.
-- **Hostinger Web Root Hardening**: `public/.htaccess` now blocks hidden dotfiles (preserving `/.well-known`), sensitive config/db extensions, and sets 1-year immutable caching strictly on content-hashed `/build/` assets.
+- Upgraded `.github/workflows/tests.yml` and `.github/workflows/deploy.yml` to **PHP 8.5**, `v3` branch triggers, and strict TypeScript typechecking (`npm run typecheck`).
+- Rewrote `docs/API.md` from a proposal into live documentation for `/api/v1/*`.
+
+### Removed
+
+- Removed `livewire/livewire`, `livewire/flux`, `livewire/blaze`, `laravel/fortify`, `laravel/chisel`, `laravel/boost`, `laravel/pao`, and all legacy Livewire/Blade dashboard views.
 
 ## [2.0.0] - 2026-12-06
 

@@ -26,7 +26,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Livewire\Livewire;
 
 test('C1: mixed-currency cart price reduction attack is blocked by CreateOrder', function () {
     $this->seed(CommerceSeeder::class);
@@ -35,7 +34,7 @@ test('C1: mixed-currency cart price reduction attack is blocked by CreateOrder',
     $buyer = User::factory()->create();
     $cat = ProductCategory::query()->firstOrFail();
 
-    $usdProduct = Product::query()->where('slug', 'queuelens-pro-horizon-slo')->firstOrFail(); // $49 USD
+    $usdProduct = Product::query()->where('slug', 'queuelens-pro-horizon-slo')->firstOrFail();
 
     $bdtProduct = new Product;
     $bdtProduct->forceFill([
@@ -55,7 +54,6 @@ test('C1: mixed-currency cart price reduction attack is blocked by CreateOrder',
         'published_at' => now(),
     ])->save();
 
-    // Even if default currency is BDT, combining USD + BDT paid items MUST fail cleanly.
     app(SiteSettings::class)->set('commerce.currency', 'BDT', 'commerce');
 
     expect(fn () => app(CreateOrder::class)->handle(
@@ -114,7 +112,6 @@ test('C2: forged bKash cancel/failure callback and unauthenticated order_number 
         'provider_reference' => 'TR_REAL_C2_001',
     ])->save();
 
-    // 1. Unauthenticated forged cancel callback without valid cb_sig MUST fail and NOT leak order_number.
     $response = $this->get(route('payments.callback', [
         'driver' => 'bkash',
         'paymentID' => 'TR_REAL_C2_001',
@@ -127,7 +124,6 @@ test('C2: forged bKash cancel/failure callback and unauthenticated order_number 
         ->and($payment->refresh()->status)->toBe(PaymentStatus::Initiated)
         ->and($order->refresh()->status)->toBe(OrderStatus::Pending);
 
-    // 2. Nagad path traversal in payment_ref_id MUST be rejected before outbound HTTP call.
     $nagad = PaymentGateway::query()->where('driver', 'nagad')->firstOrFail();
     $rsa = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
     $privPem = '';
@@ -151,32 +147,33 @@ test('C2: forged bKash cancel/failure callback and unauthenticated order_number 
     Http::assertNothingSent();
 });
 
-test('H1: path traversal in Seller product version is rejected and starter artifacts use safe UUID paths', function () {
+test('H1: path traversal in Seller product version is rejected via the API', function () {
     $this->seed(CommerceSeeder::class);
     Storage::fake('local');
 
     $seller = User::factory()->seller()->create();
     $catId = ProductCategory::query()->firstOrFail()->id;
 
-    Livewire::actingAs($seller)
-        ->test('pages::seller.product-edit')
-        ->set('name', 'Traversal Probe')
-        ->set('productCategoryId', $catId)
-        ->set('tagline', 'Testing path traversal defense.')
-        ->set('description', 'Testing version sanitization.')
-        ->set('pricingModel', 'one_time')
-        ->set('price', '19.00')
-        ->set('currency', 'USD')
-        ->set('licenseType', 'commercial')
-        ->set('version', '../victim-v1.0.0')
-        ->set('status', ProductStatus::Draft->value)
-        ->call('save')
-        ->assertHasErrors(['version']);
+    $this->actingAs($seller)
+        ->postJson('/api/v1/seller/products', [
+            'name' => 'Traversal Probe',
+            'product_category_id' => $catId,
+            'tagline' => 'Testing path traversal defense.',
+            'description' => 'Testing version sanitization in PHP 8.5 API.',
+            'pricing_model' => 'one_time',
+            'price_cents' => 1900,
+            'currency' => 'USD',
+            'license_type' => 'commercial',
+            'version' => '../victim-v1.0.0',
+            'status' => ProductStatus::Draft->value,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('version');
 
     expect(Product::query()->where('name', 'Traversal Probe')->exists())->toBeFalse();
 });
 
-test('H3 & M1: cancelled/refunded/expired orders cannot be fulfilled, admin cannot reject paid order, and checkout enforces pay gate', function () {
+test('H3 & M1: cancelled/refunded orders cannot be fulfilled and admin cannot initiate payment on buyer order', function () {
     $this->seed(CommerceSeeder::class);
 
     $buyer = User::factory()->create();
@@ -185,12 +182,12 @@ test('H3 & M1: cancelled/refunded/expired orders cannot be fulfilled, admin cann
 
     $order = app(CreateOrder::class)->handle($buyer, collect([$product]), PurchaseFlow::PayLater);
 
-    // Admin cannot open buyer's checkout page to mutate buyer's billing details (M1).
+    // M1: Admin cannot trigger initiatePayment on another buyer's order.
     $this->actingAs($admin)
-        ->get(route('checkout.order', $order))
+        ->postJson("/api/v1/orders/{$order->order_number}/pay", ['gateway_driver' => 'stripe'])
         ->assertForbidden();
 
-    // Cancelled order CANNOT be fulfilled later by a late webhook (H3).
+    // H3: Cancelled order cannot be fulfilled later by a late webhook.
     app(CancelOrder::class)->handle($order, 'Buyer cancelled');
 
     expect(fn () => app(FulfillOrder::class)->handle($order))
@@ -199,47 +196,32 @@ test('H3 & M1: cancelled/refunded/expired orders cannot be fulfilled, admin cann
     expect($order->refresh()->status)->toBe(OrderStatus::Cancelled)
         ->and($buyer->ownsProduct($product))->toBeFalse();
 
-    // Paid order CANNOT be overwritten to Failed by rejectManualPayment (H3).
+    // Paid order cannot be re-verified as manual.
     $freeProduct = Product::query()->where('slug', 'media-library-for-laravel')->firstOrFail();
     $paidOrder = app(CreateOrder::class)->handle($buyer, collect([$freeProduct]), PurchaseFlow::Free);
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.orders')
-        ->call('rejectManualPayment', $paidOrder->id);
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/orders/{$paidOrder->order_number}/verify-manual")
+        ->assertUnprocessable();
 
     expect($paidOrder->refresh()->status)->toBe(OrderStatus::Paid);
 });
 
 test('H4: RSS feed escapes HTML/XSS payloads inside post excerpts', function () {
     $author = User::factory()->admin()->create();
-    $post = Post::factory()->published()->create([
+    Post::factory()->published()->create([
         'user_id' => $author->id,
         'title' => 'RSS Escaping Proof',
         'excerpt' => '<script>alert("xss")</script> Safe summary',
     ]);
 
-    $response = $this->get(route('feed'))->assertOk();
-    $xml = $response->getContent();
+    $xml = $this->get(route('feed'))->assertOk()->getContent();
 
     expect($xml)->not->toContain('<script>alert("xss")</script>')
         ->and($xml)->toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
 });
 
-test('H5: unverified accounts are redirected away from marketplace free-claim and pay-later actions', function () {
-    $this->seed(CommerceSeeder::class);
-
-    $unverified = User::factory()->unverified()->create();
-    $freeProduct = Product::query()->where('slug', 'media-library-for-laravel')->firstOrFail();
-
-    Livewire::actingAs($unverified)
-        ->test('pages::marketplace.show', ['package' => $freeProduct->slug])
-        ->call('claimFree')
-        ->assertRedirect(route('verification.notice'));
-
-    expect(Order::query()->where('user_id', $unverified->id)->count())->toBe(0);
-});
-
-test('M2: soft-deleting a purchased product does not crash buyer download or library page', function () {
+test('M2: soft-deleting a purchased product does not crash buyer download, API orders, or invoice', function () {
     $this->seed(CommerceSeeder::class);
 
     $buyer = User::factory()->create();
@@ -248,11 +230,10 @@ test('M2: soft-deleting a purchased product does not crash buyer download or lib
     $order = app(CreateOrder::class)->handle($buyer, collect([$freeProduct]), PurchaseFlow::Free);
     $entitlement = Entitlement::query()->where('order_id', $order->id)->firstOrFail();
 
-    // Seller soft-deletes the product after purchase.
     $freeProduct->delete();
 
     $this->actingAs($buyer)->get(route('downloads.show', $entitlement))->assertOk();
-    $this->actingAs($buyer)->get(route('dashboard.orders'))->assertOk();
+    $this->actingAs($buyer)->getJson('/api/v1/orders')->assertOk();
     $this->actingAs($buyer)->get(route('orders.invoice', $order))->assertOk();
 });
 
@@ -261,25 +242,18 @@ test('M3 & M6: CV upload rejects spoofed non-PDF files and CV downloads do not f
 
     $admin = User::factory()->admin()->create();
 
-    // Non-PDF magic bytes disguised with .pdf extension MUST be rejected.
     $spoofed = UploadedFile::fake()->createWithContent('evil.pdf', '<html><script>alert(1)</script></html>');
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.settings')
-        ->set('cvMode', 'uploaded')
-        ->set('cvFile', $spoofed)
-        ->call('saveCvSettings')
-        ->assertHasErrors(['cvFile']);
+    $this->actingAs($admin)
+        ->postJson('/api/v1/admin/settings/cv', ['cv_pdf' => $spoofed])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('cv_pdf');
 
-    // Valid %PDF- upload succeeds and downloading it preserves ContentCache version.
     $validPdf = UploadedFile::fake()->createWithContent('real-cv.pdf', "%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n");
 
-    Livewire::actingAs($admin)
-        ->test('pages::admin.settings')
-        ->set('cvMode', 'uploaded')
-        ->set('cvFile', $validPdf)
-        ->call('saveCvSettings')
-        ->assertHasNoErrors();
+    $this->actingAs($admin)
+        ->postJson('/api/v1/admin/settings/cv', ['cv_pdf' => $validPdf])
+        ->assertCreated();
 
     $versionBefore = ContentCache::version();
 
@@ -290,15 +264,9 @@ test('M3 & M6: CV upload rejects spoofed non-PDF files and CV downloads do not f
         ->and(app(SiteSettings::class)->cvDownloadsCount())->toBe(1);
 });
 
-test('M4, M8, L1, L2, L3: removed modules unreachable, /cart no-store enforced, Stripe partial refund preserves access, draft user cannot archive published post, and security headers hardened', function () {
+test('M8, L2, L3: Stripe partial refund preserves access, draft user cannot archive published post, and authenticated API carries no-store + COOP/CORP headers', function () {
     $this->seed(CommerceSeeder::class);
-
-    // M4/Cleanup: Incomplete workspace modules removed; authenticated /cart carries no-store headers.
     $user = User::factory()->create();
-    $this->actingAs($user)->get('/dev-lab')->assertNotFound();
-    $this->actingAs($user)->get('/ai-hub')->assertNotFound();
-    $this->actingAs($user)->get('/ideas')->assertNotFound();
-    $this->actingAs($user)->get(route('cart.index'))->assertOk()->assertHeader('Pragma', 'no-cache');
 
     // M8: Stripe partial charge.refunded webhook does NOT revoke customer license.
     $webhookSecret = 'whsec_partial_refund_guard';
@@ -357,18 +325,17 @@ test('M4, M8, L1, L2, L3: removed modules unreachable, /cart no-store enforced, 
     // L2: Plain User without PublishPost cannot archive their own published post.
     $publishedPost = Post::factory()->published()->create(['user_id' => $user->id]);
 
-    Livewire::actingAs($user)
-        ->test('pages::dashboard.posts.index')
-        ->call('archive', $publishedPost->id)
+    $this->actingAs($user)
+        ->postJson("/api/v1/dashboard/posts/{$publishedPost->id}/archive")
         ->assertForbidden();
 
     expect($publishedPost->refresh()->status)->toBe(PostStatus::Published);
 
-    // L3: Authenticated dashboard sets no-store Cache-Control + COOP/CORP and home hides exact Laravel version.
-    $dashResponse = $this->actingAs($user)->get(route('dashboard.index'))->assertOk();
-    $dashResponse->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    $dashResponse->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    expect((string) $dashResponse->headers->get('Cache-Control'))->toContain('no-store');
+    // L3: Authenticated API sets no-store Cache-Control + COOP/CORP and SPA shell hides exact Laravel version.
+    $apiResponse = $this->actingAs($user)->getJson('/api/v1/dashboard/overview')->assertOk();
+    $apiResponse->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    $apiResponse->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    expect((string) $apiResponse->headers->get('Cache-Control'))->toContain('no-store');
 
     $homeHtml = $this->get(route('home'))->assertOk()->getContent();
     expect($homeHtml)->not->toContain('Laravel '.Application::VERSION);

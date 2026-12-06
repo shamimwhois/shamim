@@ -11,12 +11,11 @@ use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /*
 |--------------------------------------------------------------------------
-| Security, XSS, RBAC, Session & Cryptography Hardening
+| Security, XSS, RBAC, Session & Cryptography Hardening (v3 API + SPA)
 |--------------------------------------------------------------------------
 */
 
@@ -47,7 +46,6 @@ test('MarkdownRenderer blocks dangerous URLs, protocol-relative links, raw HTML,
             ->not->toContain('href="//evil.example');
     }
 
-    // Legitimate links, GFM tables, and duplicate headings work and match outline().
     $markdown = "## Overview\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n## Overview\n\n[Docs](https://laravel.com) and [Local](/blog).";
     $html = $renderer->render($markdown);
     $outline = $renderer->outline($html);
@@ -65,7 +63,7 @@ test('MarkdownRenderer blocks dangerous URLs, protocol-relative links, raw HTML,
         ->and($outline[1]['id'])->toBe('overview-2');
 });
 
-test('responses include hardened security headers', function () {
+test('responses include hardened security headers without unsafe-eval in production CSP', function () {
     $response = $this->get(route('home'))->assertOk();
 
     $response
@@ -77,7 +75,8 @@ test('responses include hardened security headers', function () {
     expect($response->headers->get('Content-Security-Policy'))
         ->toContain("default-src 'self'")
         ->toContain("frame-ancestors 'none'")
-        ->toContain("object-src 'none'");
+        ->toContain("object-src 'none'")
+        ->not->toContain("'unsafe-eval'");
 });
 
 test('robots.txt disallows private workspaces, auth, and AI editor endpoints', function () {
@@ -120,14 +119,13 @@ test('argon2id is the default password hashing driver', function () {
         ->and(Hash::make('test-secret-passphrase'))->toStartWith('$argon2id$');
 });
 
-test('the last administrator cannot delete their own account', function () {
+test('the last administrator cannot delete their own account via the API', function () {
     $admin = User::factory()->admin()->create();
-    $this->actingAs($admin);
 
-    Livewire::test('pages::settings.delete-user-modal')
-        ->set('password', 'password')
-        ->call('deleteUser')
-        ->assertHasErrors(['password']);
+    $this->actingAs($admin)
+        ->deleteJson('/api/v1/account', ['password' => 'password'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('password');
 
     expect($admin->fresh())->not->toBeNull();
 });
@@ -148,47 +146,23 @@ test('changing password rotates remember_token and revokes other database sessio
         'last_activity' => time(),
     ]);
 
-    $this->actingAs($user);
-
-    Livewire::test('pages::settings.security')
-        ->set('current_password', 'password')
-        ->set('password', 'NewStr0ng!Passphrase#2026')
-        ->set('password_confirmation', 'NewStr0ng!Passphrase#2026')
-        ->call('updatePassword')
-        ->assertHasNoErrors();
+    $this->actingAs($user)
+        ->putJson('/api/v1/account/password', [
+            'current_password' => 'password',
+            'password' => 'NewStr0ng!Passphrase#2026',
+            'password_confirmation' => 'NewStr0ng!Passphrase#2026',
+        ])
+        ->assertOk();
 
     expect($user->fresh()->remember_token)->not->toBe('old-remember-token-value')
         ->and(DB::table('sessions')->where('id', 'other-device-session')->exists())->toBeFalse();
 });
 
-test('two-factor recovery codes are not decrypted into initial HTML before explicit reveal', function () {
-    $codes = ['AAAA-1111', 'BBBB-2222'];
-    $user = User::factory()->create();
-    $user->forceFill([
-        'two_factor_secret' => encrypt('JBSWY3DPEHPK3PXP'),
-        'two_factor_recovery_codes' => encrypt(json_encode($codes)),
-        'two_factor_confirmed_at' => now(),
-    ])->save();
-
-    $this->actingAs($user);
-
-    Livewire::test('pages::settings.two-factor.recovery-codes')
-        ->assertDontSee('AAAA-1111')
-        ->assertDontSee('BBBB-2222')
-        ->call('reveal')
-        ->assertSee('AAAA-1111')
-        ->assertSee('BBBB-2222')
-        ->call('hide')
-        ->assertDontSee('AAAA-1111');
-});
-
-test('custom 403 and 404 error views render cleanly', function () {
-    $this->get('/definitely-missing-page-404')
-        ->assertNotFound()
-        ->assertSee('404');
+test('API returns structured JSON 403 and 404 responses for unauthorized and missing resources', function () {
+    $this->getJson('/api/v1/definitely-missing-endpoint-404')
+        ->assertNotFound();
 
     $this->actingAs(User::factory()->create())
-        ->get(route('admin.dashboard'))
-        ->assertForbidden()
-        ->assertSee('403');
+        ->getJson('/api/v1/admin/overview')
+        ->assertForbidden();
 });

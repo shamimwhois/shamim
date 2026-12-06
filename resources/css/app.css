@@ -1,954 +1,236 @@
 @import 'tailwindcss';
-@import '../../vendor/livewire/flux/dist/flux.css';
-
-@source '../views';
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
-@source '../../vendor/livewire/flux/stubs/**/*.blade.php';
-
-@source inline(
-    "bg-sui-pastel-primary-wash bg-sui-pastel-secondary-wash bg-sui-pastel-info-wash bg-sui-pastel-success-wash bg-sui-pastel-warning-wash bg-sui-pastel-danger-wash text-sui-pastel-primary-ink text-sui-pastel-secondary-ink text-sui-pastel-info-ink text-sui-pastel-success-ink text-sui-pastel-warning-ink text-sui-pastel-danger-ink"
-);
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ==========================================================================
-   DevFolio design tokens
-   --------------------------------------------------------------------------
-   One unified visual language across public editorial pages, auth, settings,
-   and workspaces: warm architectural stone in light mode, carbon obsidian in
-   dark mode, Instrument Sans for prose/UI, JetBrains Mono for structure and
-   code, and a single restrained terminal emerald accent.
-   ========================================================================== */
-
-@theme {
-    /* --- Typography ------------------------------------------------------ */
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', monospace;
-
-    /* Editorial scale — tuned for long-form reading and crisp dashboards. */
-    --text-2xs: 0.6875rem;   /* 11px — metadata, eyebrows */
-    --text-xs: 0.75rem;      /* 12px — labels, captions */
-    --text-sm: 0.875rem;     /* 14px — UI chrome, nav */
-    --text-base: 1rem;       /* 16px — body */
-    --text-lg: 1.125rem;     /* 18px — lead paragraphs */
-    --text-xl: 1.375rem;     /* 22px — card titles */
-    --text-2xl: 1.75rem;     /* 28px — section headings */
-    --text-3xl: 2.25rem;     /* 36px — page titles */
-    --text-4xl: 3rem;        /* 48px — hero */
-    --text-5xl: 3.75rem;     /* 60px — hero display */
-
-    --leading-tight: 1.15;
-    --leading-snug: 1.35;
-    --leading-normal: 1.6;
-    --leading-relaxed: 1.75;
-
-    --tracking-tightest: -0.035em;
-    --tracking-tighter: -0.025em;
-    --tracking-tight: -0.015em;
-    --tracking-wide: 0.06em;
-    --tracking-widest: 0.14em;
-
-    /* --- Neutrals: warm stone-graphite ----------------------------------- */
-    --color-ink-50: #f7f7f5;
-    --color-ink-100: #efefec;
-    --color-ink-200: #e2e2dd;
-    --color-ink-300: #c8c8c1;
-    --color-ink-400: #8f8f88;
-    --color-ink-500: #66665f;
-    --color-ink-600: #4d4d48;
-    --color-ink-700: #3a3a36;
-    --color-ink-800: #252522;
-    --color-ink-900: #161614;
-    --color-ink-950: #0c0c0b;
-
-    /* --- Accent: terminal emerald ---------------------------------------- */
-    --color-signal-50: #ecfdf6;
-    --color-signal-100: #d1fae7;
-    --color-signal-200: #a7f3d2;
-    --color-signal-300: #6ee7b7;
-    --color-signal-400: #34d399;
-    --color-signal-500: #10b981;
-    --color-signal-600: #059669;
-    --color-signal-700: #047857;
-    --color-signal-800: #065f46;
-    --color-signal-900: #064e3b;
-    --color-signal-950: #022c22;
-
-    /* --- Semantic -------------------------------------------------------- */
-    --color-success: #047857;
-    --color-warning: #b45309;
-    --color-danger: #b91c1c;
-    --color-info: #1d4ed8;
-
-    /* --- Flux accent bridge ---------------------------------------------- */
-    --color-accent: var(--color-signal-700);
-    --color-accent-content: var(--color-signal-700);
-    --color-accent-foreground: var(--color-white);
-
-    /* --- Surface radii & elevation --------------------------------------- */
-    --radius-xs: 0.25rem;
-    --radius-sm: 0.375rem;
-    --radius-md: 0.5rem;
-    --radius-lg: 0.625rem;
-    --radius-xl: 0.75rem;
-
-    --shadow-raise: 0 4px 12px -2px rgb(12 12 11 / 0.08), 0 2px 4px -2px rgb(12 12 11 / 0.04);
-
-    --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-    --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
-
-    /* ======================================================================
-       Workspace semantic tokens (`sui-*`) — unified with the editorial system
-       Every foreground/background pair clears WCAG 2.2 AA (>= 4.5:1).
-       ====================================================================== */
-
-    /* Surfaces (Light) */
-    --color-sui-canvas: #f7f7f5;
-    --color-sui-surface: #ffffff;
-    --color-sui-well: #f2f2ee;
-    --color-sui-hover: #eaeae5;
-    --color-sui-hairline: #e4e4df;
-    --color-sui-border: #d2d2cb;
-    --color-sui-border-strong: #66665f;
-
-    /* Typography (Light) — all >= 5.5:1 on white & canvas */
-    --color-sui-ink: #141413;
-    --color-sui-body: #454540;
-    --color-sui-muted: #5c5c56;
-    --color-sui-ink-secondary: #454540;
-    --color-sui-ink-disabled: #7d7d76;
-    --color-sui-ink-on-accent: #ffffff;
-
-    /* Accent (Light) — #047857 measures 5.48:1 against white */
-    --color-sui-accent: #047857;
-    --color-sui-accent-hover: #065f46;
-    --color-sui-accent-soft: #ecfdf6;
-    --color-sui-accent-softer: #f4fdf9;
-    --color-sui-accent-ink: #065f46;
-
-    /* Status (Light) */
-    --color-sui-success: #047857;
-    --color-sui-success-soft: #ecfdf6;
-    --color-sui-warning: #b45309;
-    --color-sui-warning-soft: #fffbeb;
-    --color-sui-warning-ink: #78350f;
-    --color-sui-danger: #b91c1c;
-    --color-sui-danger-soft: #fef2f2;
-    --color-sui-info: #1d4ed8;
-
-    /* Attention (Light) */
-    --color-sui-attention: #b45309;
-    --color-sui-attention-ink: #92400e;
-    --color-sui-attention-border: #f59e0b;
-    --color-sui-attention-wash: #fffbeb;
-    --color-sui-attention-badge: #fbbf24;
-    --color-sui-attention-badge-ink: #451a03;
-
-    /* Restrained tonal icon chips (Light) */
-    --color-sui-pastel-primary-wash: #ecfdf6;
-    --color-sui-pastel-primary-ink: #047857;
-    --color-sui-pastel-secondary-wash: #f2f2ee;
-    --color-sui-pastel-secondary-ink: #4d4d48;
-    --color-sui-pastel-info-wash: #eff6ff;
-    --color-sui-pastel-info-ink: #1d4ed8;
-    --color-sui-pastel-success-wash: #ecfdf6;
-    --color-sui-pastel-success-ink: #047857;
-    --color-sui-pastel-warning-wash: #fffbeb;
-    --color-sui-pastel-warning-ink: #b45309;
-    --color-sui-pastel-danger-wash: #fef2f2;
-    --color-sui-pastel-danger-ink: #b91c1c;
-
-    /* Subtle tactile shadows (Light) */
-    --shadow-soft-1: 0 1px 2px rgb(12 12 11 / 0.05);
-    --shadow-soft-2: 0 4px 12px -2px rgb(12 12 11 / 0.08), 0 1px 3px rgb(12 12 11 / 0.04);
-    --shadow-soft-3: 0 12px 32px -8px rgb(12 12 11 / 0.14), 0 2px 6px rgb(12 12 11 / 0.06);
-
-    --spacing-row: 0.675rem;
+:root {
+  --bg-canvas: #f8f7f4;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f0ec;
+  --bg-elevated: #ffffff;
+  --border-hairline: #e2e4e8;
+  --border-strong: #cbd2d9;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #0f766e;
+  --accent-hover: #0d5f59;
+  --accent-soft: #ecfdf5;
+  --accent-ink: #065f46;
+  --amber-soft: #fffbeb;
+  --amber-ink: #b45309;
+  --danger-soft: #fef2f2;
+  --danger-ink: #b91c1c;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.12);
+  --shadow-lift: 0 12px 32px -12px rgba(15, 23, 42, 0.18);
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* ==========================================================================
-   Dark theme tokens — shared cleanly across public, auth, settings & workspace
-   ========================================================================== */
-
-@layer theme {
-    .dark {
-        --color-accent: var(--color-signal-400);
-        --color-accent-content: var(--color-signal-300);
-        --color-accent-foreground: #032219;
-
-        --color-success: var(--color-signal-400);
-        --color-warning: #fbbf24;
-        --color-danger: #f87171;
-        --color-info: #60a5fa;
-    }
+.dark {
+  --bg-canvas: #0a0d11;
+  --bg-surface: #11161d;
+  --bg-subtle: #161d26;
+  --bg-elevated: #18202b;
+  --border-hairline: #1f2937;
+  --border-strong: #334155;
+  --text-primary: #edf2f7;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-soft: rgba(16, 185, 129, 0.12);
+  --accent-ink: #6ee7b7;
+  --amber-soft: rgba(245, 158, 11, 0.12);
+  --amber-ink: #fcd34d;
+  --danger-soft: rgba(239, 68, 68, 0.12);
+  --danger-ink: #fca5a5;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 32px -18px rgba(0, 0, 0, 0.6);
+  --shadow-lift: 0 18px 40px -16px rgba(0, 0, 0, 0.72);
 }
-
-/* Workspace scope (light) — keeps Instrument Sans + JetBrains Mono and does
-   NOT scramble the canonical `--color-ink-*` ramp. */
-[data-sui] {
-    background-color: var(--color-sui-canvas);
-    color: var(--color-sui-body);
-
-    --color-accent: var(--color-sui-accent);
-    --color-accent-content: var(--color-sui-accent-ink);
-    --color-accent-foreground: var(--color-sui-ink-on-accent);
-}
-
-/* Dark tokens for both `.dark` (shared components like empty-state) and
-   `.dark [data-sui]` (workspace shell). Canonical `--color-ink-*` stays intact
-   so `text-ink-900 dark:text-ink-50` works identically everywhere. */
-.dark,
-.dark [data-sui] {
-    --color-sui-canvas: #0c0c0b;
-    --color-sui-surface: #141413;
-    --color-sui-well: #1b1b19;
-    --color-sui-hover: #222220;
-    --color-sui-hairline: #262623;
-    --color-sui-border: #353530;
-    --color-sui-border-strong: #7a7a72;
-
-    --color-sui-ink: #f4f4f1;
-    --color-sui-body: #c8c8c0;
-    --color-sui-muted: #9c9c94;
-    --color-sui-ink-secondary: #c8c8c0;
-    --color-sui-ink-disabled: #73736b;
-    --color-sui-ink-on-accent: #032219;
-
-    --color-sui-accent: #34d399;
-    --color-sui-accent-hover: #6ee7b7;
-    --color-sui-accent-soft: #072c21;
-    --color-sui-accent-softer: #092119;
-    --color-sui-accent-ink: #6ee7b7;
-
-    --color-sui-success: #34d399;
-    --color-sui-success-soft: #072c21;
-    --color-sui-warning: #fbbf24;
-    --color-sui-warning-soft: #291e07;
-    --color-sui-warning-ink: #fcd34d;
-    --color-sui-danger: #f87171;
-    --color-sui-danger-soft: #2b1313;
-    --color-sui-info: #60a5fa;
-
-    --color-sui-attention: #fbbf24;
-    --color-sui-attention-ink: #fcd34d;
-    --color-sui-attention-border: #f59e0b;
-    --color-sui-attention-wash: #291e07;
-    --color-sui-attention-badge: #78350f;
-    --color-sui-attention-badge-ink: #fde68a;
-
-    --color-sui-pastel-primary-wash: #072c21;
-    --color-sui-pastel-primary-ink: #6ee7b7;
-    --color-sui-pastel-secondary-wash: #222220;
-    --color-sui-pastel-secondary-ink: #c8c8c0;
-    --color-sui-pastel-info-wash: #10203a;
-    --color-sui-pastel-info-ink: #60a5fa;
-    --color-sui-pastel-success-wash: #072c21;
-    --color-sui-pastel-success-ink: #34d399;
-    --color-sui-pastel-warning-wash: #291e07;
-    --color-sui-pastel-warning-ink: #fbbf24;
-    --color-sui-pastel-danger-wash: #2b1313;
-    --color-sui-pastel-danger-ink: #f87171;
-
-    --shadow-soft-1: 0 1px 2px rgb(0 0 0 / 0.35);
-    --shadow-soft-2: 0 4px 14px -4px rgb(0 0 0 / 0.5);
-    --shadow-soft-3: 0 16px 36px -10px rgb(0 0 0 / 0.65);
-}
-
-.dark [data-sui] {
-    background-color: var(--color-sui-canvas);
-    color: var(--color-sui-body);
-
-    --color-accent: var(--color-sui-accent);
-    --color-accent-content: var(--color-sui-accent-ink);
-    --color-accent-foreground: var(--color-sui-ink-on-accent);
-}
-
-/* Always hide Alpine cloaked nodes regardless of utility display classes. */
-[x-cloak] {
-    display: none !important;
-}
-
-/* ==========================================================================
-   Base layer
-   ========================================================================== */
 
 @layer base {
-    *,
-    ::after,
-    ::before,
-    ::backdrop,
-    ::file-selector-button {
-        border-color: var(--color-ink-200, currentColor);
-    }
-
-    .dark *,
-    .dark ::after,
-    .dark ::before {
-        border-color: var(--color-ink-800, currentColor);
-    }
-
-    html {
-        scroll-behavior: smooth;
-        scroll-padding-top: 6rem;
-        -webkit-text-size-adjust: 100%;
-    }
-
-    body {
-        @apply bg-white text-ink-800 antialiased;
-        font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
-        text-rendering: optimizeLegibility;
-    }
-
-    .dark body {
-        @apply bg-ink-950 text-ink-200;
-    }
-
-    h1, h2, h3, h4 {
-        @apply text-ink-900 font-semibold tracking-tighter;
-        text-wrap: balance;
-    }
-
-    .dark h1, .dark h2, .dark h3, .dark h4 {
-        @apply text-ink-50;
-    }
-
-    p {
-        text-wrap: pretty;
-    }
-
-    :focus-visible {
-        @apply outline-2 outline-offset-2 outline-signal-700;
-    }
-
-    .dark :focus-visible {
-        @apply outline-signal-400;
-    }
-
-    [data-sui] :focus-visible {
-        @apply outline-2 outline-offset-2 outline-sui-accent;
-    }
-
-    ::selection {
-        @apply bg-signal-200 text-ink-900;
-    }
-
-    .dark ::selection {
-        @apply bg-signal-800 text-ink-50;
-    }
-
-    :root:not(.dark) {
-        color-scheme: light;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        html { scroll-behavior: auto; }
-        *, *::before, *::after {
-            animation-duration: 0.01ms !important;
-            animation-iteration-count: 1 !important;
-            transition-duration: 0.01ms !important;
-            scroll-behavior: auto !important;
-        }
-
-        [x-transition\:enter],
-        [x-transition\:leave] {
-            transition-duration: 0ms !important;
-        }
-    }
-}
-
-/* ==========================================================================
-   Theme switching
-   ========================================================================== */
-
-.theme-switching,
-.theme-switching *,
-.theme-switching *::before,
-.theme-switching *::after {
-    transition:
-        background-color 200ms var(--ease-soft),
-        border-color 200ms var(--ease-soft),
-        color 200ms var(--ease-soft),
-        fill 200ms var(--ease-soft),
-        stroke 200ms var(--ease-soft) !important;
-}
-
-/* ==========================================================================
-   Flux overrides
-   ========================================================================== */
-
-[data-flux-field]:not(ui-radio, ui-checkbox) {
-    @apply grid gap-2;
-}
-
-[data-flux-label] {
-    @apply !mb-0 !leading-tight;
-}
-
-input:focus[data-flux-control],
-textarea:focus[data-flux-control],
-select:focus[data-flux-control] {
-    @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
-}
-
-/* ==========================================================================
-   Editorial utilities
-   ========================================================================== */
-
-@utility eyebrow {
-    @apply font-mono text-2xs font-medium uppercase tracking-widest text-ink-500 dark:text-ink-400;
-}
-
-@utility hairline {
-    @apply h-px w-full bg-ink-200 dark:bg-ink-800;
-}
-
-@utility focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-700 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-signal-400 dark:focus-visible:ring-offset-ink-950;
-}
-
-@utility shell {
-    @apply mx-auto w-full max-w-6xl px-5 sm:px-8 lg:px-10;
-}
-
-@utility grid-field {
-    background-image:
-        linear-gradient(to right, var(--color-ink-200) 1px, transparent 1px),
-        linear-gradient(to bottom, var(--color-ink-200) 1px, transparent 1px);
-    background-size: 72px 72px;
-    mask-image: radial-gradient(ellipse 90% 55% at 50% 0%, #000 20%, transparent 100%);
-}
-
-.dark .grid-field,
-.dark.grid-field {
-    background-image:
-        linear-gradient(to right, var(--color-ink-800) 1px, transparent 1px),
-        linear-gradient(to bottom, var(--color-ink-800) 1px, transparent 1px);
-}
-
-@utility tag-pill {
-    @apply inline-flex items-center gap-1 rounded-xs border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-2xs font-medium text-ink-700 transition-colors hover:border-signal-500 hover:bg-signal-50 hover:text-signal-800 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-300 dark:hover:border-signal-500 dark:hover:bg-signal-950 dark:hover:text-signal-300;
-}
-
-@utility card-surface {
-    @apply rounded-lg border border-ink-200 bg-white transition-colors duration-200 dark:border-ink-800 dark:bg-ink-900;
-}
-
-/* ==========================================================================
-   Workspace primitives (`sui-*`) — restrained, architectural, high-contrast
-   ========================================================================== */
-
-@utility sui-card {
-    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
-}
-
-@utility sui-well {
-    @apply rounded-md border border-sui-hairline bg-sui-well;
-}
-
-@utility sui-focus {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sui-accent focus-visible:ring-offset-2 focus-visible:ring-offset-sui-surface;
-}
-
-@utility sui-label {
-    @apply font-mono text-2xs font-medium uppercase tracking-widest text-sui-muted;
-}
-
-@utility sui-row {
-    @apply px-5 py-row;
-}
-
-@utility sui-row-lg {
-    @apply px-5 py-4;
-}
-
-@utility sui-action {
-    @apply inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
-}
-
-@utility sui-hero {
-    /* Solid architectural dark header banner in light mode, elevated dark
-       surface with crisp top hairline in dark mode — no neon blur or halos. */
-    @apply rounded-xl border border-ink-800 bg-ink-900 text-ink-50 shadow-soft-1 dark:border-sui-border dark:bg-sui-surface dark:text-sui-ink;
-}
-
-@utility sui-nav {
-    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
-}
-
-@utility sui-sidenav {
-    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
-}
-
-@utility sui-sidenav-item {
-    @apply flex items-center gap-3 rounded-md px-2.5 py-2 text-sm font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
-}
-
-@utility sui-sidenav-item-active {
-    @apply bg-sui-accent-soft text-sui-accent-ink hover:bg-sui-accent-soft hover:text-sui-accent-ink;
-    box-shadow: inset 2px 0 0 0 var(--color-sui-accent);
-}
-
-@utility sui-sidenav-group {
-    @apply px-2.5 pb-2 pt-1 font-mono text-2xs font-medium uppercase tracking-widest text-sui-muted;
-}
-
-/* --- Form controls ------------------------------------------------------- */
-
-@utility sui-control {
-    @apply rounded-md border border-sui-border bg-sui-well px-3 py-2 text-sm text-sui-ink transition duration-150 ease-soft placeholder:text-sui-muted focus:border-sui-accent;
-}
-
-@utility sui-control-label {
-    @apply block text-sm font-medium text-sui-ink;
-}
-
-@utility sui-help {
-    @apply text-xs leading-normal text-sui-muted;
-}
-
-/* --- Filter pills -------------------------------------------------------- */
-
-@utility sui-tab {
-    @apply inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
-}
-
-@utility sui-tab-active {
-    @apply bg-sui-accent text-sui-ink-on-accent hover:bg-sui-accent-hover hover:text-sui-ink-on-accent;
-}
-
-/* --- Chips --------------------------------------------------------------- */
-
-@utility sui-chip {
-    @apply inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-mono text-2xs font-medium tabular-nums;
-}
-
-@utility sui-chip-warning {
-    @apply sui-chip border border-sui-attention-border/50 bg-sui-warning-soft text-sui-warning-ink;
-}
-
-@utility sui-chip-neutral {
-    @apply sui-chip border border-sui-hairline bg-sui-well text-sui-body;
-}
-
-@utility sui-chip-success {
-    @apply sui-chip border border-sui-success/25 bg-sui-success-soft text-sui-success;
-}
-
-/* --- Correction-type legend ---------------------------------------------- */
-
-@utility sui-type-spelling {
-    @apply sui-chip border border-red-300/70 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-300;
-}
-
-@utility sui-type-grammar {
-    @apply sui-chip border border-amber-300/70 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/50 dark:text-amber-300;
-}
-
-@utility sui-type-punctuation {
-    @apply sui-chip border border-orange-300/70 bg-orange-50 text-orange-800 dark:border-orange-500/30 dark:bg-orange-950/50 dark:text-orange-300;
-}
-
-@utility sui-type-style {
-    @apply sui-chip border border-violet-300/70 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-950/50 dark:text-violet-300;
-}
-
-@utility sui-type-clarity {
-    @apply sui-chip border border-sky-300/70 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-950/50 dark:text-sky-300;
-}
-
-@utility sui-type-tone {
-    @apply sui-chip border border-teal-300/70 bg-teal-50 text-teal-700 dark:border-teal-500/30 dark:bg-teal-950/50 dark:text-teal-300;
-}
-
-/* --- Role legend --------------------------------------------------------- */
-
-@utility sui-role-seller {
-    @apply border border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-300;
-}
-
-@utility sui-role-admin {
-    @apply border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-300;
-}
-
-/* --- Links, empty states & tables ---------------------------------------- */
-
-@utility sui-link {
-    @apply font-medium text-sui-accent-ink transition duration-150 ease-soft hover:text-sui-accent hover:underline hover:decoration-sui-accent/50 hover:underline-offset-2;
-}
-
-@utility sui-empty {
-    @apply px-6 py-16 text-center;
-}
-
-@utility sui-table-head {
-    @apply font-mono text-2xs font-medium uppercase tracking-widest text-sui-muted;
-}
-
-@utility sui-table-cell {
-    @apply text-sm tabular-nums text-sui-body;
-}
-
-/* ==========================================================================
-   Prose — styles the sanitised `body_html` output of MarkdownRenderer
-   ========================================================================== */
-
-.prose-editorial {
-    @apply text-base leading-relaxed text-ink-700 dark:text-ink-300;
-}
-
-.prose-editorial > * + * {
-    @apply mt-6;
-}
-
-.prose-editorial p {
-    @apply leading-relaxed;
-}
-
-.prose-editorial > p:first-of-type {
-    @apply text-lg text-ink-600 dark:text-ink-300;
-}
-
-.prose-editorial h2 {
-    @apply mt-14 mb-4 scroll-mt-28 text-2xl font-semibold tracking-tighter text-ink-900 dark:text-ink-50;
-}
-
-.prose-editorial h3 {
-    @apply mt-10 mb-3 scroll-mt-28 text-xl font-semibold tracking-tight text-ink-900 dark:text-ink-50;
-}
-
-.prose-editorial h2::before {
-    content: '##';
-    @apply mr-2 font-mono text-sm font-medium text-signal-600/70 select-none dark:text-signal-400/70;
-}
-
-.prose-editorial h3::before {
-    content: '###';
-    @apply mr-2 font-mono text-xs font-medium text-signal-600/60 select-none dark:text-signal-400/60;
-}
-
-.prose-editorial a {
-    @apply font-medium text-ink-900 underline decoration-signal-500 decoration-2 underline-offset-[3px] transition-colors hover:text-signal-700 hover:decoration-signal-700 dark:text-ink-50 dark:hover:text-signal-300;
-}
-
-.prose-editorial strong {
-    @apply font-semibold text-ink-900 dark:text-ink-50;
-}
-
-.prose-editorial em {
-    @apply italic;
-}
-
-.prose-editorial :where(p, li, blockquote) code {
-    @apply rounded-xs border border-ink-200 bg-ink-50 px-1.5 py-0.5 font-mono text-[0.85em] font-medium text-ink-800 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-200;
-}
-
-.prose-editorial ul {
-    @apply list-none space-y-2.5 pl-0;
-}
-
-.prose-editorial ul > li {
-    @apply relative pl-6;
-}
-
-.prose-editorial ul > li::before {
-    content: '▸';
-    @apply absolute left-0 font-mono text-signal-600 dark:text-signal-400;
-}
-
-.prose-editorial ol {
-    @apply list-none space-y-2.5 pl-0;
-    counter-reset: prose-ol;
-}
-
-.prose-editorial ol > li {
-    @apply relative pl-8 font-normal;
-    counter-increment: prose-ol;
-}
-
-.prose-editorial ol > li::before {
-    content: counter(prose-ol) '.';
-    @apply absolute left-0 w-5 text-right font-mono text-sm font-medium text-signal-700 dark:text-signal-400;
-}
-
-.prose-editorial blockquote {
-    @apply border-l-2 border-signal-600 pl-5 text-base text-ink-700 dark:border-signal-400 dark:text-ink-300;
-}
-
-.prose-editorial blockquote p {
-    @apply m-0;
-}
-
-.prose-editorial hr {
-    @apply my-12 border-0 border-t border-ink-200 dark:border-ink-800;
-}
-
-.prose-editorial pre {
-    @apply relative my-8 overflow-x-auto rounded-lg border border-ink-200 bg-ink-50 p-5 font-mono text-sm leading-relaxed dark:border-ink-800 dark:bg-ink-900;
-    tab-size: 4;
-}
-
-.prose-editorial pre code {
-    @apply block bg-transparent p-0 font-mono text-[0.8125rem] text-ink-800 dark:text-ink-200;
-    white-space: pre;
-}
-
-.prose-editorial pre[data-language]::before {
-    content: attr(data-language);
-    @apply absolute right-3 top-2.5 font-mono text-2xs font-medium uppercase tracking-wider text-ink-500 dark:text-ink-400;
-}
-
-.prose-editorial table {
-    @apply w-full border-collapse text-sm;
-}
-
-.prose-editorial th {
-    @apply border-b border-ink-300 px-3 py-2 text-left font-mono text-2xs uppercase tracking-wider text-ink-600 dark:border-ink-700 dark:text-ink-300;
-}
-
-.prose-editorial td {
-    @apply border-b border-ink-200 px-3 py-2 dark:border-ink-800;
-}
-
-.prose-editorial img {
-    @apply my-6 max-w-full rounded-lg border border-ink-200 dark:border-ink-800;
-}
-
-/* --- Table of contents -------------------------------------------------- */
-
-.toc-link {
-    @apply block border-l-2 border-transparent py-1 pl-4 text-sm text-ink-600 transition-colors hover:border-signal-500 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100;
-}
-
-.toc-link[data-active='true'] {
-    @apply border-signal-600 font-medium text-signal-700 dark:border-signal-400 dark:text-signal-300;
-}
-
-.toc-link[data-depth='3'] {
-    @apply pl-7 text-xs;
-}
-
-/* ==========================================================================
-   Reading progress
-   ========================================================================== */
-
-.reading-progress {
-    @apply fixed left-0 top-0 z-50 h-0.5 origin-left bg-signal-600 dark:bg-signal-400;
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    min-height: 100vh;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  code, pre, kbd, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+@layer components {
+  .df-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 0.875rem;
+    box-shadow: var(--shadow-card);
+  }
+
+  .df-card-hover {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 220ms ease;
+  }
+
+  .df-card-hover:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-lift);
+  }
+
+  .df-input {
     width: 100%;
-    transform: scaleX(var(--progress, 0));
-    transition: transform 80ms linear;
-    will-change: transform;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .reading-progress { transition: none; }
-}
-
-/* ==========================================================================
-   Reveal-on-scroll — subtle one-shot entrance
-   ========================================================================== */
-
-[data-reveal] {
-    opacity: 0;
-    transform: translateY(8px);
-    transition: opacity 400ms var(--ease-out-quint), transform 400ms var(--ease-out-quint);
-}
-
-[data-reveal][data-visible='true'] {
-    opacity: 1;
-    transform: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    [data-reveal] { opacity: 1; transform: none; transition: none; }
-}
-
-/* ==========================================================================
-   Handcrafted 3D Depth — Isometric Architecture Blueprint, Depth Cards & Sheets
-   Pure CSS preserve-3d with reduced-motion and print fallbacks; zero WebGL bloat.
-   ========================================================================== */
-
-.blueprint-3d-stage {
-    perspective: 1100px;
-}
-
-.blueprint-3d-stack {
-    position: relative;
-    width: 15.5rem;
-    height: 7.25rem;
-    transform-style: preserve-3d;
-    transform: rotateX(54deg) rotateZ(-32deg);
-    transition: transform 350ms var(--ease-out-quint);
-}
-
-.blueprint-3d-plane {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
     border-radius: 0.625rem;
-    padding: 0.875rem 1rem;
-    border: 1px solid var(--color-ink-300);
-    background: rgb(255 255 255 / 0.94);
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.8),
-        -10px 14px 24px -12px rgb(15 15 14 / 0.16);
-    backface-visibility: hidden;
-    transition:
-        transform 280ms var(--ease-out-quint),
-        border-color 180ms ease,
-        box-shadow 280ms var(--ease-out-quint);
-    cursor: pointer;
+    border: 1px solid var(--border-hairline);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .df-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .df-input::placeholder {
+    color: var(--text-muted);
+  }
 }
 
-.dark .blueprint-3d-plane {
-    border-color: var(--color-ink-700);
-    background: rgb(20 20 19 / 0.94);
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.06),
-        -12px 18px 28px -12px rgb(0 0 0 / 0.6);
+/* Pure-CSS 3D Isometric Systems Stack */
+.blueprint-stage {
+  perspective: 1100px;
 }
 
-.blueprint-3d-plane--0 {
-    transform: translateZ(48px);
+.blueprint-stack {
+  transform-style: preserve-3d;
+  transform: rotateX(14deg) rotateY(-12deg);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.blueprint-3d-plane--1 {
-    transform: translateZ(0px);
+.blueprint-stage:hover .blueprint-stack {
+  transform: rotateX(6deg) rotateY(-5deg);
 }
 
-.blueprint-3d-plane--2 {
-    transform: translateZ(-48px);
+.blueprint-layer {
+  transform-style: preserve-3d;
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
 }
 
-.blueprint-3d-plane--0[data-active='true'],
-.blueprint-3d-plane--0:hover {
-    transform: translateZ(62px) translateX(-4px);
-    border-color: var(--color-signal-600);
+.blueprint-stage:hover .blueprint-layer-top {
+  transform: translateZ(26px);
 }
 
-.blueprint-3d-plane--1[data-active='true'],
-.blueprint-3d-plane--1:hover {
-    transform: translateZ(14px) translateX(-4px);
-    border-color: var(--color-signal-600);
+.blueprint-stage:hover .blueprint-layer-mid {
+  transform: translateZ(12px);
 }
 
-.blueprint-3d-plane--2[data-active='true'],
-.blueprint-3d-plane--2:hover {
-    transform: translateZ(-34px) translateX(-4px);
-    border-color: var(--color-signal-600);
+/* Editorial Markdown Prose */
+.df-prose {
+  color: var(--text-primary);
+  line-height: 1.78;
+  font-size: 1.02rem;
 }
 
-.dark .blueprint-3d-plane[data-active='true'],
-.dark .blueprint-3d-plane:hover {
-    border-color: var(--color-signal-400);
-    box-shadow:
-        inset 0 1px 0 rgb(52 211 153 / 0.16),
-        -14px 22px 32px -12px rgb(0 0 0 / 0.72);
+.df-prose h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-top: 2.25rem;
+  margin-bottom: 0.85rem;
+  scroll-margin-top: 5.5rem;
 }
 
-@media (max-width: 420px), (prefers-reduced-motion: reduce) {
-    .blueprint-3d-stage {
-        height: auto;
-        perspective: none;
-    }
-
-    .blueprint-3d-stack {
-        width: 100%;
-        height: auto;
-        transform: none;
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-    }
-
-    .blueprint-3d-plane,
-    .blueprint-3d-plane--0,
-    .blueprint-3d-plane--1,
-    .blueprint-3d-plane--2,
-    .blueprint-3d-plane--0[data-active='true'],
-    .blueprint-3d-plane--1[data-active='true'],
-    .blueprint-3d-plane--2[data-active='true'],
-    .blueprint-3d-plane:hover {
-        position: static;
-        transform: none;
-        box-shadow: none;
-    }
+.df-prose h3 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-top: 1.75rem;
+  margin-bottom: 0.6rem;
+  scroll-margin-top: 5.5rem;
 }
 
-/* Tactile micro-perspective cards (clamped ±2.5° via JS on fine pointers only) */
-[data-depth-card] {
-    transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
-    transform-style: preserve-3d;
-    transition:
-        transform 260ms var(--ease-out-quint),
-        border-color 180ms ease,
-        box-shadow 220ms ease;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65);
+.df-prose p {
+  margin-bottom: 1.15rem;
+  color: var(--text-secondary);
 }
 
-.dark [data-depth-card] {
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+.df-prose ul, .df-prose ol {
+  margin-bottom: 1.15rem;
+  padding-left: 1.4rem;
+  color: var(--text-secondary);
 }
 
-[data-depth-card][data-depth-active='true'] {
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.8),
-        0 14px 28px -16px rgb(15 15 14 / 0.18);
+.df-prose ul { list-style-type: disc; }
+.df-prose ol { list-style-type: decimal; }
+.df-prose li { margin-bottom: 0.4rem; }
+
+.df-prose pre {
+  background-color: #0d1117;
+  color: #e6edf3;
+  padding: 1rem 1.25rem;
+  border-radius: 0.75rem;
+  overflow-x: auto;
+  margin: 1.4rem 0;
+  font-size: 0.85rem;
+  line-height: 1.65;
+  border: 1px solid #1f2937;
 }
 
-.dark [data-depth-card][data-depth-active='true'] {
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.09),
-        0 16px 32px -14px rgb(0 0 0 / 0.6);
+.df-prose :not(pre) > code {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 0.375rem;
+  padding: 0.12rem 0.4rem;
+  font-size: 0.85em;
+  color: var(--text-primary);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    [data-depth-card] {
-        transform: none !important;
-        transition: none;
-    }
+.df-prose blockquote {
+  border-left: 3px solid var(--accent);
+  padding: 0.4rem 0 0.4rem 1.1rem;
+  margin: 1.4rem 0;
+  color: var(--text-secondary);
+  background-color: var(--bg-subtle);
+  border-radius: 0 0.5rem 0.5rem 0;
 }
 
-/* Layered paper elevation for formal documents (Resume & Sequential Invoices) */
-.sheet-3d {
-    position: relative;
-    box-shadow:
-        0 1px 2px rgb(15 15 14 / 0.06),
-        0 16px 36px -18px rgb(15 15 14 / 0.16);
+.df-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.dark .sheet-3d {
-    box-shadow:
-        0 1px 2px rgb(0 0 0 / 0.4),
-        0 20px 44px -18px rgb(0 0 0 / 0.65);
+.df-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.4rem 0;
+  font-size: 0.9rem;
 }
 
-.sheet-3d::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    border: 1px solid var(--color-ink-200);
-    background: var(--color-ink-50);
-    transform: translate(6px, 6px);
-    pointer-events: none;
+.df-prose th, .df-prose td {
+  border: 1px solid var(--border-hairline);
+  padding: 0.55rem 0.75rem;
+  text-align: left;
 }
 
-.dark .sheet-3d::before {
-    border-color: var(--color-ink-800);
-    background: var(--color-ink-900);
+.df-prose th {
+  background-color: var(--bg-subtle);
+  font-weight: 600;
 }
 
 @media print {
-    .sheet-3d {
-        box-shadow: none !important;
-        border: 0 !important;
-    }
-
-    .sheet-3d::before {
-        display: none !important;
-    }
+  .no-print { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .df-card { box-shadow: none !important; border-color: #ddd !important; }
 }

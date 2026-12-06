@@ -5,8 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ $order->invoice_number }} — {{ $brandName }}</title>
     @if (! $isDownload)
-        @include('partials.theme-boot')
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        <script>
+            (function () {
+                try {
+                    var t = localStorage.getItem('devfolio_theme');
+                    var dark = t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                    document.documentElement.classList.toggle('dark', dark);
+                } catch (e) {}
+            })();
+        </script>
+        @vite(['resources/css/app.css'])
     @else
         <style>
             body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1c1917; background: #ffffff; margin: 0; padding: 32px; }

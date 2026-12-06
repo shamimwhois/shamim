@@ -37,6 +37,11 @@ readonly class PostMetrics
         return self::fromScope($author->id, publishedOnly: false);
     }
 
+    public static function forAll(): self
+    {
+        return self::fromScope(null, publishedOnly: false);
+    }
+
     /**
      * Build cached metrics across published site content for public surfaces.
      *

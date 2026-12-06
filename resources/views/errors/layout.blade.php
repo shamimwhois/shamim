@@ -119,7 +119,7 @@
             <div class="actions">
                 <a class="btn btn-primary" href="{{ url('/') }}">{{ __('Back to home') }}</a>
                 @auth
-                    <a class="btn" href="{{ route(auth()->user()->dashboardRoute()) }}">{{ __('Open workspace') }}</a>
+                    <a class="btn" href="{{ url(match (auth()->user()->role) { \App\Enums\AccountRole::Admin => '/admin', \App\Enums\AccountRole::Seller => '/seller', default => '/dashboard' }) }}">{{ __('Open workspace') }}</a>
                 @endauth
                 <button type="button" class="btn" onclick="window.history.length > 1 ? window.history.back() : window.location.assign('/')">
                     {{ __('Go back') }}

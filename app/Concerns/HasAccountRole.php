@@ -32,6 +32,11 @@ trait HasAccountRole
         return $this->role;
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->role === AccountRole::Admin;
+    }
+
     /**
      * Get the plan attached to the account's role.
      */
