@@ -50,6 +50,7 @@
 <flux:modal
     :name="$name"
     :show="$showOnError ? $errors->isNotEmpty() : false"
+    :aria-labelledby="$headingId"
     focusable
     {{ $attributes->merge(['class' => $widths[$maxWidth] ?? $widths['lg']]) }}
 >

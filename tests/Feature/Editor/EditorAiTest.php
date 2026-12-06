@@ -55,14 +55,20 @@ test('the capabilities endpoint reports an unconfigured site honestly', function
         ->assertJsonPath('images', false);
 });
 
-test('the capabilities endpoint reports a configured site', function () {
+test('the capabilities endpoint reports a configured site for publishing accounts', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->getJson(route('editor.ai.capabilities'))
         ->assertOk()
         ->assertJsonPath('configured', true)
         ->assertJsonPath('images', true);
+
+    $this->actingAs(User::factory()->create())
+        ->getJson(route('editor.ai.capabilities'))
+        ->assertOk()
+        ->assertJsonPath('configured', false)
+        ->assertJsonPath('images', false);
 });
 
 test('the capabilities endpoint ships every category, tone and correction type', function () {
@@ -172,7 +178,7 @@ test('the correct endpoint returns mapped corrections', function () {
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => $text])
         ->assertOk();
 
@@ -208,7 +214,7 @@ test('the correct endpoint repairs offsets the model got wrong', function () {
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => $text])
         ->assertOk();
 
@@ -235,7 +241,7 @@ test('the correct endpoint drops corrections it cannot place in the text', funct
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => 'A clean sentence.'])
         ->assertOk();
 
@@ -261,7 +267,7 @@ test('the correct endpoint drops a no-op correction', function () {
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => 'same text'])
         ->assertOk();
 
@@ -286,7 +292,7 @@ test('the correct endpoint drops a correction with an unknown type', function ()
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => 'word here'])
         ->assertOk();
 
@@ -322,7 +328,7 @@ test('the correct endpoint orders mechanical fixes ahead of judgement calls', fu
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => $text])
         ->assertOk();
 
@@ -335,7 +341,7 @@ test('the correct endpoint passes the requested types to the agent', function ()
 
     Ai::fakeAgent(CopyEditorAgent::class, [['corrections' => []]]);
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), [
             'text' => 'Some text to review.',
             'types' => ['spelling', 'grammar'],
@@ -377,7 +383,7 @@ test('the agent interpolates its suggestion cap instead of leaving a placeholder
 test('the correct endpoint rejects an unknown correction type', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), [
             'text' => 'Some text.',
             'types' => ['nonsense'],
@@ -389,7 +395,7 @@ test('the correct endpoint rejects an unknown correction type', function () {
 test('the correct endpoint rejects text that is too short', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => 'a'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('text');
@@ -398,7 +404,7 @@ test('the correct endpoint rejects text that is too short', function () {
 test('the correct endpoint rejects text beyond the length cap', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), [
             'text' => str_repeat('a', 20001),
         ])
@@ -423,7 +429,7 @@ test('the generate endpoint returns a draft for the requested category', functio
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'blog-post',
             'tone' => 'professional',
@@ -446,7 +452,7 @@ test('the generate endpoint clamps a word count above the category maximum', fun
 
     [$min, $max] = ContentCategory::SocialPost->wordRange();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'social-post',
             'subject' => 'A launch announcement',
@@ -469,7 +475,7 @@ test('the generate endpoint accepts a word count at the category minimum', funct
 
     [$min] = ContentCategory::SocialPost->wordRange();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'social-post',
             'subject' => 'A launch announcement',
@@ -481,7 +487,7 @@ test('the generate endpoint accepts a word count at the category minimum', funct
 test('the generate endpoint requires a source text when rewriting', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'rewrite',
             'subject' => '',
@@ -498,7 +504,7 @@ test('the generate endpoint accepts a rewrite with source text and no subject', 
         ['title' => 'T', 'summary' => 'S', 'body' => 'Rewritten.'],
     ]);
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'rewrite',
             'subject' => '',
@@ -511,7 +517,7 @@ test('the generate endpoint accepts a rewrite with source text and no subject', 
 test('the generate endpoint requires a subject for every non-rewrite category', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'blog-post',
             'subject' => '',
@@ -523,7 +529,7 @@ test('the generate endpoint requires a subject for every non-rewrite category', 
 test('the generate endpoint rejects an unknown category', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'interpretive-dance',
             'subject' => 'Something',
@@ -535,7 +541,7 @@ test('the generate endpoint rejects an unknown category', function () {
 test('the generate endpoint rejects an unknown tone', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.generate'), [
             'category' => 'blog-post',
             'subject' => 'Something',
@@ -568,7 +574,7 @@ test('the image prompt endpoint refines an idea', function () {
         ],
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image-prompt'), [
             'idea' => 'a mug',
             'context' => 'A post about slow mornings.',
@@ -584,7 +590,7 @@ test('the image prompt endpoint refines an idea', function () {
 test('the image prompt endpoint rejects an idea that is too short', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image-prompt'), ['idea' => 'ab'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('idea');
@@ -604,7 +610,7 @@ test('the image endpoint stores the generated image and returns markdown', funct
         base64_encode('fake-png-bytes'),
     ]);
 
-    $response = $this->actingAs(User::factory()->create())
+    $response = $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image'), [
             'prompt' => 'A ceramic mug on a linen cloth.',
             'alt_text' => 'A ceramic mug.',
@@ -624,7 +630,7 @@ test('the image endpoint stores the generated image and returns markdown', funct
 test('the image endpoint reports an unconfigured provider as a 503', function () {
     config(['ai.editor.images_enabled' => true, 'ai.providers.openai.key' => null]);
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image'), ['prompt' => 'A ceramic mug.'])
         ->assertStatus(503)
         ->assertJsonPath('reason', 'not_configured');
@@ -634,7 +640,7 @@ test('the image endpoint refuses when image generation is disabled', function ()
     configureAiProvider();
     config(['ai.editor.images_enabled' => false]);
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image'), ['prompt' => 'A ceramic mug.'])
         ->assertStatus(503)
         ->assertJsonPath('reason', 'not_configured');
@@ -643,7 +649,7 @@ test('the image endpoint refuses when image generation is disabled', function ()
 test('the image endpoint rejects an unsupported size', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image'), [
             'prompt' => 'A ceramic mug.',
             'size' => '42x42',
@@ -655,7 +661,7 @@ test('the image endpoint rejects an unsupported size', function () {
 test('the image endpoint rejects a missing prompt', function () {
     configureAiProvider();
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.image'), [])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('prompt');
@@ -668,7 +674,7 @@ test('the image endpoint rejects a missing prompt', function () {
 */
 
 test('every AI endpoint reports a 503 with a clear reason when unconfigured', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->seller()->create();
 
     $this->actingAs($user)
         ->postJson(route('editor.ai.correct'), ['text' => 'Some text here.'])
@@ -697,7 +703,7 @@ test('every AI endpoint reports a 503 with a clear reason when unconfigured', fu
 test('an unconfigured failure never reaches the provider', function () {
     Ai::fakeAgent(CopyEditorAgent::class, [['corrections' => []]]);
 
-    $this->actingAs(User::factory()->create())
+    $this->actingAs(User::factory()->seller()->create())
         ->postJson(route('editor.ai.correct'), ['text' => 'Some text here.'])
         ->assertStatus(503);
 
@@ -709,4 +715,15 @@ test('every AI endpoint is closed to an unauthenticated visitor', function () {
     $this->postJson(route('editor.ai.generate'), ['category' => 'blog-post', 'subject' => 'x'])->assertUnauthorized();
     $this->postJson(route('editor.ai.image-prompt'), ['idea' => 'a mug'])->assertUnauthorized();
     $this->postJson(route('editor.ai.image'), ['prompt' => 'A mug.'])->assertUnauthorized();
+});
+
+test('paid AI endpoints are closed to standard user accounts without publish permission', function () {
+    configureAiProvider();
+
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->postJson(route('editor.ai.correct'), ['text' => 'Some text.'])->assertForbidden();
+    $this->actingAs($user)->postJson(route('editor.ai.generate'), ['category' => 'blog-post', 'subject' => 'x'])->assertForbidden();
+    $this->actingAs($user)->postJson(route('editor.ai.image-prompt'), ['idea' => 'a mug'])->assertForbidden();
+    $this->actingAs($user)->postJson(route('editor.ai.image'), ['prompt' => 'A mug.'])->assertForbidden();
 });

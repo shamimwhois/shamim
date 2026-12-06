@@ -17,6 +17,7 @@ test('profile information can be updated', function () {
     $response = Livewire::test('pages::settings.profile')
         ->set('name', 'Test User')
         ->set('email', 'test@example.com')
+        ->set('current_password', 'password')
         ->call('updateProfileInformation');
 
     $response->assertHasNoErrors();
@@ -26,6 +27,20 @@ test('profile information can be updated', function () {
     expect($user->name)->toEqual('Test User');
     expect($user->email)->toEqual('test@example.com');
     expect($user->email_verified_at)->toBeNull();
+});
+
+test('changing email requires the current password', function () {
+    $user = User::factory()->create(['email' => 'original@example.com']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.profile')
+        ->set('name', $user->name)
+        ->set('email', 'hijacked@example.com')
+        ->call('updateProfileInformation')
+        ->assertHasErrors(['current_password']);
+
+    expect($user->refresh()->email)->toEqual('original@example.com');
 });
 
 test('email verification status is unchanged when email address is unchanged', function () {

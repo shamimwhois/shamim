@@ -3,7 +3,6 @@
 use App\Data\PostMetrics;
 use App\Enums\AccountRole;
 use App\Enums\CommentStatus;
-use App\Enums\PostStatus;
 use App\Models\Comment;
 use App\Models\Post;
 use App\Support\Seo;
@@ -15,21 +14,6 @@ use Livewire\Component;
 
 /**
  * Dashboard overview — the author workspace.
- *
- * `/dashboard` is the user role's home and the shared author workspace. It is
- * also the safe landing spot for every authenticated account, so it forwards a
- * seller or an admin to the dashboard their role owns:
- *
- *   user   → renders the author workspace below
- *   seller → redirects to `/seller/dashboard`
- *   admin  → redirects to `/admin/dashboard`
- *
- * The redirect is a real HTTP redirect rather than a conditional render so the
- * URL always names what is on screen, and so the sidebar's active state and
- * browser history both stay honest.
- *
- * Every number on this page is computed from persisted data — no analytics
- * service, no sampling, no external dependency that can be wrong.
  */
 new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Component
 {
@@ -38,7 +22,6 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
         $role = auth()->user()->accountRole();
 
         if ($role !== AccountRole::User) {
-            /* Only redirect to a dashboard that is actually registered. */
             $routeName = $role->dashboardRoute();
 
             if (app('router')->has($routeName)) {
@@ -55,9 +38,6 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
         ]);
     }
 
-    /**
-     * Aggregate content metrics for the signed-in author.
-     */
     #[Computed]
     public function metrics(): PostMetrics
     {
@@ -65,7 +45,10 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
     }
 
     /**
-     * The most recent comments awaiting moderation.
+     * Most recent comments awaiting moderation on THIS author's active posts.
+     *
+     * Scoped via `whereHas('post', ...)` so neither other authors' pending
+     * comments nor orphaned comments on soft-deleted posts can leak or 500.
      *
      * @return Collection<int, Comment>
      */
@@ -74,7 +57,8 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
     {
         return Comment::query()
             ->pending()
-            ->with(['post', 'user'])
+            ->whereHas('post', fn ($query) => $query->authoredBy(auth()->user()))
+            ->with(['post:id,title,slug', 'user:id,name'])
             ->latest()
             ->limit(5)
             ->get();
@@ -83,9 +67,6 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
     /**
      * Recently edited posts, drafts first.
      *
-     * `orderByRaw` puts unpublished work at the top: a draft you touched
-     * yesterday needs attention more than a post published last month.
-     *
      * @return Collection<int, Post>
      */
     #[Computed]
@@ -93,7 +74,8 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
     {
         return Post::query()
             ->authoredBy(auth()->user())
-            ->with('category')
+            ->cardColumns()
+            ->with('category:id,name,slug')
             ->withCount(['comments' => fn ($query) => $query->approved()])
             ->orderByRaw("case when status = 'draft' then 0 else 1 end")
             ->orderByDesc('updated_at')
@@ -111,6 +93,7 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
     {
         return Post::query()
             ->authoredBy(auth()->user())
+            ->cardColumns()
             ->whereHas('comments', fn ($query) => $query->where('status', CommentStatus::Pending))
             ->withCount(['comments as pending_count' => fn ($query) => $query->where('status', CommentStatus::Pending)])
             ->orderByDesc('pending_count')
@@ -129,53 +112,54 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
         return Post::query()
             ->authoredBy(auth()->user())
             ->published()
+            ->cardColumns()
             ->orderByDesc('view_count')
             ->limit(5)
             ->get();
     }
 
     /**
-     * Publishing activity: posts published per week for the last twelve
-     * weeks, oldest first.
-     *
-     * Twelve buckets, because a quarter of weekly history is long enough to
-     * show a trend and short enough that every bucket is meaningful for an
-     * author who publishes a handful of times a month. A count per week
-     * rather than per day for the same reason: daily buckets would be
-     * almost entirely zero, and a chart of zeroes is noise.
+     * Publishing activity: posts published per week for the last 12 weeks,
+     * fetched in a single range query rather than 12 COUNT queries.
      *
      * @return array{series: array<int, int>, labels: array<int, string>}
      */
     #[Computed]
     public function publishActivity(): array
     {
-        $series = [];
+        $start = now()->startOfWeek()->subWeeks(11);
+        $end = now()->endOfWeek();
+
+        $timestamps = Post::query()
+            ->authoredBy(auth()->user())
+            ->published()
+            ->whereBetween('published_at', [$start, $end])
+            ->pluck('published_at');
+
+        $buckets = array_fill(0, 12, 0);
         $labels = [];
 
-        $start = now()->startOfWeek()->subWeeks(11);
-
         for ($week = 0; $week < 12; $week++) {
-            $weekStart = $start->copy()->addWeeks($week);
-
-            $series[] = Post::query()
-                ->authoredBy(auth()->user())
-                ->published()
-                ->whereBetween('published_at', [$weekStart, $weekStart->copy()->endOfWeek()])
-                ->count();
-
-            $labels[] = $weekStart->format('M j');
+            $labels[$week] = $start->copy()->addWeeks($week)->format('M j');
         }
 
-        return ['series' => $series, 'labels' => $labels];
+        foreach ($timestamps as $publishedAt) {
+            if ($publishedAt === null) {
+                continue;
+            }
+
+            $weekIndex = (int) $start->diffInWeeks($publishedAt->startOfWeek());
+
+            if ($weekIndex >= 0 && $weekIndex < 12) {
+                $buckets[$weekIndex]++;
+            }
+        }
+
+        return ['series' => $buckets, 'labels' => $labels];
     }
 
     /**
-     * The task list: work this account can act on right now.
-     *
-     * Derived, never typed. Each row names a real queue with a real route,
-     * so the list is a reading of the database rather than a to-do somebody
-     * has to remember to maintain. Rows are ordered by how loudly they
-     * matter: comments waiting on readers first, unfinished drafts second.
+     * Actionable tasks derived from real database queues.
      *
      * @return array<int, array{label: string, meta: string, href: string, icon: string, tone: string}>
      */
@@ -211,7 +195,7 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
         if ($pending === 0 && $drafts === 0 && $this->metrics->publishedPosts === 0) {
             $tasks[] = [
                 'label' => __('Write your first post'),
-                'meta' => __('The workspace fills up once something is published'),
+                'meta' => __('Start a draft in the editor'),
                 'href' => route('dashboard.posts.create'),
                 'icon' => 'document-text',
                 'tone' => 'info',
@@ -224,31 +208,18 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
 
 <div>
     <x-app.ui.body>
-        {{-- ============================================================= --
-         | Welcome
-         |
-         | The Creative Tim hero. It is the page's one gradient surface and
-         | its one `h1`: the navbar crumb already names the workspace, so a
-         | second heading band above this would be a duplicate. The old
-         | `x-app.ui.header` is therefore gone from this page — the crumb
-         | does its job higher up, in the navbar, where CT puts it.
-         --}}
         <x-app.ui.welcome-card
             :level="1"
             eyebrow="Overview"
             :title="'Welcome back, '.Str::of(auth()->user()->name)->explode(' ')->first()"
             description="A snapshot of your writing: what is published, what is waiting, and what is getting read."
-            icon="sparkles"
+            icon="document-text"
         >
             <x-slot:actions>
-                {{-- White rather than the accent, because the hero is dark:
-                     white on the #141e30 stop measures 14.9:1, and an
-                     indigo button on a navy gradient would read as one more
-                     gradient instead of as the action. --}}
                 <a
                     href="{{ route('dashboard.posts.create') }}"
                     wire:navigate
-                    class="sui-focus inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-ink-900 shadow-soft-2 transition duration-150 ease-soft hover:-translate-y-px hover:shadow-soft-3"
+                    class="sui-focus inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-soft-2 transition duration-150 ease-soft hover:-translate-y-px"
                 >
                     <flux:icon name="plus" class="size-4" />
                     {{ __('New post') }}
@@ -256,14 +227,6 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
             </x-slot:actions>
         </x-app.ui.welcome-card>
 
-        {{-- ============================================================= --
-         | Metrics
-         |
-         | Tone is assigned per metric rather than per position, so a
-         | metric's colour survives a reordering of the grid. The
-         | moderation tile is the only one that reacts to its own value:
-         | a clear queue is a quiet tile, not an amber one.
-         --}}
         <section aria-labelledby="metrics-heading">
             <h2 id="metrics-heading" class="sr-only">{{ __('Content metrics') }}</h2>
 
@@ -323,36 +286,30 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
             </div>
         </section>
 
-        {{-- ============================================================= --
-         | Activity and tasks
-         |
-         | The two cards answer the two questions an author opens the
-         | dashboard with: "am I still shipping?" (the chart) and "what
-         | needs doing?" (the list). Both read from `published_at` and the
-         | comment queue, so neither can drift from the database.
-         --}}
+        @php
+            $activity = $this->publishActivity;
+        @endphp
+
         <div class="grid gap-6 xl:grid-cols-2">
             <x-app.ui.chart-card
                 :title="__('Publishing activity')"
                 :description="__('Posts published per week over the last twelve weeks.')"
-                :series="$this->publishActivity()['series']"
-                :labels="$this->publishActivity()['labels']"
+                :series="$activity['series']"
+                :labels="$activity['labels']"
                 :empty="__('Nothing published in the last twelve weeks yet.')"
             />
 
             <x-app.ui.task-list
                 :title="__('Up next')"
-                :description="__('Derived from your workspace, not typed in by hand.')"
-                :tasks="$this->tasks()"
+                :description="__('Open items across your posts and comment queue.')"
+                :tasks="$this->tasks"
             />
         </div>
 
         <div class="grid gap-6 xl:grid-cols-2">
-            {{-- ========================================================= --
-             | Moderation queue
-             --}}
             <x-app.ui.section
                 :title="__('Moderation queue')"
+                heading-id="queue-heading"
                 icon="shield-exclamation"
                 :tone="$this->metrics->pendingComments > 0 ? 'attention' : 'default'"
                 :padded="false"
@@ -368,32 +325,32 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
 
                 @if ($this->pendingComments->isEmpty())
                     <div class="sui-empty">
-                        <div class="mx-auto grid size-10 place-items-center rounded-full border border-emerald-200 bg-sui-success-soft text-sui-success">
+                        <div class="mx-auto grid size-10 place-items-center rounded-full border border-emerald-500/30 bg-sui-success-soft text-sui-success">
                             <flux:icon name="check" class="size-5" />
                         </div>
-                        <p class="mt-3 text-sm font-medium text-ink-700">{{ __('The queue is clear.') }}</p>
-                        <p class="mt-1 text-xs leading-normal text-ink-500">{{ __('Nothing is waiting for your review.') }}</p>
+                        <p class="mt-3 text-sm font-medium text-sui-ink">{{ __('The queue is clear.') }}</p>
+                        <p class="mt-1 text-xs leading-normal text-sui-muted">{{ __('Nothing is waiting for your review.') }}</p>
                     </div>
                 @else
                     <ul class="divide-y divide-sui-hairline">
                         @foreach ($this->pendingComments as $comment)
                             <li class="sui-row-lg">
                                 <div class="flex items-start gap-3">
-                                    <div class="grid size-7 shrink-0 place-items-center rounded-md border border-sui-hairline bg-sui-well text-2xs font-semibold text-ink-500">
+                                    <div aria-hidden="true" class="grid size-7 shrink-0 place-items-center rounded-md border border-sui-hairline bg-sui-well text-2xs font-semibold text-sui-muted">
                                         {{ Str::of($comment->user->name)->substr(0, 1)->upper() }}
                                     </div>
 
                                     <div class="min-w-0 flex-1">
-                                        <p class="text-xs font-medium text-ink-900">
+                                        <p class="text-xs font-medium text-sui-ink">
                                             {{ $comment->user->name }}
-                                            <span class="font-normal text-ink-400">{{ __('on') }}</span>
+                                            <span class="font-normal text-sui-muted">{{ __('on') }}</span>
                                             {{ Str::limit($comment->post->title, 42) }}
                                         </p>
-                                        <p class="mt-1.5 line-clamp-2 text-sm leading-normal text-ink-500">
+                                        <p class="mt-1.5 line-clamp-2 text-sm leading-normal text-sui-body">
                                             {{ $comment->body }}
                                         </p>
-                                        <p class="mt-2 text-2xs text-ink-500">
-                                            {{ $comment->created_at->diffForHumans() }}
+                                        <p class="mt-2 text-2xs text-sui-muted">
+                                            {{ $comment->created_at?->diffForHumans() }}
                                         </p>
                                     </div>
                                 </div>
@@ -413,11 +370,9 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
                 @endif
             </x-app.ui.section>
 
-            {{-- ========================================================= --
-             | Recently edited
-             --}}
             <x-app.ui.section
                 :title="__('Recently edited')"
+                heading-id="recent-heading"
                 icon="pencil-square"
                 :padded="false"
                 aria-labelledby="recent-heading"
@@ -434,10 +389,10 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
 
                 @if ($this->recentPosts->isEmpty())
                     <div class="sui-empty">
-                        <div class="mx-auto grid size-10 place-items-center rounded-md border border-sui-hairline bg-sui-well text-ink-400">
+                        <div class="mx-auto grid size-10 place-items-center rounded-md border border-sui-hairline bg-sui-well text-sui-muted">
                             <flux:icon name="document-text" class="size-5" />
                         </div>
-                        <p class="mt-3 text-sm font-medium text-ink-700">{{ __('No posts yet.') }}</p>
+                        <p class="mt-3 text-sm font-medium text-sui-ink">{{ __('No posts yet.') }}</p>
                         <flux:button class="mt-4" variant="primary" size="sm" :href="route('dashboard.posts.create')" icon="plus" wire:navigate>
                             {{ __('Write the first one') }}
                         </flux:button>
@@ -452,12 +407,12 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
                                     class="sui-row-lg flex items-center gap-4 transition duration-150 ease-soft hover:bg-sui-hover"
                                 >
                                     <div class="min-w-0 flex-1">
-                                        <p class="truncate text-sm font-medium text-ink-900">
+                                        <p class="truncate text-sm font-medium text-sui-ink">
                                             {{ $post->title }}
                                         </p>
-                                        <p class="mt-0.5 text-2xs text-ink-500">
+                                        <p class="mt-0.5 text-2xs text-sui-muted">
                                             {{ $post->category?->name ?? 'Uncategorised' }}
-                                            &middot; {{ __('updated') }} {{ $post->updated_at->diffForHumans() }}
+                                            &middot; {{ __('updated') }} {{ $post->updated_at?->diffForHumans() }}
                                         </p>
                                     </div>
 
@@ -472,28 +427,25 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
             </x-app.ui.section>
         </div>
 
-        {{-- ============================================================= --
-         | Most read
-         --}}
         @if ($this->topPosts->isNotEmpty())
-            <x-app.ui.section :title="__('Most read')" icon="eye" :padded="false" aria-labelledby="top-heading">
+            <x-app.ui.section :title="__('Most read')" heading-id="top-heading" icon="eye" :padded="false" aria-labelledby="top-heading">
                 <ol class="divide-y divide-sui-hairline">
                     @foreach ($this->topPosts as $index => $post)
                         <li class="sui-row-lg flex items-center gap-4">
-                            <span class="w-6 shrink-0 text-2xs tabular-nums text-ink-500">
+                            <span class="w-6 shrink-0 font-mono text-2xs tabular-nums text-sui-muted">
                                 {{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}
                             </span>
 
                             <a
                                 href="{{ route('blog.show', $post) }}"
                                 target="_blank"
-                                rel="noopener"
-                                class="min-w-0 flex-1 truncate text-sm text-ink-700 transition duration-150 ease-soft hover:text-sui-accent-ink"
+                                rel="noopener noreferrer"
+                                class="min-w-0 flex-1 truncate text-sm text-sui-ink transition duration-150 ease-soft hover:text-sui-accent-ink"
                             >
                                 {{ $post->title }}
                             </a>
 
-                            <span class="shrink-0 text-2xs tabular-nums text-ink-600">
+                            <span class="shrink-0 font-mono text-2xs tabular-nums text-sui-muted">
                                 {{ number_format($post->view_count) }}
                             </span>
                         </li>
@@ -502,12 +454,10 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
             </x-app.ui.section>
         @endif
 
-        {{-- ============================================================= --
-         | Posts needing moderation, grouped by post
-         --}}
         @if ($this->postsNeedingModeration->isNotEmpty())
             <x-app.ui.section
                 :title="__('Posts with comments waiting')"
+                heading-id="by-post-heading"
                 icon="chat-bubble-left-right"
                 tone="attention"
                 aria-labelledby="by-post-heading"
@@ -518,7 +468,7 @@ new #[Layout('layouts::app.dashboard')] #[Title('Dashboard')] class extends Comp
                             <a
                                 href="{{ route('dashboard.comments', ['post' => $post->id]) }}"
                                 wire:navigate
-                                class="min-w-0 truncate text-sm text-ink-700 transition duration-150 ease-soft hover:text-sui-accent-ink"
+                                class="min-w-0 truncate text-sm text-sui-ink transition duration-150 ease-soft hover:text-sui-accent-ink"
                             >
                                 {{ $post->title }}
                             </a>

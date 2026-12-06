@@ -9,4 +9,4 @@
      */
 @endphp
 
-<x-app.ui.nav-crumb :label="__('Selling workspace')" />
+<x-app.ui.nav-crumb :label="__('Seller Studio')" />

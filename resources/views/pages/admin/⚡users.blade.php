@@ -1,46 +1,40 @@
 <?php
 
-use App\Enums\AccountPermission;
 use App\Enums\AccountRole;
 use App\Models\User;
 use App\Support\Seo;
+use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 /**
  * Admin account management.
- *
- * Lists every account and allows an admin to change a role. Two rules bound
- * what is possible here, and both are enforced on the server:
- *
- *   1. An actor may never assign a role above their own
- *      ({@see AccountRole::assignableBy()}) — that is how privilege escalation
- *      is prevented without a second permission.
- *   2. An actor may never change an account that is at least as privileged as
- *      themselves, so an admin cannot demote another admin.
- *
- * The role *picker* is filtered by rule 1, but the rule is re-checked in
- * `updateRole()`. The menu is a convenience; the check is the control.
  */
 new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Component
 {
-    /** Search term, reflected in the URL so a filtered list is shareable. */
+    use WithPagination;
+
     #[Url(as: 'q', except: '')]
     public string $search = '';
 
-    /** Role filter, `all` or an {@see AccountRole} value. */
     #[Url(as: 'role', except: 'all')]
     public string $roleFilter = 'all';
 
-    public function mount(): void
+    public function boot(): void
     {
         Gate::authorize('viewAny', User::class);
+    }
 
+    public function mount(): void
+    {
         app(Seo::class)->set([
             'title' => 'Users',
             'description' => 'Manage platform accounts and roles.',
@@ -48,35 +42,26 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
         ]);
     }
 
-    /**
-     * Reset to the first page whenever a filter changes.
-     *
-     * Without this, a filter that shrinks the result set below the current
-     * page leaves the user staring at an empty table.
-     */
     public function updatedSearch(): void
     {
+        $this->resetValidation();
         $this->resetPage();
     }
 
     public function updatedRoleFilter(): void
     {
+        $this->resetValidation();
         $this->resetPage();
     }
 
-    /**
-     * Clear all filters.
-     */
     public function clearFilters(): void
     {
         $this->search = '';
         $this->roleFilter = 'all';
+        $this->resetValidation();
         $this->resetPage();
     }
 
-    /**
-     * True when at least one filter is narrowing the list.
-     */
     #[Computed]
     public function hasFilters(): bool
     {
@@ -112,21 +97,19 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
     #[Computed]
     public function accounts(): LengthAwarePaginator
     {
-        return User::query()
-            ->when($this->search !== '', function ($query) {
-                $term = '%'.$this->search.'%';
+        $term = trim($this->search);
 
-                $query->where(fn ($inner) => $inner
-                    ->where('name', 'like', $term)
-                    ->orWhere('email', 'like', $term));
-            })
+        return User::query()
+            ->when($term !== '', fn ($query) => \App\Support\SqlLike::whereContains($query, ['name', 'email'], $term))
             ->when(
-                $this->roleFilter !== 'all',
+                $this->roleFilter !== 'all' && AccountRole::tryFrom($this->roleFilter) !== null,
                 fn ($query) => $query->where('role', $this->roleFilter),
             )
             ->orderByRaw("case role when 'admin' then 0 when 'seller' then 1 else 2 end")
             ->orderByDesc('created_at')
-            ->paginate(20);
+            ->orderByDesc('id')
+            ->paginate(20)
+            ->withQueryString();
     }
 
     /**
@@ -141,21 +124,15 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
     }
 
     /**
-     * Change an account's role.
-     *
-     * Authorises first, validates the target against the assignable set second,
-     * and only then writes. The order matters: authorisation failures are 403s,
-     * validation failures are field errors, and conflating them would leak
-     * which role values exist to an account that may not assign them.
+     * Change an account's role atomically with audit logging.
      */
     public function updateRole(int $userId, string $role): void
     {
         Gate::authorize('updateRole', User::class);
+        $this->resetValidation('role');
 
-        $target = User::query()->findOrFail($userId);
         $newRole = AccountRole::tryFrom($role);
-
-        $allowed = collect($this->assignableRoles())->pluck('value')->all();
+        $allowed = collect($this->assignableRoles)->pluck('value')->all();
 
         if ($newRole === null || ! in_array($role, $allowed, true)) {
             $this->addError('role', __('You cannot assign that role.'));
@@ -163,22 +140,73 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
             return;
         }
 
-        /* An admin must not be able to demote a peer or themselves. */
-        if ($target->accountRole()->isAtLeast(auth()->user()->accountRole())) {
+        $actor = auth()->user();
+
+        $updated = DB::transaction(function () use ($userId, $newRole, $actor): ?User {
+            $target = User::query()->lockForUpdate()->findOrFail($userId);
+
+            if ($target->accountRole()->isAtLeast($actor->accountRole())) {
+                return null;
+            }
+
+            $previousRole = $target->accountRole()->value;
+
+            $target->forceFill(['role' => $newRole])->save();
+
+            Log::info('Admin changed account role.', [
+                'actor_id' => $actor->id,
+                'target_user_id' => $target->id,
+                'from_role' => $previousRole,
+                'to_role' => $newRole->value,
+            ]);
+
+            return $target;
+        });
+
+        if ($updated === null) {
             $this->addError('role', __('You cannot change the role of this account.'));
 
             return;
         }
 
-        $target->update(['role' => $newRole]);
-
         unset($this->accounts, $this->roleCounts);
 
         Flux::toast(
             text: __(':name is now a :role.', [
-                'name' => $target->name,
+                'name' => $updated->name,
                 'role' => $newRole->label(),
             ]),
+            variant: 'success',
+        );
+    }
+
+    /**
+     * Delete a lower-privileged account via UserPolicy::delete.
+     */
+    public function deleteUser(int $userId): void
+    {
+        $target = User::query()->findOrFail($userId);
+
+        Gate::authorize('delete', $target);
+        $this->resetValidation('role');
+
+        $actor = auth()->user();
+        $name = $target->name;
+
+        DB::transaction(function () use ($target, $actor): void {
+            Log::info('Admin deleted account.', [
+                'actor_id' => $actor->id,
+                'deleted_user_id' => $target->id,
+                'deleted_role' => $target->accountRole()->value,
+            ]);
+
+            $target->delete();
+        });
+
+        unset($this->accounts, $this->roleCounts);
+
+        Flux::toast(
+            text: __('Removed :name.', ['name' => $name]),
             variant: 'success',
         );
     }
@@ -200,7 +228,7 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
             <div class="w-full lg:max-w-xs">
                 <label for="user-search" class="sr-only">{{ __('Search') }}</label>
                 <div class="relative">
-                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-400">
+                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sui-muted" aria-hidden="true">
                         <flux:icon name="magnifying-glass" class="size-4" />
                     </span>
 
@@ -208,7 +236,7 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
                         id="user-search"
                         type="search"
                         wire:model.live.debounce.300ms="search"
-                        :placeholder="__('Search name or email…')"
+                        placeholder="{{ __('Search name or email…') }}"
                         autocomplete="off"
                         class="sui-control w-full pl-9"
                     />
@@ -221,7 +249,7 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
                     wire:click="$set('roleFilter', 'all')"
                     @class(['sui-focus sui-tab', 'sui-tab-active' => $roleFilter === 'all'])
                 >
-                    {{ __('All') }} <span class="opacity-60 tabular-nums">{{ collect($this->roleCounts)->sum('count') }}</span>
+                    {{ __('All') }} <span class="opacity-70 tabular-nums">{{ collect($this->roleCounts)->sum('count') }}</span>
                 </button>
 
                 @foreach ($this->roleCounts as $row)
@@ -230,7 +258,7 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
                         wire:click="$set('roleFilter', '{{ $row['role']->value }}')"
                         @class(['sui-focus sui-tab', 'sui-tab-active' => $roleFilter === $row['role']->value])
                     >
-                        {{ $row['role']->label() }} <span class="opacity-60 tabular-nums">{{ $row['count'] }}</span>
+                        {{ $row['role']->label() }} <span class="opacity-70 tabular-nums">{{ $row['count'] }}</span>
                     </button>
                 @endforeach
 
@@ -247,7 +275,7 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
         </div>
 
         @error('role')
-            <div class="rounded-md border border-sui-danger/30 bg-sui-danger-soft px-4 py-3 text-sm text-sui-danger">
+            <div role="alert" class="rounded-md border border-sui-danger/30 bg-sui-danger-soft px-4 py-3 text-sm text-sui-danger">
                 {{ $message }}
             </div>
         @enderror
@@ -267,83 +295,114 @@ new #[Layout('layouts::admin.dashboard')] #[Title('Users')] class extends Compon
             </x-app.ui.empty-state>
         @else
             <div class="sui-card overflow-hidden">
-                <table class="w-full text-left">
-                    <thead class="border-b border-sui-hairline bg-sui-well">
-                        <tr>
-                            <th scope="col" class="px-5 py-3 sui-table-head">
-                                {{ __('Account') }}
-                            </th>
-                            <th scope="col" class="hidden px-5 py-3 sui-table-head sm:table-cell">
-                                {{ __('Joined') }}
-                            </th>
-                            <th scope="col" class="px-5 py-3 text-right sui-table-head">
-                                {{ __('Role') }}
-                            </th>
-                        </tr>
-                    </thead>
-
-                    <tbody class="divide-y divide-sui-hairline">
-                        @foreach ($this->accounts as $account)
-                            @php
-                                $isSelf = $account->is(auth()->user());
-                                $canEdit = ! $isSelf
-                                    && ! $account->accountRole()->isAtLeast(auth()->user()->accountRole());
-                            @endphp
-
-                            <tr wire:key="account-{{ $account->id }}" class="transition duration-150 ease-soft hover:bg-sui-hover">
-                                <td class="px-5 py-3.5">
-                                    <div class="flex items-center gap-3">
-                                        <div class="grid size-8 shrink-0 place-items-center rounded-md border border-sui-hairline bg-sui-well text-xs font-semibold text-ink-500">
-                                            {{ Str::of($account->name)->substr(0, 1)->upper() }}
-                                        </div>
-
-                                        <div class="min-w-0">
-                                            <p class="truncate text-sm font-medium text-ink-900">
-                                                {{ $account->name }}
-                                                @if ($isSelf)
-                                                    <span class="ml-1 text-2xs text-ink-400">({{ __('you') }})</span>
-                                                @endif
-                                            </p>
-                                            <p class="truncate text-2xs text-ink-400">
-                                                {{ $account->email }}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </td>
-
-                                <td class="hidden px-5 py-3.5 text-2xs text-ink-500 sm:table-cell">
-                                    {{ $account->created_at->format('M j, Y') }}
-                                </td>
-
-                                <td class="px-5 py-3.5 text-right">
-                                    @if ($canEdit)
-                                        <select
-                                            wire:change="updateRole({{ $account->id }}, $event.target.value)"
-                                            class="sui-control w-auto !py-1.5 text-xs"
-                                            :aria-label="__('Role for :name', ['name' => $account->name])"
-                                        >
-                                            @foreach ($this->assignableRoles as $option)
-                                                <option
-                                                    value="{{ $option['value'] }}"
-                                                    @selected($account->accountRole()->value === $option['value'])
-                                                >
-                                                    {{ $option['label'] }}
-                                                </option>
-                                            @endforeach
-                                        </select>
-                                    @else
-                                        <flux:badge :color="$account->accountRole()->badgeColor()" size="sm">
-                                            {{ $account->accountRole()->label() }}
-                                        </flux:badge>
-                                    @endif
-                                </td>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead class="border-b border-sui-hairline bg-sui-well">
+                            <tr>
+                                <th scope="col" class="px-5 py-3 sui-table-head">
+                                    {{ __('Account') }}
+                                </th>
+                                <th scope="col" class="hidden px-5 py-3 sui-table-head sm:table-cell">
+                                    {{ __('Joined') }}
+                                </th>
+                                <th scope="col" class="px-5 py-3 text-right sui-table-head">
+                                    {{ __('Role') }}
+                                </th>
                             </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+                        </thead>
+
+                        <tbody class="divide-y divide-sui-hairline">
+                            @foreach ($this->accounts as $account)
+                                @php
+                                    $isSelf = $account->is(auth()->user());
+                                    $canEdit = ! $isSelf
+                                        && ! $account->accountRole()->isAtLeast(auth()->user()->accountRole());
+                                @endphp
+
+                                <tr wire:key="account-{{ $account->id }}" class="transition duration-150 ease-soft hover:bg-sui-hover">
+                                    <td class="px-5 py-3.5">
+                                        <div class="flex items-center gap-3">
+                                            <div aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-md border border-sui-hairline bg-sui-well text-xs font-semibold text-sui-muted">
+                                                {{ Str::of($account->name)->substr(0, 1)->upper() }}
+                                            </div>
+
+                                            <div class="min-w-0">
+                                                <p class="truncate text-sm font-medium text-sui-ink">
+                                                    {{ $account->name }}
+                                                    @if ($isSelf)
+                                                        <span class="ml-1 text-2xs text-sui-muted">({{ __('you') }})</span>
+                                                    @endif
+                                                </p>
+                                                <p class="truncate text-2xs text-sui-muted">
+                                                    {{ $account->email }}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </td>
+
+                                    <td class="hidden px-5 py-3.5 text-2xs text-sui-muted sm:table-cell">
+                                        {{ $account->created_at?->format('M j, Y') ?? '—' }}
+                                    </td>
+
+                                    <td class="px-5 py-3.5 text-right">
+                                        <div class="inline-flex items-center justify-end gap-2" x-data="{ confirming: false }">
+                                            @if ($canEdit)
+                                                <select
+                                                    wire:change="updateRole({{ $account->id }}, $event.target.value)"
+                                                    class="sui-control w-auto !py-1.5 text-xs"
+                                                    aria-label="{{ __('Role for :name', ['name' => $account->name]) }}"
+                                                >
+                                                    @foreach ($this->assignableRoles as $option)
+                                                        <option
+                                                            value="{{ $option['value'] }}"
+                                                            @selected($account->accountRole()->value === $option['value'])
+                                                        >
+                                                            {{ $option['label'] }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+
+                                                <template x-if="! confirming">
+                                                    <flux:button
+                                                        variant="ghost"
+                                                        size="xs"
+                                                        x-on:click="confirming = true"
+                                                        icon="trash"
+                                                        class="!text-sui-muted hover:!text-sui-danger"
+                                                        aria-label="{{ __('Delete :name', ['name' => $account->name]) }}"
+                                                    />
+                                                </template>
+
+                                                <template x-if="confirming">
+                                                    <div class="flex items-center gap-1">
+                                                        <flux:button
+                                                            variant="danger"
+                                                            size="xs"
+                                                            wire:click="deleteUser({{ $account->id }})"
+                                                            wire:loading.attr="disabled"
+                                                        >
+                                                            {{ __('Delete') }}
+                                                        </flux:button>
+                                                        <flux:button variant="ghost" size="xs" x-on:click="confirming = false">
+                                                            {{ __('Cancel') }}
+                                                        </flux:button>
+                                                    </div>
+                                                </template>
+                                            @else
+                                                <flux:badge :color="$account->accountRole()->badgeColor()" size="sm">
+                                                    {{ $account->accountRole()->label() }}
+                                                </flux:badge>
+                                            @endif
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <x-app.ui.pagination :paginator="$this->accounts" />
         @endif
-</x-app.ui.body>
+    </x-app.ui.body>
 </div>

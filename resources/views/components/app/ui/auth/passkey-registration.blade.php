@@ -47,7 +47,7 @@
 
             try {
                 await window.Passkeys.register({ name: this.name });
-                this.name = '';
+                this.name = this.getDefaultPasskeyName();
                 this.showForm = false;
                 await $wire.loadPasskeys();
             } catch (e) {
@@ -58,9 +58,14 @@
                 this.loading = false;
             }
         },
+        openForm() {
+            this.name = this.name || this.getDefaultPasskeyName();
+            this.error = null;
+            this.showForm = true;
+        },
         cancel() {
             this.showForm = false;
-            this.name = '';
+            this.name = this.getDefaultPasskeyName();
             this.error = null;
         },
     }"
@@ -74,7 +79,7 @@
             <flux:button
                 variant="primary"
                 icon="plus"
-                x-on:click="showForm = true"
+                x-on:click="openForm()"
             >
                 {{ __('Add passkey') }}
             </flux:button>
@@ -82,7 +87,7 @@
     </template>
 
     <template x-if="supported && showForm">
-        <div class="space-y-4 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/50 p-4">
+        <div class="space-y-4 rounded-lg border border-ink-200 bg-ink-50 p-4 dark:border-ink-800 dark:bg-ink-900/60">
             <flux:input
                 label="{{ __('Passkey name') }}"
                 x-model="name"

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Database\Seeders\CommerceSeeder;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 
@@ -63,29 +64,35 @@ test('guests are redirected to login rather than refused from every role dashboa
 
 /*
 |--------------------------------------------------------------------------
-| Platform module routes
+| Public hub & storefront routes (and removed incomplete modules)
 |--------------------------------------------------------------------------
 */
 
-test('the four module routes resolve to their own top-level paths', function () {
-    expect(route('dev-lab.index', absolute: false))->toBe('/dev-lab')
-        ->and(route('ai-hub.index', absolute: false))->toBe('/ai-hub')
-        ->and(route('marketplace.index', absolute: false))->toBe('/marketplace')
-        ->and(route('ideas.index', absolute: false))->toBe('/ideas');
+test('social and marketplace routes resolve to their canonical top-level paths', function () {
+    expect(route('social.index', absolute: false))->toBe('/social')
+        ->and(route('marketplace.index', absolute: false))->toBe('/marketplace');
+
+    $this->get('/social')->assertOk();
+    $this->get('/feed')->assertStatus(301)->assertRedirect('/social');
 });
 
-test('every role can reach the three shared modules', function () {
+test('removed incomplete workspace modules return 404 and no longer exist on disk', function () {
+    $admin = User::factory()->admin()->create();
+
     foreach (['/dev-lab', '/ai-hub', '/ideas'] as $path) {
-        $this->actingAs(User::factory()->create())->get($path)->assertOk();
-        $this->actingAs(User::factory()->seller()->create())->get($path)->assertOk();
-        $this->actingAs(User::factory()->admin()->create())->get($path)->assertOk();
+        $this->get($path)->assertNotFound();
+        $this->actingAs($admin)->get($path)->assertNotFound();
     }
+
+    expect(app_path('Models/Idea.php'))->not->toBeFile()
+        ->and(app_path('Models/AiSnippet.php'))->not->toBeFile()
+        ->and(app_path('Enums/IdeaStatus.php'))->not->toBeFile()
+        ->and(resource_path('views/components/app/ui/module-placeholder.blade.php'))->not->toBeFile();
 });
 
 test('the marketplace catalogue and package detail are browsable by everyone', function () {
-    // The catalogue is a storefront, not a workspace: anyone may read it, the
-    // way a public package index is readable. Selling remains permission-gated,
-    // which is what the seller dashboard guards.
+    $this->seed(CommerceSeeder::class);
+
     $packageRoute = route('marketplace.show', ['package' => 'media-library-for-laravel']);
 
     $this->get('/marketplace')->assertOk();
@@ -96,57 +103,38 @@ test('the marketplace catalogue and package detail are browsable by everyone', f
     $this->actingAs(User::factory()->admin()->create())->get('/marketplace')->assertOk();
 });
 
-test('the marketplace catalogue links an attributed example to package documentation', function () {
+test('the marketplace catalogue links seeded packages to their detail pages and tabs', function () {
+    $this->seed(CommerceSeeder::class);
     $seller = User::factory()->seller()->create();
 
     $this->get(route('marketplace.index'))
         ->assertOk()
         ->assertSee('Developer Marketplace')
-        ->assertSee('Reference package')
-        ->assertSee('Roundly Consulting')
-        ->assertSee(route('marketplace.show', ['package' => 'media-library-for-laravel']));
+        ->assertSee('Media Library for Laravel')
+        ->assertSee(route('marketplace.show', ['package' => 'media-library-for-laravel']), escape: false);
 
     Livewire::actingAs($seller)
         ->test('pages::marketplace.show', ['package' => 'media-library-for-laravel'])
         ->assertSee('Media Library for Laravel')
-        ->call('showDocument', 'installation')
-        ->assertSet('activeDocument', 'installation')
         ->assertSee('media-migrations')
-        ->call('showDocument', 'adding-media')
-        ->assertSee('addFromUrl')
-        ->call('showDocument', 'requirements')
-        ->assertSee('ext-fileinfo')
-        ->assertSee('ext-imagick or ext-gd');
+        ->set('activeTab', 'changelog')
+        ->assertSee('Roundly Consulting')
+        ->set('activeTab', 'license')
+        ->assertSee('License');
 });
 
-test('the package documentation supports direct links to a section', function () {
-    $this->get(route('marketplace.show', ['package' => 'media-library-for-laravel', 'doc' => 'requirements']))
+test('the marketplace package detail page renders documentation markdown cleanly', function () {
+    $this->seed(CommerceSeeder::class);
+
+    $this->get(route('marketplace.show', ['package' => 'media-library-for-laravel']))
         ->assertOk()
-        ->assertSee('ext-fileinfo')
-        ->assertSee('ext-imagick or ext-gd');
+        ->assertSee('Media Library for Laravel')
+        ->assertSee('roundly-consulting/media-library-for-laravel');
 });
 
 test('unknown marketplace package slugs return not found', function () {
     $this->get(route('marketplace.show', ['package' => 'unknown-package']))
         ->assertNotFound();
-});
-
-test('guests cannot reach any gated module route', function () {
-    // The marketplace is deliberately absent: it is a public catalogue, so a
-    // guest browsing it is reading, not entering a workspace.
-    foreach (['/dev-lab', '/ai-hub', '/ideas'] as $path) {
-        $this->get($path)->assertRedirect(route('login'));
-    }
-
-    $this->get('/marketplace')->assertOk();
-});
-
-test('a module page states that it is not yet available', function () {
-    // The placeholder must not read as a working feature.
-    $this->actingAs(User::factory()->admin()->create())
-        ->get('/dev-lab')
-        ->assertOk()
-        ->assertSee('Not yet available');
 });
 
 /*

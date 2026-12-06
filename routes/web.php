@@ -1,8 +1,13 @@
 <?php
 
 use App\Enums\AccountPermission;
+use App\Http\Controllers\Commerce\InvoiceController;
+use App\Http\Controllers\Commerce\ProductDownloadController;
 use App\Http\Controllers\Editor\EditorAiController;
 use App\Http\Controllers\FeedController;
+use App\Http\Controllers\Payments\PaymentCallbackController;
+use App\Http\Controllers\Payments\PaymentWebhookController;
+use App\Http\Controllers\Portfolio\CvDownloadController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
 use Illuminate\Support\Facades\Route;
@@ -11,11 +16,6 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | Public site
 |--------------------------------------------------------------------------
-|
-| The portfolio itself: landing page, blog index, post detail, about. All
-| server-rendered Livewire single-file components registered with
-| Route::livewire(), so each page is reactive without a client-side router.
-|
 */
 
 Route::livewire('/', 'pages::home')->name('home');
@@ -24,8 +24,16 @@ Route::livewire('blog', 'pages::blog.index')->name('blog.index');
 Route::livewire('blog/{post:slug}', 'pages::blog.show')->name('blog.show');
 
 Route::livewire('about', 'pages::about')->name('about');
+Route::livewire('resume', 'pages::resume')->name('resume');
+Route::get('cv/download', CvDownloadController::class)
+    ->middleware('throttle:30,1')
+    ->name('cv.download');
 
-Route::livewire('feed', 'pages::feed')->name('feed.index');
+Route::livewire('social', 'pages::social')->name('social.index');
+Route::redirect('feed', '/social', 301)->name('feed.index');
+
+Route::livewire('marketplace', 'pages::marketplace.index')->name('marketplace.index');
+Route::livewire('marketplace/{package}', 'pages::marketplace.show')->name('marketplace.show');
 
 /*
 | Feeds and machine-readable endpoints.
@@ -35,33 +43,25 @@ Route::get('sitemap.xml', SitemapController::class)->name('sitemap');
 Route::get('robots.txt', RobotsController::class);
 
 /*
+| Payment webhooks (CSRF-exempt POST, cryptographically verified per driver)
+| and hosted MFS redirect callbacks (bKash / Nagad server-to-server verified).
+*/
+Route::post('webhooks/payments/{driver}', PaymentWebhookController::class)
+    ->middleware('throttle:60,1')
+    ->name('webhooks.payments');
+
+Route::get('payments/callback/{driver}', PaymentCallbackController::class)
+    ->whereIn('driver', ['bkash', 'nagad'])
+    ->middleware('throttle:60,1')
+    ->name('payments.callback');
+
+/*
 |--------------------------------------------------------------------------
 | Role dashboards
 |--------------------------------------------------------------------------
-|
-| Three separate, role-owned URL spaces. The role is the first path segment,
-| so the URL states which surface it belongs to and no role's home is nested
-| inside another's:
-|
-|   /dashboard          user    — author workspace (posts and comments; taxonomy is permission-gated)
-|   /seller/dashboard   seller  — selling workspace
-|   /admin/dashboard    admin   — platform administration
-|
-| The shared author workspace stays on `/dashboard` because a seller and an
-| admin both write posts; only their *homes* are distinct.
-|
-| `permission:` is the account-level guard from {@see AccountPermission}. It is
-| enforced on the route as well as in the component, so an unauthorised account
-| never reaches the page at all — a 403 before the component boots, rather than
-| a rendered shell with a hidden button.
-|
 */
 
 Route::middleware(['auth', 'verified'])->prefix('dashboard')->name('dashboard.')->group(function () {
-    /*
-     * The user role's home and shared author workspace. Post and comment pages
-     * are available to every account role; taxonomy has its own permission guard.
-     */
     Route::livewire('/', 'pages::dashboard.index')->name('index');
 
     Route::livewire('posts', 'pages::dashboard.posts.index')->name('posts.index');
@@ -71,21 +71,43 @@ Route::middleware(['auth', 'verified'])->prefix('dashboard')->name('dashboard.')
     Route::livewire('taxonomy', 'pages::dashboard.taxonomy')
         ->middleware('permission:'.AccountPermission::ManageTaxonomy->value)
         ->name('taxonomy');
+
+    Route::livewire('orders', 'pages::dashboard.orders')->name('orders');
 });
 
 /*
-| Seller workspace. Guarded by the selling permission, not by the role name —
-| a role check would drift from the permission matrix, a permission check cannot.
+| Customer checkout, cart, invoices & protected digital downloads.
+*/
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::livewire('cart', 'pages::commerce.cart')->name('cart.index');
+    Route::livewire('checkout', 'pages::commerce.checkout')->name('checkout.index');
+    Route::livewire('checkout/order/{order:order_number}', 'pages::commerce.checkout')->name('checkout.order');
+
+    Route::get('orders/{order:order_number}/invoice', [InvoiceController::class, 'show'])
+        ->name('orders.invoice');
+    Route::get('orders/{order:order_number}/invoice/download', [InvoiceController::class, 'download'])
+        ->name('orders.invoice.download');
+
+    Route::get('downloads/{entitlement}', ProductDownloadController::class)
+        ->middleware('throttle:30,1')
+        ->name('downloads.show');
+});
+
+/*
+| Seller Studio.
 */
 Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::CreateProduct->value])
     ->prefix('seller')
     ->name('seller.')
     ->group(function () {
         Route::livewire('dashboard', 'pages::seller.dashboard')->name('dashboard');
+        Route::livewire('products', 'pages::seller.products')->name('products.index');
+        Route::livewire('products/create', 'pages::seller.product-edit')->name('products.create');
+        Route::livewire('products/{product:id}/edit', 'pages::seller.product-edit')->name('products.edit');
     });
 
 /*
-| Admin workspace.
+| Admin Console.
 */
 Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::AccessAdminPanel->value])
     ->prefix('admin')
@@ -95,43 +117,16 @@ Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::AccessAd
         Route::livewire('users', 'pages::admin.users')
             ->middleware('permission:'.AccountPermission::ManageUsers->value)
             ->name('users');
-    });
-
-/*
-|--------------------------------------------------------------------------
-| Platform modules
-|--------------------------------------------------------------------------
-|
-| One route per product module, each with its own top-level URL space and its
-| own permission. The modules are not built yet, so each route renders a
-| placeholder page that states what is planned and what already exists. The
-| routes are real and the navigation points at them, so each module has a
-| landing spot to be built into rather than needing a routing change later.
-|
-| The URL space is claimed now on purpose: `/ideas`, `/dev-lab`, `/ai-hub` and
-| `/marketplace` are top-level names that must not be taken by anything else.
-|
-*/
-
-Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::UseDeveloperLab->value])
-    ->group(function () {
-        Route::livewire('dev-lab', 'pages::dev-lab.index')->name('dev-lab.index');
-    });
-
-Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::UseAiHub->value])
-    ->group(function () {
-        Route::livewire('ai-hub', 'pages::ai-hub.index')->name('ai-hub.index');
-    });
-
-Route::middleware(['web'])
-    ->group(function () {
-        Route::livewire('marketplace', 'pages::marketplace.index')->name('marketplace.index');
-        Route::livewire('marketplace/{package}', 'pages::marketplace.show')->name('marketplace.show');
-    });
-
-Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::UseIdeas->value])
-    ->group(function () {
-        Route::livewire('ideas', 'pages::ideas.index')->name('ideas.index');
+        Route::livewire('orders', 'pages::admin.orders')
+            ->middleware('permission:'.AccountPermission::ViewAnySales->value)
+            ->name('orders');
+        Route::livewire('settings', 'pages::admin.settings')
+            ->name('settings');
+        Route::livewire('settings/payments', 'pages::admin.payments')
+            ->middleware('permission:'.AccountPermission::ConfigurePayments->value)
+            ->name('payments');
+        Route::livewire('inquiries', 'pages::admin.inquiries')
+            ->name('inquiries');
     });
 
 /*
@@ -157,27 +152,30 @@ Route::middleware(['auth', 'verified', 'permission:'.AccountPermission::CreatePo
     ->name('editor.ai.')
     ->group(function () {
         Route::get('capabilities', [EditorAiController::class, 'capabilities'])
+            ->middleware('throttle:60,1')
             ->name('capabilities');
 
         Route::post('preview', [EditorAiController::class, 'preview'])
             ->middleware('throttle:120,1')
             ->name('preview');
 
-        Route::post('correct', [EditorAiController::class, 'correct'])
-            ->middleware('throttle:20,1')
-            ->name('correct');
+        Route::middleware('permission:'.AccountPermission::PublishPost->value)->group(function () {
+            Route::post('correct', [EditorAiController::class, 'correct'])
+                ->middleware('throttle:20,1')
+                ->name('correct');
 
-        Route::post('generate', [EditorAiController::class, 'generate'])
-            ->middleware('throttle:10,1')
-            ->name('generate');
+            Route::post('generate', [EditorAiController::class, 'generate'])
+                ->middleware('throttle:10,1')
+                ->name('generate');
 
-        Route::post('image-prompt', [EditorAiController::class, 'imagePrompt'])
-            ->middleware('throttle:15,1')
-            ->name('image-prompt');
+            Route::post('image-prompt', [EditorAiController::class, 'imagePrompt'])
+                ->middleware('throttle:15,1')
+                ->name('image-prompt');
 
-        Route::post('image', [EditorAiController::class, 'generateImage'])
-            ->middleware('throttle:5,1')
-            ->name('image');
+            Route::post('image', [EditorAiController::class, 'generateImage'])
+                ->middleware('throttle:5,1')
+                ->name('image');
+        });
     });
 
 /*

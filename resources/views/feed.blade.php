@@ -13,23 +13,30 @@
         <atom:link href="{{ route('feed') }}" rel="self" type="application/rss+xml" />
 
         @foreach ($posts as $post)
+            @php
+                $stripXmlControl = static fn (string $v): string => preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $v) ?? '';
+                $safeExcerpt = str_replace(']]>', ']]]]><![CDATA[>', e($stripXmlControl((string) ($post->excerpt ?? ''))));
+                $safeBodyHtml = str_replace(']]>', ']]]]><![CDATA[>', $stripXmlControl((string) ($post->body_html ?? '')));
+            @endphp
             <item>
-                <title>{{ $post->title }}</title>
+                <title>{{ $stripXmlControl($post->title) }}</title>
                 <link>{{ route('blog.show', $post) }}</link>
                 <guid isPermaLink="true">{{ route('blog.show', $post) }}</guid>
-                <pubDate>{{ $post->published_at->toRfc2822String() }}</pubDate>
-                <dc:creator>{{ $post->user->name }}</dc:creator>
+                @if ($post->published_at)
+                    <pubDate>{{ $post->published_at->toRfc2822String() }}</pubDate>
+                @endif
+                <dc:creator>{{ $stripXmlControl($post->user->name) }}</dc:creator>
 
                 @if ($post->category)
-                    <category>{{ $post->category->name }}</category>
+                    <category>{{ $stripXmlControl($post->category->name) }}</category>
                 @endif
 
                 @foreach ($post->tags as $tag)
-                    <category>{{ $tag->name }}</category>
+                    <category>{{ $stripXmlControl($tag->name) }}</category>
                 @endforeach
 
-                <description><![CDATA[{{ $post->excerpt }}]]></description>
-                <content:encoded><![CDATA[{!! $post->body_html !!}]]></content:encoded>
+                <description><![CDATA[{!! $safeExcerpt !!}]]></description>
+                <content:encoded><![CDATA[{!! $safeBodyHtml !!}]]></content:encoded>
             </item>
         @endforeach
     </channel>

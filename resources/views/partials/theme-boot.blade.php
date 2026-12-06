@@ -37,34 +37,22 @@
 <script>
     (function () {
         var storageKey = 'flux.appearance';
+        var stored = window.localStorage.getItem(storageKey);
 
-        if (! window.localStorage.getItem(storageKey)) {
-            window.localStorage.setItem(storageKey, 'dark');
+        if (! stored) {
+            stored = 'dark';
+            window.localStorage.setItem(storageKey, stored);
         }
 
-        document.documentElement.classList.toggle(
-            'dark',
-            window.localStorage.getItem(storageKey) !== 'light',
-        );
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var shouldBeDark = stored === 'dark' || (stored === 'system' && prefersDark);
 
-        /* Accent: restore the picker's choice the same way — attribute on
-           <html>, before paint. The default (green-teal) is simply the
-           absence of the attribute, so it is never stored. */
-        var accentKey = 'devfolio.accent';
-        var accent = window.localStorage.getItem(accentKey);
-
-        if (accent) {
-            document.documentElement.setAttribute('data-accent', accent);
-        }
+        document.documentElement.classList.toggle('dark', shouldBeDark);
 
         window.DevFolioTheme = {
-            darkColor: '#0d0d0c',
-            lightColor: '#f8f9fa',
+            darkColor: '#0c0c0b',
+            lightColor: '#f7f7f5',
 
-            /* Keep the browser-chrome colour in step with the applied theme.
-               A rAF, because the Flux store applies the class on an effect
-               flush that lands before the next frame — reading the class
-               synchronously from the click handler can see the old value. */
             sync: function () {
                 window.requestAnimationFrame(function () {
                     var meta = document.querySelector('meta[name="theme-color"]');
@@ -80,31 +68,23 @@
                 });
             },
 
-            /* The short colour cross-fade. Added for ~350ms, then removed,
-               so scrolling and layout are never animated — only paint. */
             transition: function () {
                 document.documentElement.classList.add('theme-switching');
 
                 window.setTimeout(function () {
                     document.documentElement.classList.remove('theme-switching');
-                }, 350);
-            },
-
-            /* Accent colour. `set('rose')` applies `data-accent="rose"` and
-               persists it; `set('emerald')` — the default — removes both.
-               The per-accent variable scopes live in app.css. */
-            accent: function (name) {
-                if (! name || name === 'emerald') {
-                    window.localStorage.removeItem(accentKey);
-                    document.documentElement.removeAttribute('data-accent');
-
-                    return;
-                }
-
-                window.localStorage.setItem(accentKey, name);
-                document.documentElement.setAttribute('data-accent', name);
+                }, 260);
             },
         };
+
+        if (window.matchMedia) {
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (event) {
+                if (window.localStorage.getItem(storageKey) === 'system') {
+                    document.documentElement.classList.toggle('dark', event.matches);
+                    window.DevFolioTheme.sync();
+                }
+            });
+        }
 
         window.DevFolioTheme.sync();
     })();

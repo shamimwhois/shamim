@@ -1,5 +1,4 @@
-<x-layouts::auth :eyebrow="__('Security')"
-            :title="__('Confirm your password')">
+<x-layouts::auth :title="__('Confirm your password')">
     <div class="flex flex-col gap-6">
         <x-app.ui.auth.header
             :eyebrow="__('Security')"

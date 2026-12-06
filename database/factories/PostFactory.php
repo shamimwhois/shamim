@@ -32,21 +32,20 @@ class PostFactory extends Factory
         // stored markdown disagreed.
         $renderer = app(MarkdownRenderer::class);
         $plainText = $renderer->toPlainText($body);
-        $words = str_word_count(strip_tags($plainText));
+        $words = $renderer->countWords($body);
 
         return [
             'user_id' => User::factory(),
             'category_id' => Category::factory(),
             'title' => $title,
-            'slug' => Str::slug($title),
+            'slug' => Str::slug($title).'-'.Str::lower(Str::random(6)),
             'excerpt' => fake()->paragraph(2),
             'body' => $body,
             'body_html' => $renderer->render($body),
             'body_text' => $plainText,
             'status' => PostStatus::Draft,
             'is_featured' => false,
-            // Mirrors HydratePostContent: 200 wpm, never less than a minute.
-            'reading_time' => $words === 0 ? 1 : max(1, (int) ceil($words / 200)),
+            'reading_time' => $renderer->readingTime($body),
             'word_count' => $words,
             'view_count' => 0,
             'published_at' => null,
@@ -87,26 +86,18 @@ class PostFactory extends Factory
 
     /**
      * Set the markdown body and re-derive every projection it feeds.
-     *
-     * Overriding `body` through the generic `create([...])` path would leave
-     * `body_html`, `body_text`, `word_count` and `reading_time` describing the
-     * discarded body — the stored HTML and the stored markdown would disagree,
-     * which silently breaks any assertion about headings or the table of
-     * contents. This state keeps them consistent.
      */
     public function body(string $markdown): static
     {
         return $this->state(function (array $attributes) use ($markdown): array {
             $renderer = app(MarkdownRenderer::class);
-            $plainText = $renderer->toPlainText($markdown);
-            $words = str_word_count(strip_tags($plainText));
 
             return [
                 'body' => $markdown,
                 'body_html' => $renderer->render($markdown),
-                'body_text' => $plainText,
-                'word_count' => $words,
-                'reading_time' => $words === 0 ? 1 : max(1, (int) ceil($words / 200)),
+                'body_text' => $renderer->toPlainText($markdown),
+                'word_count' => $renderer->countWords($markdown),
+                'reading_time' => $renderer->readingTime($markdown),
             ];
         });
     }

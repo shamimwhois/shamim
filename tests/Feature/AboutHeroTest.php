@@ -4,50 +4,43 @@ use Illuminate\Support\Facades\File;
 
 /*
 |--------------------------------------------------------------------------
-| About hero portraits
+| About hero portrait and editorial heading
 |--------------------------------------------------------------------------
 |
-| The about hero deliberately ships two portraits — one per theme — so that
-| the light and dark compositions each match their own art direction rather
-| than asking a single image to survive both backgrounds. These tests pin the
-| pair, and the assets behind them, so a refactor that drops to one image (or
-| renames the file) fails here instead of on a live page.
+| The about hero renders a visible semantic <h1> and a single transparent
+| WebP portrait asset that works cleanly on both light and dark surfaces,
+| with explicit intrinsic dimensions to prevent layout shift and zero
+| AI-slop decorative gimmicks (orbital rings, dual eager loads, scramble text).
 |
 */
 
-test('the about page serves both hero portraits', function () {
-    $this->get(route('about'))
-        ->assertOk()
-        ->assertSee('images/hero-portrait-light.jpg', false)
+test('the about page renders a visible semantic hero heading and single framed portrait', function () {
+    $response = $this->get(route('about'))->assertOk();
+    $html = $response->getContent();
+
+    $response
+        ->assertSee('id="about-hero-heading"', false)
+        ->assertSee(config('portfolio.author.name'))
+        ->assertSee(config('portfolio.author.role'))
         ->assertSee('images/darkmode.webp', false);
+
+    expect($html)
+        ->not->toContain('hero-portrait__orbit')
+        ->not->toContain('hero-name-draw')
+        ->not->toContain('data-cycle-el')
+        ->not->toContain('hero-cta-ring')
+        ->not->toContain('data-magnetic');
 });
 
-test('the hero portraits hide themselves by theme rather than being swapped by script', function () {
-    // Each portrait carries a theme-scoped class; exactly one is ever visible.
-    // The mechanism is CSS on <html class="dark">, so it holds with JS off.
-    $this->get(route('about'))
-        ->assertOk()
-        ->assertSee('hero-portrait__img--light', false)
-        ->assertSee('hero-portrait__img--dark', false);
+test('the hero portrait asset exists on disk', function () {
+    expect(File::exists(public_path('images/darkmode.webp')))
+        ->toBeTrue('Missing hero portrait [darkmode.webp]; the about hero renders an empty panel without it.');
 });
 
-test('the hero portrait assets exist on disk', function () {
-    foreach (['hero-portrait-light.jpg', 'darkmode.webp'] as $asset) {
-        expect(File::exists(public_path('images/'.$asset)))
-            ->toBeTrue("Missing hero portrait [{$asset}]; the about hero renders an empty panel without it.");
-    }
-});
-
-test('the hero portrait images carry explicit dimensions to avoid layout shift', function () {
-    // A portrait without width/height reserves no space, so the hero jumps as
-    // each ~400kb image decodes. Both must declare their box.
+test('the hero portrait carries explicit dimensions and avoids duplicate eager loads', function () {
     $html = $this->get(route('about'))->assertOk()->getContent();
 
-    // Count <img> tags carrying the base class, not every substring hit —
-    // the `--light`/`--dark` modifiers repeat the base name and would
-    // otherwise double the total.
-    expect(substr_count($html, '<img'))
-        ->and(substr_count($html, 'class="hero-portrait__img'))->toBe(2)
-        ->and($html)->toContain('width="1536"')
-        ->and($html)->toContain('height="1024"');
+    expect(substr_count($html, 'images/darkmode.webp'))->toBe(1)
+        ->and($html)->toContain('width="1502"')
+        ->and($html)->toContain('height="1047"');
 });

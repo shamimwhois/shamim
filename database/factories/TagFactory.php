@@ -18,10 +18,10 @@ class TagFactory extends Factory
      */
     public function definition(): array
     {
-        $name = fake()->unique()->word();
+        $name = Str::title(fake()->word()).' '.Str::upper(Str::random(4));
 
         return [
-            'name' => Str::title($name),
+            'name' => $name,
             'slug' => Str::slug($name),
             'posts_count' => 0,
         ];

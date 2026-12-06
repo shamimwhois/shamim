@@ -3,36 +3,34 @@
  *
  * Deliberately small. Everything here is progressive enhancement: the site is
  * fully functional with JavaScript disabled, and each block below degrades to
- * a working (if plainer) experience rather than a broken one.
+ * a working experience rather than a broken one.
  *
- * Alpine handles component-local state (share bar, nav disclosure) and is
- * bundled by Livewire. This file covers the behaviours that need to observe
- * the whole document: reading progress, table-of-contents highlighting,
- * scroll reveals, and code-block copy buttons.
+ * Livewire swaps page bodies without a full reload, so every document-level
+ * listener and observer is bound to a per-navigation AbortController that is
+ * torn down cleanly before the next page mounts.
  */
 
-/**
- * Editor AI client and the rich text editor's Alpine component.
- *
- * Imported for their side effects: both attach themselves to `window` so the
- * Blade component can reference them by name from an `x-data` attribute without
- * the template having to know how the bundle is split.
- */
-import './editor-ai.js';
-import './rich-text-editor.js';
+let pageAbort = null;
+const activeObservers = [];
+
+function teardown() {
+    if (pageAbort) {
+        pageAbort.abort();
+        pageAbort = null;
+    }
+
+    while (activeObservers.length > 0) {
+        activeObservers.pop()?.disconnect();
+    }
+}
 
 /**
  * Reading progress.
  *
- * Writes a 0–1 value into a CSS custom property on the element rather than
- * animating a property directly, so the compositor handles the transform and
- * the main thread stays free during scroll.
- *
- * Uses a rAF-throttled scroll listener instead of an IntersectionObserver
- * because progress is a continuous function of scroll position, not a
- * threshold crossing.
+ * Writes a 0–1 ratio into `--progress` on a rAF-throttled scroll listener so
+ * the compositor handles the bar transform.
  */
-function initReadingProgress() {
+function initReadingProgress(signal) {
     const bar = document.querySelector('[data-reading-progress]');
 
     if (! bar) {
@@ -56,7 +54,6 @@ function initReadingProgress() {
         const viewport = window.innerHeight;
         const scrollable = rect.height - viewport;
 
-        // Article shorter than the viewport: treat it as fully read.
         const ratio = scrollable <= 0
             ? 1
             : Math.min(1, Math.max(0, -rect.top / scrollable));
@@ -74,42 +71,53 @@ function initReadingProgress() {
         window.requestAnimationFrame(update);
     };
 
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true, signal });
+    window.addEventListener('resize', onScroll, { passive: true, signal });
 
     update();
 }
 
 /**
- * Table-of-contents highlighting.
- *
- * An IntersectionObserver tracks every heading the TOC links to. The heading
- * nearest the top of the viewport wins, which is what readers expect: the TOC
- * reflects the section you are currently inside, not the one you just passed.
+ * Table-of-contents highlighting across all `[data-toc]` instances (desktop
+ * sticky rail and mobile collapsible outline alike).
  */
-function initTableOfContents() {
-    const toc = document.querySelector('[data-toc]');
+function initTableOfContents(signal) {
+    const tocs = Array.from(document.querySelectorAll('[data-toc]'));
 
-    if (! toc) {
+    if (tocs.length === 0) {
         return;
     }
 
-    const links = Array.from(toc.querySelectorAll('[data-toc-target]'));
+    const allLinks = tocs.flatMap((toc) => Array.from(toc.querySelectorAll('[data-toc-target]')));
 
-    if (links.length === 0) {
+    if (allLinks.length === 0) {
         return;
     }
 
-    const headings = links
-        .map((link) => document.getElementById(link.dataset.tocTarget))
-        .filter((el) => el !== null);
+    const seenIds = new Set();
+    const headings = [];
+
+    allLinks.forEach((link) => {
+        const id = link.dataset.tocTarget;
+
+        if (! id || seenIds.has(id)) {
+            return;
+        }
+
+        const heading = document.getElementById(id);
+
+        if (heading) {
+            seenIds.add(id);
+            headings.push(heading);
+        }
+    });
 
     if (headings.length === 0) {
         return;
     }
 
     const setActive = (id) => {
-        links.forEach((link) => {
+        allLinks.forEach((link) => {
             const isActive = link.dataset.tocTarget === id;
             link.dataset.active = isActive ? 'true' : 'false';
 
@@ -121,7 +129,6 @@ function initTableOfContents() {
         });
     };
 
-    // Track which headings are currently intersecting, then pick the topmost.
     const visible = new Set();
 
     const observer = new IntersectionObserver(
@@ -138,7 +145,6 @@ function initTableOfContents() {
                 return;
             }
 
-            // Order by document position, not insertion order.
             const topmost = headings.find((heading) => visible.has(heading.id));
 
             if (topmost) {
@@ -146,18 +152,19 @@ function initTableOfContents() {
             }
         },
         {
-            // Treat the band between 96px and 40% viewport height as "current".
             rootMargin: '-96px 0px -60% 0px',
             threshold: 0,
         },
     );
 
     headings.forEach((heading) => observer.observe(heading));
+    activeObservers.push(observer);
 
-    // Optional slide-in: a nav element carrying data-toc-reveal stays
-    // off-canvas until the first section has scrolled up past the reading
-    // band, so the hero opens clean and the TOC arrives as reading starts.
-    if (toc.hasAttribute('data-toc-reveal')) {
+    tocs.forEach((toc) => {
+        if (! toc.hasAttribute('data-toc-reveal')) {
+            return;
+        }
+
         let revealTicking = false;
 
         const updateReveal = () => {
@@ -175,24 +182,18 @@ function initTableOfContents() {
 
             revealTicking = true;
             window.requestAnimationFrame(updateReveal);
-        }, { passive: true });
+        }, { passive: true, signal });
 
         updateReveal();
-    }
+    });
 }
 
 /**
- * Reveal-on-scroll — mirrored, AOS-style.
+ * Reveal-on-scroll — reveal once and stay visible.
  *
- * Elements marked `data-reveal` fade up as they enter the viewport and fade
- * back out when they leave, so sections settle in on the way down the page
- * and give way again on the way up. Opt-in per element. The observer is
- * module-level and persists across Livewire navigations: the visible state
- * now toggles with the scroll, so nothing is ever "done" and unobserved, and
- * re-observing an already-observed target is a spec-level no-op.
+ * Content that a reader has scrolled past should never fade back to invisible
+ * when scrolling back up.
  */
-let revealObserver = null;
-
 function initReveal() {
     const targets = document.querySelectorAll('[data-reveal]');
 
@@ -200,43 +201,42 @@ function initReveal() {
         return;
     }
 
-    // Respect the user's motion preference — show everything immediately.
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         targets.forEach((el) => el.setAttribute('data-visible', 'true'));
 
         return;
     }
 
-    if (revealObserver === null) {
-        revealObserver = new IntersectionObserver(
-            (entries) => {
-                entries.forEach((entry) => {
-                    if (entry.isIntersecting) {
-                        entry.target.setAttribute('data-visible', 'true');
-                    } else {
-                        entry.target.removeAttribute('data-visible');
-                    }
-                });
-            },
-            {
-                // A band below the fold delays the fade-in; any pixel of the
-                // element inside the remaining viewport keeps it shown, so
-                // tall sections never flicker while straddling the edge.
-                rootMargin: '0px 0px -80px 0px',
-                threshold: 0,
-            },
-        );
-    }
+    const observer = new IntersectionObserver(
+        (entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    entry.target.setAttribute('data-visible', 'true');
+                    observer.unobserve(entry.target);
+                }
+            });
+        },
+        {
+            rootMargin: '0px 0px -40px 0px',
+            threshold: 0,
+        },
+    );
 
-    targets.forEach((el) => revealObserver.observe(el));
+    targets.forEach((el) => {
+        if (el.getBoundingClientRect().top < window.innerHeight) {
+            el.setAttribute('data-visible', 'true');
+        } else {
+            observer.observe(el);
+        }
+    });
+
+    activeObservers.push(observer);
 }
 
 /**
  * Code block copy buttons.
  *
- * Adds a copy affordance to every fenced code block in an article. Injected
- * client-side so the server-rendered, sanitised HTML stays minimal and the
- * button never appears in a context where JS cannot make it work.
+ * Adds a copy affordance to every fenced code block in an article.
  */
 function initCodeCopy() {
     const blocks = document.querySelectorAll('.prose-editorial pre:not([data-copy-ready])');
@@ -258,7 +258,7 @@ function initCodeCopy() {
         const button = document.createElement('button');
         button.type = 'button';
         button.className =
-            'absolute left-3 top-2.5 rounded-xs border border-ink-200 bg-white/80 px-1.5 py-0.5 font-mono text-2xs text-ink-400 opacity-0 backdrop-blur transition-opacity hover:text-ink-700 focus-visible:opacity-100 group-hover/code:opacity-100 dark:border-ink-700 dark:bg-ink-900/80 dark:text-ink-500 dark:hover:text-ink-100';
+            'absolute left-3 top-2.5 rounded-xs border border-ink-200 bg-white px-2 py-0.5 font-mono text-2xs text-ink-600 opacity-0 transition-opacity hover:text-ink-900 focus-visible:opacity-100 group-hover/code:opacity-100 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-300 dark:hover:text-ink-50';
         button.textContent = 'copy';
         button.setAttribute('aria-label', 'Copy code to clipboard');
 
@@ -269,7 +269,6 @@ function initCodeCopy() {
                 await navigator.clipboard.writeText(text);
                 button.textContent = 'copied';
             } catch {
-                // Fall back to selecting the block so the reader can copy it.
                 const range = document.createRange();
                 range.selectNodeContents(code);
 
@@ -290,424 +289,85 @@ function initCodeCopy() {
 }
 
 /**
- * Typewriter effect for the About hero headline.
+ * Tactile micro-perspective tilt for `[data-depth-card]` surfaces.
  *
- * Progressive enhancement: the server renders the full text, so a no-JS
- * reader still gets the headline. With JS we clear it and type it out once,
- * then leave it still.
+ * Clamped to ±2.5° on fine pointers with motion enabled; degrades silently on
+ * touch screens and under `prefers-reduced-motion: reduce`.
  */
-function initTypewriter() {
-    const targets = document.querySelectorAll('[data-typewriter]:not([data-typed])');
-
-    if (targets.length === 0) {
+function initDepthCards(signal) {
+    if (! window.matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)').matches) {
         return;
     }
 
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        targets.forEach((el) => {
-            el.textContent = el.dataset.text || el.textContent;
-            el.dataset.typed = 'done';
-        });
+    const cards = document.querySelectorAll('[data-depth-card]');
+
+    if (cards.length === 0) {
         return;
     }
 
-    targets.forEach((el) => {
-        const full = el.dataset.text || '';
-        if (! full) {
-            el.dataset.typed = 'done';
-            return;
-        }
+    const MAX_TILT = 2.5;
 
-        el.dataset.typed = 'running';
-        el.textContent = '';
+    cards.forEach((card) => {
+        let frame = 0;
 
-        let i = 0;
-        const tick = () => {
-            if (i <= full.length) {
-                el.textContent = full.slice(0, i);
-                i += 1;
-                window.setTimeout(tick, 26);
-            } else {
-                el.dataset.typed = 'done';
+        const reset = () => {
+            if (frame) {
+                window.cancelAnimationFrame(frame);
+                frame = 0;
             }
+
+            card.style.setProperty('--rx', '0deg');
+            card.style.setProperty('--ry', '0deg');
+            card.removeAttribute('data-depth-active');
         };
 
-        window.setTimeout(tick, 200);
-    });
-}
-
-/**
- * Cycling typewriter for the hero subtitle.
- *
- * Not a character-by-character typewriter: the whole phrase appears at once
- * as random glyphs and then decodes left to right, one character per tick —
- * the scramble-decode effect. Spaces hold their real value, so the shape of
- * the sentence is visible while the rest is still noise. After a full
- * resolve it holds, then the next phrase scrambles in at its full length.
- * With JS off the server-rendered phrase stays complete.
- */
-const SCRAMBLE_GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$#&/%*<>';
-
-const scrambleTickMs = 45;
-const scrambleHoldMs = 1750;
-
-function scramblePhrase(phrase, resolved) {
-    return phrase
-        .split('')
-        .map((char, index) => {
-            if (index < resolved || char === ' ') {
-                return char;
-            }
-
-            return SCRAMBLE_GLYPHS[Math.floor(Math.random() * SCRAMBLE_GLYPHS.length)];
-        })
-        .join('');
-}
-
-function initCycleTypewriter() {
-    const targets = document.querySelectorAll('[data-cycle-el]:not([data-cycled])');
-
-    if (targets.length === 0) {
-        return;
-    }
-
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    targets.forEach((el) => {
-        const phrases = (el.dataset.cycle || '').split(',').map((p) => p.trim()).filter(Boolean);
-
-        if (phrases.length === 0) {
-            el.dataset.cycled = 'done';
-            return;
-        }
-
-        if (reduced) {
-            el.textContent = phrases[0];
-            el.dataset.cycled = 'done';
-            return;
-        }
-
-        el.dataset.cycled = 'running';
-
-        let phraseIndex = 0;
-        let resolved = 0;
-
-        const tick = () => {
-            const phrase = phrases[phraseIndex];
-
-            if (resolved < phrase.length) {
-                resolved += 1;
-                el.textContent = scramblePhrase(phrase, resolved);
-                window.setTimeout(tick, scrambleTickMs);
+        card.addEventListener('pointermove', (event) => {
+            if (event.pointerType !== 'mouse') {
                 return;
             }
 
-            el.textContent = phrase;
-
-            window.setTimeout(() => {
-                phraseIndex = (phraseIndex + 1) % phrases.length;
-                resolved = 0;
-                tick();
-            }, scrambleHoldMs);
-        };
-
-        el.textContent = phrases[0];
-        window.setTimeout(tick, 450);
-    });
-}
-
-/**
- * Magnetic buttons.
- *
- * Each `[data-magnetic]` wrapper leans a few pixels toward the pointer while
- * it moves over the button and springs straight back on leave. Fine pointers
- * only — touch has no hover to borrow. Reduced-motion users get a static
- * button. (The pulse rings on the primary pill are pure CSS, not this.)
- */
-function initMagnetic() {
-    const targets = document.querySelectorAll('[data-magnetic]:not([data-magnetic-ready])');
-
-    if (targets.length === 0) {
-        return;
-    }
-
-    if (
-        ! window.matchMedia('(pointer: fine)').matches ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-        return;
-    }
-
-    const strength = 9;
-    const maxOffset = 7;
-
-    targets.forEach((wrapper) => {
-        wrapper.dataset.magneticReady = 'true';
-
-        wrapper.addEventListener('pointermove', (event) => {
-            const rect = wrapper.getBoundingClientRect();
-            const x = (event.clientX - rect.left - rect.width / 2) / strength;
-            const y = (event.clientY - rect.top - rect.height / 2) / strength;
-            const clampedX = Math.max(-maxOffset, Math.min(maxOffset, x));
-            const clampedY = Math.max(-maxOffset, Math.min(maxOffset, y));
-
-            wrapper.style.transform = `translate(${clampedX.toFixed(2)}px, ${clampedY.toFixed(2)}px)`;
-        });
-
-        wrapper.addEventListener('pointerleave', () => {
-            wrapper.style.transform = '';
-        });
-    });
-}
-
-/**
- * Count-up figures for the About stats band.
- *
- * Progressive enhancement: the server render contains the final value, so a
- * no-JS reader sees the real numbers. With JS, the numeric part of each
- * `[data-countup]` figure counts up once, the first time it enters the
- * viewport; a suffix ("+", "M") rides along and a `data-count-pad` of 2
- * zero-pads the display ("9" → "09"), matching the band's mono style.
- */
-function initStatCounters() {
-    const targets = document.querySelectorAll('[data-countup]:not([data-counted])');
-
-    if (targets.length === 0) {
-        return;
-    }
-
-    targets.forEach((el) => {
-        el.dataset.counted = 'true';
-
-        // Non-numeric or malformed pairs render static — skip quietly.
-        if (! el.hasAttribute('data-count-target')) {
-            return;
-        }
-
-        const target = Number(el.dataset.countTarget);
-
-        if (! Number.isFinite(target)) {
-            return;
-        }
-
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            return;
-        }
-
-        const pad = Number(el.dataset.countPad || 0) || 0;
-        const suffix = el.dataset.countSuffix || '';
-
-        const format = (value) => String(Math.round(value)).padStart(pad, '0') + suffix;
-
-        const animate = () => {
-            const duration = 1200;
-            let start;
-
-            const frame = (now) => {
-                if (start === undefined) {
-                    start = now;
-                }
-
-                const progress = Math.min(1, (now - start) / duration);
-                const eased = 1 - Math.pow(1 - progress, 3);
-
-                el.textContent = format(target * eased);
-
-                if (progress < 1) {
-                    window.requestAnimationFrame(frame);
-                }
-            };
-
-            el.textContent = format(0);
-            window.requestAnimationFrame(frame);
-        };
-
-        const observer = new IntersectionObserver(
-            (entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    observer.disconnect();
-                    animate();
-                }
-            },
-            { threshold: 0.4 },
-        );
-
-        observer.observe(el);
-    });
-}
-
-/**
- * Writing-carousel pagination (About page, section 07).
- *
- * The carousel is a scroll-snap strip; this wires the header stepper and the
- * 01/NN counter to its scroll position. Buttons scroll one card at a time and
- * disable at the ends; scroll position decides which card the counter names.
- * Idempotent like every initialiser: buttons already carrying the listener
- * (found via a private symbol-free flag) are skipped.
- */
-function initWritingCarousel() {
-    document.querySelectorAll('[data-carousel-viewport]').forEach((viewport) => {
-        if (viewport.dataset.carouselBound === 'true') {
-            return;
-        }
-
-        viewport.dataset.carouselBound = 'true';
-
-        const root = viewport.closest('section');
-        const prev = root?.querySelector('[data-carousel-prev]');
-        const next = root?.querySelector('[data-carousel-next]');
-        const counter = root?.querySelector('[data-carousel-counter]');
-        const cards = Array.from(viewport.children);
-
-        if (prev === null || next === null || cards.length === 0) {
-            return;
-        }
-
-        const step = () => (cards[0]?.getBoundingClientRect().width ?? 0) + 16;
-
-        const indexFor = () => Math.round(viewport.scrollLeft / Math.max(1, step()));
-
-        const sync = () => {
-            const index = Math.min(cards.length - 1, Math.max(0, indexFor()));
-
-            if (counter !== null) {
-                counter.textContent = String(index + 1).padStart(2, '0');
-            }
-
-            prev.disabled = viewport.scrollLeft <= 2;
-            next.disabled = viewport.scrollLeft >= viewport.scrollWidth - viewport.clientWidth - 2;
-        };
-
-        prev.addEventListener('click', () => {
-            viewport.scrollBy({ left: -step(), behavior: 'smooth' });
-        });
-
-        next.addEventListener('click', () => {
-            viewport.scrollBy({ left: step(), behavior: 'smooth' });
-        });
-
-        let ticking = false;
-
-        viewport.addEventListener('scroll', () => {
-            if (ticking) {
+            if (frame) {
                 return;
             }
 
-            ticking = true;
-            window.requestAnimationFrame(() => {
-                ticking = false;
-                sync();
-            });
-        }, { passive: true });
-
-        window.addEventListener('resize', sync, { passive: true });
-        sync();
-    });
-}
-
-/**
- * About §04 capability stage: cards + mind map.
- *
- * Cards carry a pointer-tracked spotlight (--gx/--gy) and a 3D tilt
- * (--tilt-x/--tilt-y); the SVG beside them draws its wires in when scrolled
- * into view (is-drawn), and clicking a card sets [data-focus] on the stage so
- * every branch but the matching one dims. Esc or a second click clears it.
- * Safe on repeated boot()s: one binding attribute per stage.
- */
-function initSkillsMap() {
-    document.querySelectorAll('[data-skills-stage]').forEach((stage) => {
-        if (stage.dataset.skillMapBound) {
-            return;
-        }
-        stage.dataset.skillMapBound = '1';
-
-        const cards = Array.from(stage.querySelectorAll('.cap-card'));
-        const branches = Array.from(stage.querySelectorAll('[data-domain]'));
-        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-        const setFocus = (index) => {
-            if (index === null) {
-                stage.removeAttribute('data-focus');
-            } else {
-                stage.setAttribute('data-focus', String(index));
-            }
-
-            branches.forEach((branch) => {
-                branch.classList.toggle('is-hot', index !== null && Number(branch.dataset.domain) === index);
-            });
-
-            cards.forEach((card) => {
-                const active = index !== null && Number(card.dataset.domain) === index;
-                card.setAttribute('aria-pressed', active ? 'true' : 'false');
-                card.classList.toggle('is-active', active);
-            });
-        };
-
-        // Entrance: draw the wires when the stage scrolls in, then drop the
-        // stagger delays once the slowest transition has finished.
-        if (reduceMotion) {
-            stage.classList.add('is-drawn', 'is-settled');
-        } else {
-            const revealObserver = new IntersectionObserver((entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    stage.classList.add('is-drawn');
-                    window.setTimeout(() => stage.classList.add('is-settled'), 1900);
-                    revealObserver.disconnect();
-                }
-            }, { threshold: 0.3 });
-            revealObserver.observe(stage);
-        }
-
-        cards.forEach((card) => {
-            card.addEventListener('click', () => {
-                const index = Number(card.dataset.domain);
-                setFocus(stage.getAttribute('data-focus') === String(index) ? null : index);
-            });
-
-            if (reduceMotion) {
-                return;
-            }
-
-            card.addEventListener('pointermove', (event) => {
+            frame = window.requestAnimationFrame(() => {
+                frame = 0;
                 const rect = card.getBoundingClientRect();
-                const px = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-                const py = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
 
-                card.style.setProperty('--gx', `${(px * 100).toFixed(1)}%`);
-                card.style.setProperty('--gy', `${(py * 100).toFixed(1)}%`);
-                card.style.setProperty('--tilt-x', `${((0.5 - py) * 7).toFixed(2)}deg`);
-                card.style.setProperty('--tilt-y', `${((px - 0.5) * 9).toFixed(2)}deg`);
+                if (rect.width === 0 || rect.height === 0) {
+                    return;
+                }
+
+                const xRatio = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+                const yRatio = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+                const ry = Math.max(-MAX_TILT, Math.min(MAX_TILT, xRatio * MAX_TILT));
+                const rx = Math.max(-MAX_TILT, Math.min(MAX_TILT, -yRatio * MAX_TILT));
+
+                card.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+                card.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+                card.setAttribute('data-depth-active', 'true');
             });
+        }, { passive: true, signal });
 
-            card.addEventListener('pointerleave', () => {
-                card.style.setProperty('--tilt-x', '0deg');
-                card.style.setProperty('--tilt-y', '0deg');
-            });
-        });
-
-        stage.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && stage.hasAttribute('data-focus')) {
-                setFocus(null);
-            }
-        });
+        card.addEventListener('pointerleave', reset, { passive: true, signal });
+        card.addEventListener('pointercancel', reset, { passive: true, signal });
     });
 }
 
 /**
- * Boot. Livewire swaps page content without a full reload, so every initialiser
- * must be safe to run repeatedly against the current DOM.
+ * Boot on initial page load and every Livewire navigation.
  */
 function boot() {
-    initReadingProgress();
-    initTableOfContents();
+    teardown();
+    pageAbort = new AbortController();
+
+    const { signal } = pageAbort;
+
+    initReadingProgress(signal);
+    initTableOfContents(signal);
     initReveal();
     initCodeCopy();
-    initTypewriter();
-    initCycleTypewriter();
-    initMagnetic();
-    initStatCounters();
-    initWritingCarousel();
-    initSkillsMap();
+    initDepthCards(signal);
 }
 
 if (document.readyState === 'loading') {
@@ -715,5 +375,10 @@ if (document.readyState === 'loading') {
 } else {
     boot();
 }
+
+document.addEventListener('livewire:navigating', () => {
+    document.documentElement.classList.remove('overflow-hidden');
+    teardown();
+});
 
 document.addEventListener('livewire:navigated', boot);

@@ -1,4 +1,4 @@
-<x-layouts::auth :title="__('Log in')">
+<x-layouts::auth :title="__('Sign in')">
     <div class="flex flex-col gap-6">
         <x-app.ui.auth.header :eyebrow="__('Sign in')" :title="__('Welcome back')" :description="__('Enter your email and password to continue')" />
 
@@ -46,7 +46,7 @@
 
             <div class="flex items-center justify-end">
                 <flux:button variant="primary" type="submit" class="w-full" data-test="login-button">
-                    {{ __('Log in') }}
+                    {{ __('Sign in') }}
                 </flux:button>
             </div>
         </form>
@@ -58,7 +58,7 @@
                 data-test="register-link"
                 wire:navigate
             >
-                {{ __('Sign up') }}
+                {{ __('Create account') }}
             </flux:link>
         </div>
     </div>

@@ -2,6 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
+        @vite('resources/js/editor.js')
     </head>
     {{--
         `data-sui` is the Soft UI scope documented in resources/css/app.css and
@@ -47,10 +48,8 @@
     ## Who this is for
 
     Every authenticated account that is not being served by the seller or the
-    admin layout. In practice that is the reader and author workspace at
-    `/dashboard` plus the four platform modules — Ideas, Developer Lab, AI Hub
-    and the Marketplace — which are tools available to any permission holder
-    rather than a role's own home. A page declares it with
+    admin layout — the reader and author workspace at `/dashboard` (posts,
+    comments, taxonomy, and library/orders). A page declares it with
     `#[Layout('layouts::app.dashboard')]`.
 
     ## What this file owns, and what it does not

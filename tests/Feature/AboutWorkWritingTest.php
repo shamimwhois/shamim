@@ -5,21 +5,14 @@ use App\Models\Post;
 
 /*
 |--------------------------------------------------------------------------
-| About selected work / capabilities / writing sections
+| About capabilities, selected work, and recent writing sections
 |--------------------------------------------------------------------------
-|
-| Sections 04, 06 and 07 of the about page were re-modelled on
-| mhabir.dev's #skills and #projects panels: the shared header idiom, a
-| capability stage cards with a clickable mind map, the asymmetric
-| project bento, and a scroll-snap writing carousel. These tests pin the
-| contract between config('portfolio') and the markup that renders it.
-|
 */
 
-test('the selected work section renders the bento header and every project', function () {
+test('the selected work section renders every configured project cleanly', function () {
     $projects = AuthorProfile::fromConfig()->projects;
 
-    expect($projects)->not->toBeEmpty('The work bento renders from config; an empty config renders an empty section.');
+    expect($projects)->not->toBeEmpty('The selected work grid renders from config.');
 
     $response = $this->get(route('about'))->assertOk();
 
@@ -27,10 +20,11 @@ test('the selected work section renders the bento header and every project', fun
         ->assertSee('id="work-heading"', false)
         ->assertSeeInOrder(['06', 'Selected work']);
 
-    foreach ($projects as $index => $project) {
-        $response->assertSee('P·'.str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT));
+    foreach ($projects as $project) {
         $response->assertSee($project['name']);
+        $response->assertSee($project['role']);
         $response->assertSee($project['summary']);
+        $response->assertSee($project['outcome']);
 
         foreach ($project['stack'] as $tech) {
             $response->assertSee($tech);
@@ -38,69 +32,54 @@ test('the selected work section renders the bento header and every project', fun
     }
 });
 
-test('work cards draw their frame, carry the ghost watermark, and link out when a url exists', function () {
-    config()->set('portfolio.projects', [
+test('work cards only link out when a project url is configured', function () {
+    config()->set('portfolio.author.projects', [
         ['name' => 'Atlas Ledger', 'role' => 'Lead engineer', 'summary' => 'S', 'outcome' => 'O', 'stack' => ['Laravel'], 'url' => 'https://github.com/example/atlas'],
         ['name' => 'Meridian API', 'role' => 'Architect', 'summary' => 'S', 'outcome' => 'O', 'stack' => ['MySQL'], 'url' => null],
     ]);
 
     $response = $this->get(route('about'))->assertOk();
+    $html = (string) $response->getContent();
 
     $response
-        ->assertSee('draw-frame', false)
-        ->assertSee('exp-ghost-stroke', false)
-        ->assertSee('rel="noopener noreferrer nofollow"', false)
-        // Only the entry with a URL gets the outlined View pill.
-        ->assertSeeText('View');
+        ->assertSee('https://github.com/example/atlas', false)
+        ->assertSee('rel="noopener noreferrer nofollow"', false);
 
-    // The bento is asymmetric on the reference: 7+5, then 6+6.
-    expect(substr_count((string) $response->getContent(), 'lg:col-span-7'))->toBe(1);
-    expect(substr_count((string) $response->getContent(), 'lg:col-span-5'))->toBe(1);
+    expect(substr_count($html, 'rel="noopener noreferrer nofollow"'))->toBe(1)
+        ->and($html)->not->toContain('draw-frame')
+        ->and($html)->not->toContain('exp-ghost-stroke');
 });
 
-test('the capabilities section renders the cards and the mind map from config', function () {
+test('the capabilities section renders every configured domain cleanly without mind-map gimmicks', function () {
     $domains = AuthorProfile::fromConfig()->expertise;
 
     $response = $this->get(route('about'))->assertOk();
+    $html = (string) $response->getContent();
 
     $response
         ->assertSee('id="expertise-heading"', false)
-        ->assertSeeInOrder(['04', 'Capabilities'])
-        ->assertSee('Click a capability to trace its branch');
+        ->assertSeeInOrder(['04', 'Capabilities']);
 
-    // One interactive card and one map branch per configured domain.
-    $html = (string) $response->getContent();
-    expect(substr_count($html, 'cap-card '))->toBe(count($domains));
-    expect(substr_count($html, 'skills-wire'))->toBe(count($domains));
-    expect(substr_count($html, 'skills-node"'))->toBe(count($domains));
-
-    // Each card icon renders as an inline, theme-following SVG.
     foreach ($domains as $domain) {
         $response->assertSee($domain['title']);
-    }
-    $iconMatches = preg_match_all('/<svg[^>]*class="[^"]*cap-card__icon/', $html);
-    expect($iconMatches)->toBeInt();
-    expect($iconMatches)->toBe(count($domains));
-    expect($html)->not->toContain('-mono.svg');
-
-    // Cards start unpressed; the stage wires up for initSkillsMap().
-    expect(substr_count($html, 'aria-pressed="false"'))->toBeGreaterThanOrEqual(count($domains));
-    expect($html)->toContain('data-skills-stage');
-});
-
-test('the writing carousel renders when posts exist and the counter names the first card', function () {
-    $response = $this->get(route('about'))->assertOk();
-    $html = (string) $response->getContent();
-
-    if (Post::query()->published()->count() === 0) {
-        expect($html)->not->toContain('data-carousel-viewport');
-
-        return;
+        $response->assertSee($domain['description']);
     }
 
     expect($html)
-        ->toContain('data-carousel-viewport')
-        ->toContain('data-carousel-counter')
-        ->toContain('data-carousel-prev')
-        ->toContain('data-carousel-next');
+        ->not->toContain('data-skills-stage')
+        ->not->toContain('skills-wire')
+        ->not->toContain('cap-card__spot');
+});
+
+test('recent writing renders published post cards when posts exist and hides when empty', function () {
+    $this->get(route('about'))
+        ->assertOk()
+        ->assertDontSee('id="about-writing"', false);
+
+    $post = Post::factory()->published()->create(['title' => 'Designing reversible migrations']);
+
+    $this->get(route('about'))
+        ->assertOk()
+        ->assertSee('id="about-writing"', false)
+        ->assertSee($post->title);
 });

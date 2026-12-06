@@ -30,7 +30,7 @@
 >
     {{ $role->label() }}
 
-    @if ($size === 'md')
+    @if ($size === 'md' && $plan->label() !== $role->label())
         <span class="text-sui-ink-disabled" aria-hidden="true">·</span>
         <span>{{ $plan->label() }}</span>
     @endif

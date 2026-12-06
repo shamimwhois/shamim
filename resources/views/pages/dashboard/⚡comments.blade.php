@@ -2,14 +2,18 @@
 
 use App\Actions\Comments\ApproveComment;
 use App\Actions\Comments\RejectComment;
+use App\Enums\AccountPermission;
 use App\Enums\CommentStatus;
 use App\Models\Comment;
 use App\Models\Post;
+use App\Support\ContentCache;
 use App\Support\Seo;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -18,21 +22,16 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Comment moderation.
+ * Comment moderation queue.
  *
- * The queue is deliberately optimised for the common case: a batch of obviously
- * fine comments. Approve is one click, no confirmation, no page reload. Rejecting
- * is equally quick. The page defaults to the pending filter, because a moderation
- * queue that opens on "everything" makes you find the work.
+ * Accounts holding `comment:moderate` (Admins) moderate platform-wide comments
+ * across every active post; regular authors moderate comments on their own posts.
  */
 new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Component
 {
     use WithPagination;
 
-    /**
-     * Defaults to pending: opening on "all" would bury the work.
-     */
-    #[Url(except: '')]
+    #[Url(except: 'pending')]
     public string $status = 'pending';
 
     #[Url(except: '')]
@@ -59,83 +58,126 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
 
     public function clearFilters(): void
     {
-        $this->reset('status', 'post', 'search');
         $this->status = 'pending';
+        $this->post = '';
+        $this->search = '';
         $this->resetPage();
     }
 
-    /**
-     * Approve a comment, publishing it to the public thread.
-     */
     public function approve(int $commentId, ApproveComment $approveComment): void
     {
         $comment = $this->findModeratableComment($commentId);
 
         $approveComment->handle($comment);
 
-        unset($this->comments, $this->statusCounts);
+        $this->resetComputedCaches();
 
         Flux::toast(variant: 'success', text: __('Comment approved.'));
     }
 
-    /**
-     * Reject a comment. Kept in the database rather than deleted, so a
-     * re-submission can be recognised.
-     */
     public function reject(int $commentId, RejectComment $rejectComment): void
     {
         $comment = $this->findModeratableComment($commentId);
 
         $rejectComment->handle($comment);
 
-        unset($this->comments, $this->statusCounts);
+        $this->resetComputedCaches();
 
         Flux::toast(variant: 'success', text: __('Comment rejected.'));
     }
 
     /**
-     * Approve every pending comment on a post.
+     * Atomically bulk-approve every pending comment on a post in one query.
      */
-    public function approveAllOnPost(int $postId, ApproveComment $approveComment): void
+    public function approveAllOnPost(int $postId): void
     {
-        $post = Post::query()->authoredBy(auth()->user())->findOrFail($postId);
+        $post = $this->scopedPostsQuery()->findOrFail($postId);
 
-        $comments = $post->comments()->pending()->get();
+        $approvedCount = DB::transaction(function () use ($post): int {
+            return $post->comments()
+                ->pending()
+                ->update([
+                    'status' => CommentStatus::Approved->value,
+                    'updated_at' => now(),
+                ]);
+        });
 
-        foreach ($comments as $comment) {
-            $approveComment->handle($comment);
+        if ($approvedCount > 0) {
+            ContentCache::flush();
+            Log::info('Bulk approved comments on post.', [
+                'actor_id' => auth()->id(),
+                'post_id' => $post->id,
+                'count' => $approvedCount,
+            ]);
         }
 
-        unset($this->comments, $this->statusCounts);
+        $this->resetComputedCaches();
 
-        Flux::toast(variant: 'success', text: trans_choice(':count comment approved.|:count comments approved.', $comments->count(), ['count' => $comments->count()]));
+        Flux::toast(
+            variant: 'success',
+            text: trans_choice(':count comment approved.|:count comments approved.', $approvedCount, ['count' => $approvedCount]),
+        );
     }
 
-    /**
-     * Delete a comment outright.
-     */
     public function delete(int $commentId): void
     {
         $comment = $this->findModeratableComment($commentId);
-
         $comment->delete();
 
-        unset($this->comments, $this->statusCounts);
+        Log::info('Comment deleted by moderator.', [
+            'actor_id' => auth()->id(),
+            'comment_id' => $commentId,
+        ]);
+
+        $this->resetComputedCaches();
 
         Flux::toast(variant: 'success', text: __('Comment deleted.'));
     }
 
+    protected function resetComputedCaches(): void
+    {
+        unset(
+            $this->comments,
+            $this->statusCounts,
+            $this->posts,
+            $this->pendingCount,
+            $this->selectedPostPendingCount,
+        );
+    }
+
+    #[Computed]
+    public function canModeratePlatformWide(): bool
+    {
+        return (bool) auth()->user()?->hasPermission(AccountPermission::ModerateComments);
+    }
+
     /**
-     * Resolve a comment, scoped to the author's own posts.
-     *
-     * Scope in the lookup, not just the policy: a comment id belonging to
-     * another author's post is a 404, not a 403.
+     * @return Builder<Post>
      */
+    protected function scopedPostsQuery(): Builder
+    {
+        return Post::query()->when(
+            ! $this->canModeratePlatformWide,
+            fn (Builder $query) => $query->authoredBy(auth()->user()),
+        );
+    }
+
+    /**
+     * @return Builder<Comment>
+     */
+    protected function scopedCommentsQuery(): Builder
+    {
+        return Comment::query()->whereHas('post', function (Builder $query): void {
+            if (! $this->canModeratePlatformWide) {
+                $query->authoredBy(auth()->user());
+            }
+        });
+    }
+
     protected function findModeratableComment(int $commentId): Comment
     {
-        return Comment::query()
-            ->whereHas('post', fn (Builder $query) => $query->authoredBy(auth()->user()))
-            ->with('post')
+        return $this->scopedCommentsQuery()
+            ->with('post:id,title,slug,user_id')
             ->findOrFail($commentId);
     }
 
@@ -145,16 +187,18 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
     #[Computed]
     public function comments(): LengthAwarePaginator
     {
-        return Comment::query()
-            ->whereHas('post', fn (Builder $query) => $query->authoredBy(auth()->user()))
-            ->with(['post', 'user', 'parent.user'])
-            ->when($this->status !== '', fn (Builder $query) => $query->where('status', $this->status))
-            ->when($this->post !== '', fn (Builder $query) => $query->where('post_id', (int) $this->post))
-            ->when($this->search !== '', fn (Builder $query) => $query->where(function (Builder $query): void {
-                $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $this->search).'%';
+        $validStatus = CommentStatus::tryFrom($this->status);
 
-                $query->where('body', 'like', $term)
-                    ->orWhereHas('user', fn (Builder $query) => $query->where('name', 'like', $term));
+        return $this->scopedCommentsQuery()
+            ->with(['post:id,title,slug', 'user:id,name,email', 'parent:id,body,user_id', 'parent.user:id,name'])
+            ->withCount('replies')
+            ->when($this->status !== 'all' && $validStatus !== null, fn (Builder $query) => $query->where('status', $validStatus))
+            ->when($this->post !== '', fn (Builder $query) => $query->where('post_id', (int) $this->post))
+            ->when(trim($this->search) !== '', fn (Builder $query) => $query->where(function (Builder $query): void {
+                $term = trim($this->search);
+
+                \App\Support\SqlLike::whereContains($query, ['body'], $term);
+                $query->orWhereHas('user', fn (Builder $userQuery) => \App\Support\SqlLike::whereContains($userQuery, ['name'], $term));
             }))
             ->latest()
             ->paginate((int) config('portfolio.blog.comments_per_page', 20))
@@ -162,27 +206,36 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
     }
 
     /**
-     * Status tabs, with counts.
+     * Status tabs with counts, computed in one GROUP BY query.
      *
      * @return array<string, array{label: string, count: int}>
      */
     #[Computed]
     public function statusCounts(): array
     {
-        $base = fn () => Comment::query()
-            ->whereHas('post', fn (Builder $query) => $query->authoredBy(auth()->user()));
+        $grouped = $this->scopedCommentsQuery()
+            ->toBase()
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status');
+
+        $total = 0;
+
+        foreach ($grouped as $value) {
+            $total += (int) $value;
+        }
 
         $counts = [
             'all' => [
                 'label' => 'All',
-                'count' => $base()->count(),
+                'count' => $total,
             ],
         ];
 
         foreach (CommentStatus::cases() as $case) {
             $counts[$case->value] = [
                 'label' => $case->label(),
-                'count' => $base()->where('status', $case)->count(),
+                'count' => (int) ($grouped[$case->value] ?? 0),
             ];
         }
 
@@ -190,18 +243,19 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
     }
 
     /**
-     * The author's posts that have comments, for the post filter.
+     * Posts that have comments, for the filter dropdown (lean columns only).
      *
      * @return Collection<int, Post>
      */
     #[Computed]
     public function posts(): Collection
     {
-        return Post::query()
-            ->authoredBy(auth()->user())
+        return $this->scopedPostsQuery()
+            ->select(['id', 'title'])
             ->whereHas('comments')
             ->withCount('comments')
             ->orderByDesc('comments_count')
+            ->limit(100)
             ->get();
     }
 
@@ -210,6 +264,25 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
     {
         return $this->statusCounts['pending']['count'] ?? 0;
     }
+
+    #[Computed]
+    public function selectedPostPendingCount(): int
+    {
+        if ($this->post === '') {
+            return 0;
+        }
+
+        return $this->scopedCommentsQuery()
+            ->where('post_id', (int) $this->post)
+            ->pending()
+            ->count();
+    }
+
+    #[Computed]
+    public function hasActiveFilters(): bool
+    {
+        return $this->search !== '' || $this->post !== '' || $this->status !== 'pending';
+    }
 }; ?>
 
 <div>
@@ -217,11 +290,12 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
         eyebrow="Engagement"
         title="Comments"
         description="Approve what adds to the conversation, reject what does not. Approved comments appear immediately on the post."
+        :breadcrumbs="[['label' => __('Engagement')], ['label' => __('Comments')]]"
     >
         <x-slot:actions>
             @if ($this->pendingCount > 0 && $status === 'pending')
                 <span class="sui-chip-warning !px-3 !py-2">
-                    <span class="size-1.5 rounded-full bg-sui-warning"></span>
+                    <span class="size-1.5 rounded-full bg-sui-warning" aria-hidden="true"></span>
                     {{ trans_choice(':count waiting|:count waiting', $this->pendingCount, ['count' => $this->pendingCount]) }}
                 </span>
             @endif
@@ -229,14 +303,12 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
     </x-app.ui.header>
 
     <x-app.ui.body>
-        {{-- ============================================================= --
-         | Filters
-         --}}
+        {{-- Filters --}}
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div class="w-full lg:max-w-xs">
                 <label for="comment-search" class="sr-only">Search comments</label>
                 <div class="relative">
-                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-400">
+                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sui-muted" aria-hidden="true">
                         <flux:icon name="magnifying-glass" class="size-4" />
                     </span>
 
@@ -253,15 +325,13 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
 
             <div class="flex flex-wrap items-center gap-1">
                 @foreach ($this->statusCounts as $value => $meta)
-                    @php $active = ($value === 'all' && $status === '') || $status === $value; @endphp
-
                     <button
                         type="button"
-                        wire:click="$set('status', '{{ $value === 'all' ? '' : $value }}')"
-                        @class(['sui-focus sui-tab', 'sui-tab-active' => $active])
+                        wire:click="$set('status', '{{ $value }}')"
+                        @class(['sui-focus sui-tab', 'sui-tab-active' => $status === $value])
                     >
                         {{ $meta['label'] }}
-                        <span class="opacity-60 tabular-nums">{{ $meta['count'] }}</span>
+                        <span class="opacity-70 tabular-nums">{{ $meta['count'] }}</span>
                     </button>
                 @endforeach
 
@@ -280,14 +350,20 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
                         @endforeach
                     </select>
                 @endif
+
+                @if ($this->hasActiveFilters)
+                    <button type="button" wire:click="clearFilters" class="sui-focus sui-chip-neutral">
+                        Clear
+                    </button>
+                @endif
             </div>
         </div>
 
-        {{-- Bulk action for the selected post --}}
-        @if ($post !== '' && $this->pendingCount > 0 && $status === 'pending')
+        {{-- Per-post bulk approval banner --}}
+        @if ($post !== '' && $this->selectedPostPendingCount > 0 && $status === 'pending')
             <div class="sui-card mt-4 flex flex-wrap items-center gap-3 px-4 py-3">
-                <p class="text-xs leading-normal text-ink-500">
-                    {{ trans_choice(':count pending comment|:count pending comments', $this->pendingCount, ['count' => $this->pendingCount]) }} on this post.
+                <p class="text-xs leading-normal text-sui-muted">
+                    {{ trans_choice(':count pending comment|:count pending comments', $this->selectedPostPendingCount, ['count' => $this->selectedPostPendingCount]) }} on this post.
                 </p>
                 <flux:button
                     class="ml-auto"
@@ -302,105 +378,103 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
             </div>
         @endif
 
-        {{-- ============================================================= --
-         | Comment list
-         --
-         | Cards rather than a table: a comment is a paragraph of prose with
-         | a header, and splitting prose across a fixed column grid is how
-         you end up with a layout only short comments fit.
-         --}}
+        {{-- Comment list --}}
         <div class="mt-6 space-y-3">
             @if ($this->comments->isEmpty())
                 <div class="sui-card sui-empty">
-                    <div class="mx-auto grid size-11 place-items-center rounded-md border border-sui-hairline bg-sui-well text-ink-400">
+                    <div class="mx-auto grid size-11 place-items-center rounded-md border border-sui-hairline bg-sui-well text-sui-muted">
                         <flux:icon name="check-badge" class="size-5" />
                     </div>
 
-                    <p class="mt-4 text-base font-semibold tracking-tight text-ink-900">
-                        @if ($status === 'pending')
+                    <p class="mt-4 text-base font-semibold tracking-tight text-sui-ink">
+                        @if ($status === 'pending' && $search === '' && $post === '')
                             Nothing waiting for review
                         @else
                             No comments match those filters
                         @endif
                     </p>
 
-                    <p class="mt-1.5 text-sm text-ink-500">
-                        @if ($status === 'pending')
+                    <p class="mt-1.5 text-sm text-sui-muted">
+                        @if ($status === 'pending' && $search === '' && $post === '')
                             New comments will appear here for review.
                         @else
-                            Try a different status or clear the search.
+                            Try a different status or clear the active filters.
                         @endif
                     </p>
+
+                    @if ($this->hasActiveFilters)
+                        <div class="mt-5">
+                            <flux:button size="sm" variant="primary" wire:click="clearFilters">
+                                Reset filters
+                            </flux:button>
+                        </div>
+                    @endif
                 </div>
             @else
                 @foreach ($this->comments as $comment)
                     <article
                         wire:key="comment-{{ $comment->id }}"
-                    @class([
-                        'sui-card p-5 transition duration-200 ease-soft',
-                        /* `!` — `sui-card` also sets `border-sui-hairline`, and the
-                           amber border has to win for the pending state to show. */
-                        '!border-sui-attention-border dark:!border-sui-attention-border/30' => $comment->status === CommentStatus::Pending,
-                    ])
+                        @class([
+                            'sui-card p-5 transition duration-200 ease-soft',
+                            '!border-sui-attention-border dark:!border-sui-attention-border/40' => $comment->status === CommentStatus::Pending,
+                        ])
                     >
                         <div class="flex gap-4">
-                            {{-- Avatar --}}
-                            <div class="grid size-9 shrink-0 place-items-center rounded-md border border-sui-hairline bg-sui-well text-xs font-semibold text-ink-500">
+                            <div aria-hidden="true" class="grid size-9 shrink-0 place-items-center rounded-md border border-sui-hairline bg-sui-well text-xs font-semibold text-sui-muted">
                                 {{ Str::of($comment->user->name)->substr(0, 1)->upper() }}
                             </div>
 
                             <div class="min-w-0 flex-1">
-                                {{-- Header --}}
                                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                    <p class="text-sm font-semibold tracking-tight text-ink-900">
+                                    <p class="text-sm font-semibold tracking-tight text-sui-ink">
                                         {{ $comment->user->name }}
                                     </p>
 
-                                    <span class="text-2xs text-ink-500">
-                                        {{ $comment->user->email }}
-                                    </span>
+                                    @if ($this->canModeratePlatformWide)
+                                        <span class="text-2xs text-sui-muted">
+                                            {{ $comment->user->email }}
+                                        </span>
+                                    @endif
 
-                                    <time class="text-2xs text-ink-500" datetime="{{ $comment->created_at->toIso8601String() }}">
-                                        {{ $comment->created_at->diffForHumans() }}
-                                    </time>
+                                    @if ($comment->created_at)
+                                        <time class="text-2xs text-sui-muted" datetime="{{ $comment->created_at->toIso8601String() }}">
+                                            {{ $comment->created_at->diffForHumans() }}
+                                        </time>
+                                    @endif
 
                                     <flux:badge :color="$comment->status->badgeColor()" size="sm">
                                         {{ $comment->status->label() }}
                                     </flux:badge>
 
                                     @if ($comment->parent_id !== null)
-                                        <span class="text-2xs text-ink-500">
-                                            reply to {{ $comment->parent?->user?->name ?? 'a deleted comment' }}
+                                        <span class="text-2xs text-sui-muted">
+                                            reply to {{ $comment->parent?->user?->name ?? 'a previous comment' }}
                                         </span>
                                     @endif
                                 </div>
 
-                                {{-- On which post --}}
-                                <p class="mt-1.5 text-2xs text-ink-500">
+                                <p class="mt-1.5 text-2xs text-sui-muted">
                                     on
                                     <a
                                         href="{{ route('blog.show', $comment->post) }}#comments-heading"
                                         target="_blank"
-                                        rel="noopener"
+                                        rel="noopener noreferrer"
                                         class="sui-link"
                                     >
                                         {{ $comment->post->title }}
                                     </a>
                                 </p>
 
-                                {{-- Quoted parent --}}
                                 @if ($comment->parent)
-                                    <blockquote class="mt-3 border-l-2 border-sui-hairline pl-3 text-xs leading-normal text-ink-500">
+                                    <blockquote class="mt-3 border-l-2 border-sui-hairline pl-3 text-xs leading-normal text-sui-muted">
                                         {{ Str::limit($comment->parent->body, 140) }}
                                     </blockquote>
                                 @endif
 
-                                {{-- Body --}}
-                                <div class="mt-3 text-sm leading-normal text-ink-700">
+                                <div class="mt-3 text-sm leading-normal text-sui-body">
                                     {!! nl2br(e($comment->body)) !!}
                                 </div>
 
-                                {{-- Actions --}}
                                 <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-sui-hairline pt-3">
                                     @if ($comment->status !== CommentStatus::Approved)
                                         <flux:button
@@ -429,7 +503,7 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
                                     <a
                                         href="{{ route('blog.show', $comment->post) }}#comments-heading"
                                         target="_blank"
-                                        rel="noopener"
+                                        rel="noopener noreferrer"
                                         class="sui-action !px-2.5 !py-1.5 !text-xs"
                                     >
                                         <flux:icon name="arrow-top-right-on-square" class="size-3.5" />
@@ -451,7 +525,9 @@ new #[Layout('layouts::app.dashboard')] #[Title('Comments')] class extends Compo
 
                                         <template x-if="confirming">
                                             <div class="flex items-center gap-2">
-                                                <span class="text-2xs text-sui-danger">Sure?</span>
+                                                <span class="text-2xs text-sui-danger">
+                                                    {{ $comment->replies_count > 0 ? __('Deletes :n replies too. Sure?', ['n' => $comment->replies_count]) : __('Sure?') }}
+                                                </span>
                                                 <flux:button size="xs" variant="danger" wire:click="delete({{ $comment->id }})" wire:loading.attr="disabled">
                                                     Delete
                                                 </flux:button>

@@ -1,6 +1,6 @@
-<x-layouts::auth :title="__('Register')">
+<x-layouts::auth :title="__('Create account')">
     <div class="flex flex-col gap-6">
-        <x-app.ui.auth.header :eyebrow="__('Get started')" :title="__('Create an account')" :description="__('Enter your details below to create your account')" />
+        <x-app.ui.auth.header :eyebrow="__('Create account')" :title="__('Create your account')" :description="__('Enter your details below to create your account')" />
 
         <!-- Session Status -->
         <x-app.ui.auth.session-status class="text-center" :status="session('status')" />
@@ -68,7 +68,7 @@
                 data-test="login-link"
                 wire:navigate
             >
-                {{ __('Log in') }}
+                {{ __('Sign in') }}
             </flux:link>
         </div>
     </div>

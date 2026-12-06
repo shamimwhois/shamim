@@ -55,21 +55,21 @@
 
             <p @class([
                 'mt-3 text-3xl font-semibold tabular-nums tracking-tightest',
-                'text-sui-attention-ink dark:text-sui-attention-ink' => $attention,
-                'sui-text-gradient' => ! $attention,
+                'text-sui-attention-ink' => $attention,
+                'text-sui-ink' => ! $attention,
             ])>
                 {{ is_numeric($value) ? number_format($value) : $value }}
             </p>
 
             @if ($hint)
-                <p class="mt-1.5 text-xs leading-normal text-ink-500">{{ $hint }}</p>
+                <p class="mt-1.5 text-xs leading-normal text-sui-muted">{{ $hint }}</p>
             @endif
         </div>
 
         <div @class([
-            'grid size-10 shrink-0 place-items-center rounded-md shadow-soft-1 transition duration-150 ease-soft',
-            'border border-sui-attention-border bg-sui-attention-wash text-sui-attention dark:border-sui-attention-border/40 dark:bg-sui-attention-wash/40 dark:text-sui-attention' => $attention,
-            "bg-sui-pastel-{$pastel}-wash text-sui-pastel-{$pastel}-ink" => ! $attention,
+            'grid size-10 shrink-0 place-items-center rounded-md border transition duration-150 ease-soft',
+            'border-sui-attention-border bg-sui-attention-wash text-sui-attention dark:border-sui-attention-border/40 dark:bg-sui-attention-wash/40 dark:text-sui-attention' => $attention,
+            "border-sui-hairline bg-sui-pastel-{$pastel}-wash text-sui-pastel-{$pastel}-ink" => ! $attention,
         ])>
             <flux:icon :name="$icon" class="size-5" />
         </div>

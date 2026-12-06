@@ -30,19 +30,16 @@
      *
      * | Slot           | Region                                            |
      * |----------------|---------------------------------------------------|
-     * | `brand`        | the wordmark, in the sidenav and again in the drawer |
      * | `sidebar`      | the sidenav's scrolling navigation                |
      * | `sidebarIcons` | the sidenav's collapsed, icon-only navigation     |
      * | `footer`       | the sidenav's pinned account block                |
      * | `header`       | the navbar's breadcrumb (the role's workspace)    |
      * | default slot   | `<main id="dashboard-main">` — the page itself    |
      *
-     * Two regions reuse the same slot content on purpose. The brand appears in
-     * both the sidenav and the drawer, and the navigation appears in the
-     * sidenav, the sidenav's collapsed form, and the drawer: rendering
-     * `{{ $brand }}` twice costs nothing because a slot is already a rendered
-     * string, and it guarantees the drawer cannot disagree with the sidenav
-     * about where "home" is.
+     * The wordmark is rendered inline from `SiteSettings::brandMark()` and
+     * links to the signed-in role's home route. Navigation is supplied in both
+     * expanded (`sidebar`) and collapsed (`sidebarIcons`) forms so desktop and
+     * mobile drawer stay in sync.
      *
      * ## The Creative Tim shape
      *
@@ -73,7 +70,7 @@
      */
     $user = auth()->user();
     $home = route($user->dashboardRoute());
-    $authorName = config('portfolio.author.short_name', config('app.name'));
+    $authorName = app(\App\Services\SiteSettings::class)->brandMark();
 @endphp
 
 {{--
@@ -83,7 +80,7 @@
 --}}
 <a
     href="#dashboard-main"
-    class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-sui-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+    class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-sui-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-sui-ink-on-accent"
 >
     {{ __('Skip to content') }}
 </a>
@@ -100,48 +97,31 @@
     }"
     @keydown.escape.window="drawer = false"
 >
-    {{-- ========================================================= --
-     | Sidenav (desktop)
-     |
-     | The floating white card: inset 12px from the viewport edge,
-     | 16px corners, one soft shadow, and a full-height sticky
-     | column that never scrolls with the page. Light surfaces
-     | throughout — the dark surface of the previous shell is gone, and
-     | with it the last surface that needed its own ink scale.
-     --}}
+    {{-- Sidenav (desktop) --}}
     <aside
         :class="collapsed ? 'lg:w-[76px]' : 'lg:w-[250px]'"
         class="sui-sidenav sticky top-3 hidden h-[calc(100vh-1.5rem)] shrink-0 flex-col ms-3 transition-[width] duration-200 ease-soft lg:flex"
         aria-label="{{ __('Workspace navigation') }}"
     >
-        <div class="flex h-16 shrink-0 items-center gap-2.5 px-4">
+        <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-sui-hairline px-4">
             <a
                 href="{{ $home }}"
                 wire:navigate
                 x-show="! collapsed"
-                class="group flex min-w-0 items-center gap-2.5 text-sm font-semibold text-ink-900"
+                class="group flex min-w-0 items-center gap-2.5 font-mono text-sm font-semibold text-sui-ink"
                 title="{{ $authorName }}"
             >
                 <x-app.icon.logo-mark size="md" class="bg-sui-accent text-sui-ink-on-accent" />
                 <span class="truncate">{{ $authorName }}</span>
             </a>
 
-            {{--
-                Collapse/expand. Wordmark beside it already spends the row's
-                label budget, so the icon stays label-free and mirrored when
-                the rail is narrow.
-
-                In the icon rail the brand link yields the row to this handle
-                (76 px cannot hold both the chip and the button), so the
-                button only appears next to the wordmark — never twice.
-            --}}
             <button
                 type="button"
                 @click="toggleCollapsed()"
                 :aria-expanded="collapsed ? 'false' : 'true'"
                 :class="collapsed ? 'mx-auto' : 'ms-auto'"
                 aria-label="{{ __('Collapse or expand the sidebar') }}"
-                class="sui-focus grid size-8 shrink-0 place-items-center rounded-md text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
+                class="sui-focus grid size-8 shrink-0 place-items-center rounded-md text-sui-muted transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
                 data-test="sidenav-toggle"
             >
                 <flux:icon
@@ -152,11 +132,6 @@
             </button>
         </div>
 
-        {{--
-            The nav is the scrolling region, the footer is pinned. Only
-            the nav gets the overflow, so the account block can never be
-            scrolled out of reach.
-        --}}
         <div
             class="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
             x-show="! collapsed"
@@ -164,25 +139,20 @@
             {{ $sidebar ?? null }}
         </div>
 
-        {{--
-            Icon-only sidenav. The full nav is hidden rather than shrunk:
-            a tooltip per icon is a worse experience than expanding the
-            sidenav, and this keeps one source of truth for the item list.
-        --}}        <div
+        <div
             class="flex-1 overflow-y-auto overscroll-contain px-2 py-4"
-            x-show="collapsed" x-cloak
+            x-show="collapsed"
+            x-cloak
         >
             {{ $sidebarIcons ?? null }}
         </div>
 
-        <div class="shrink-0 p-3">
+        <div class="shrink-0 border-t border-sui-hairline p-3">
             {{ $footer ?? null }}
         </div>
     </aside>
 
-    {{-- ========================================================= --
-     | Main column — the floating navbar and the page
-     --}}
+    {{-- Main column --}}
     <div class="flex min-w-0 flex-1 flex-col">
         <x-app.ui.navbar>
             <x-slot:crumb>
@@ -195,20 +165,7 @@
         </main>
     </div>
 
-    {{-- ========================================================= --
-     | Mobile drawer
-     |
-     | Teleported to <body> so no transformed/overflow ancestor can
-     | clip it.
-     |
-     | The focus trap is hand-rolled rather than `x-trap`: Flux bundles
-     | the `collapse` plugin only, so `x-trap` is not registered in this
-     | app and using it would fail silently — the dialog would look
-     | modal while Tab happily walked out into the page behind it. The
-     | three parts that actually matter are implemented here explicitly:
-     | lock body scroll, cycle Tab within the panel, restore focus on
-     | close.
-     --}}
+    {{-- Mobile drawer --}}
     <template x-teleport="body">
         <div
             x-data="{
@@ -264,7 +221,7 @@
                 x-transition:leave-start="opacity-100"
                 x-transition:leave-end="opacity-0"
                 @click="drawer = false"
-                class="absolute inset-0 bg-ink-950/40 backdrop-blur-sm"
+                class="absolute inset-0 bg-ink-950/60"
                 aria-hidden="true"
             ></div>
 
@@ -278,11 +235,11 @@
                 x-transition:leave-end="-translate-x-full"
                 class="sui-sidenav absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col rounded-none shadow-soft-3"
             >
-                <div class="flex h-16 shrink-0 items-center justify-between gap-2 px-4">
+                <div class="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-sui-hairline px-4">
                     <a
                         href="{{ $home }}"
                         wire:navigate
-                        class="flex min-w-0 items-center gap-2.5 text-sm font-semibold text-ink-900"
+                        class="flex min-w-0 items-center gap-2.5 font-mono text-sm font-semibold text-sui-ink"
                     >
                         <x-app.icon.logo-mark size="md" class="bg-sui-accent text-sui-ink-on-accent" />
                         <span class="truncate">{{ $authorName }}</span>
@@ -291,7 +248,7 @@
                     <button
                         type="button"
                         @click="drawer = false"
-                        class="sui-focus grid size-9 shrink-0 place-items-center rounded-md text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
+                        class="sui-focus grid size-9 shrink-0 place-items-center rounded-md text-sui-muted transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
                         aria-label="{{ __('Close navigation') }}"
                         data-test="drawer-close"
                     >
@@ -303,7 +260,7 @@
                     {{ $sidebar ?? null }}
                 </div>
 
-                <div class="shrink-0 p-3">
+                <div class="shrink-0 border-t border-sui-hairline p-3">
                     {{ $footer ?? null }}
                 </div>
             </div>

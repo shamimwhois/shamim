@@ -49,13 +49,23 @@ new #[Title('Writing')] class extends Component
     }
 
     /**
-     * Reset to page 1 whenever a filter changes, and refresh the head metadata
-     * so a shared link previews the filter it actually points at.
+     * Reset to page 1 whenever a filter changes.
      */
     public function updating(string $property): void
     {
         if (in_array($property, ['search', 'category', 'tag'], true)) {
             $this->resetPage();
+        }
+    }
+
+    /**
+     * Refresh computed properties and head metadata after a filter updates
+     * so shared links and live views reflect the new state.
+     */
+    public function updated(string $property): void
+    {
+        if (in_array($property, ['search', 'category', 'tag'], true)) {
+            $this->invalidateFilterComputeds();
             $this->syncMetadata();
         }
     }
@@ -67,6 +77,7 @@ new #[Title('Writing')] class extends Component
     {
         $this->reset('search', 'category', 'tag');
         $this->resetPage();
+        $this->invalidateFilterComputeds();
         $this->syncMetadata();
     }
 
@@ -77,6 +88,7 @@ new #[Title('Writing')] class extends Component
     {
         $this->category = $this->category === $slug ? '' : $slug;
         $this->resetPage();
+        $this->invalidateFilterComputeds();
         $this->syncMetadata();
     }
 
@@ -87,7 +99,22 @@ new #[Title('Writing')] class extends Component
     {
         $this->tag = $this->tag === $slug ? '' : $slug;
         $this->resetPage();
+        $this->invalidateFilterComputeds();
         $this->syncMetadata();
+    }
+
+    /**
+     * Drop memoized filter-dependent computed properties before reading them again.
+     */
+    protected function invalidateFilterComputeds(): void
+    {
+        unset(
+            $this->hasFilters,
+            $this->activeCategory,
+            $this->activeTag,
+            $this->posts,
+            $this->heading,
+        );
     }
 
     /**
@@ -99,21 +126,28 @@ new #[Title('Writing')] class extends Component
      */
     protected function syncMetadata(): void
     {
+        $activeCategory = $this->activeCategory;
+        $activeTag = $this->activeTag;
+
         $title = match (true) {
             $this->search !== '' => 'Search: '.$this->search,
-            $this->category !== '' => $this->activeCategory?->name ?? 'Writing',
-            $this->tag !== '' => 'Tagged: '.$this->activeTag?->name ?? 'Writing',
+            $this->category !== '' => $activeCategory?->name ?? 'Writing',
+            $this->tag !== '' => $activeTag !== null ? 'Tagged: '.$activeTag->name : 'Writing',
             default => 'Writing',
+        };
+
+        $description = match (true) {
+            $this->category !== '' => $activeCategory?->description
+                ?? ($activeCategory !== null ? 'Posts filed under '.$activeCategory->name.'.' : 'Writing'),
+            $this->tag !== '' => $activeTag !== null
+                ? 'Every post tagged '.$activeTag->name.'.'
+                : 'Writing',
+            default => 'Long-form notes on backend architecture, database performance, and the parts of shipping software nobody puts on a slide.',
         };
 
         app(Seo::class)->set([
             'title' => $title,
-            'description' => match (true) {
-                $this->category !== '' => $this->activeCategory?->description
-                    ?? 'Posts filed under '.$this->activeCategory?->name.'.',
-                $this->tag !== '' => 'Every post tagged '.$this->activeTag?->name.'.',
-                default => 'Long-form notes on backend architecture, database performance, and the parts of shipping software nobody puts on a slide.',
-            },
+            'description' => $description,
             'canonical' => route('blog.index'),
             // Filtered and paged views are reachable but should not be indexed.
             'noindex' => $this->hasFilters || $this->getPage() > 1,
@@ -154,9 +188,10 @@ new #[Title('Writing')] class extends Component
     protected function query(): Builder
     {
         return Post::query()
+            ->cardColumns()
             ->published()
             ->recent()
-            ->with(['category', 'tags'])
+            ->with(['category:id,name,slug', 'tags:id,name,slug'])
             ->withCount(['comments' => fn (Builder $query) => $query->approved()])
             ->when($this->search !== '', fn (Builder $query) => $query->search($this->search))
             ->when($this->category !== '', fn (Builder $query) => $query->inCategory($this->category))
@@ -173,7 +208,7 @@ new #[Title('Writing')] class extends Component
     {
         return Category::query()
             ->ordered()
-            ->whereHas('publishedPosts')
+            ->where('posts_count', '>', 0)
             ->get();
     }
 
@@ -187,7 +222,7 @@ new #[Title('Writing')] class extends Component
     {
         return Tag::query()
             ->popular()
-            ->whereHas('posts', fn (Builder $query) => $query->published())
+            ->where('posts_count', '>', 0)
             ->limit(20)
             ->get();
     }
@@ -198,9 +233,12 @@ new #[Title('Writing')] class extends Component
     #[Computed]
     public function activeCategory(): ?Category
     {
-        return $this->category === ''
-            ? null
-            : $this->categories->firstWhere('slug', $this->category);
+        if ($this->category === '') {
+            return null;
+        }
+
+        return $this->categories->firstWhere('slug', $this->category)
+            ?? Category::query()->where('slug', $this->category)->first();
     }
 
     /**
@@ -209,9 +247,12 @@ new #[Title('Writing')] class extends Component
     #[Computed]
     public function activeTag(): ?Tag
     {
-        return $this->tag === ''
-            ? null
-            : $this->tags->firstWhere('slug', $this->tag);
+        if ($this->tag === '') {
+            return null;
+        }
+
+        return $this->tags->firstWhere('slug', $this->tag)
+            ?? Tag::query()->where('slug', $this->tag)->first();
     }
 
     /**
@@ -244,7 +285,7 @@ new #[Title('Writing')] class extends Component
                         {{ $this->heading }}
                     </h1>
 
-                    <p class="mt-3 max-w-xl text-base leading-relaxed text-ink-500 dark:text-ink-400">
+                    <p class="mt-3 max-w-xl text-base leading-relaxed text-ink-600 dark:text-ink-400">
                         @if ($this->search !== '')
                             {{ $this->posts->total() }} {{ Str::plural('post', $this->posts->total()) }} matching your search.
                         @elseif ($this->activeCategory)
@@ -281,7 +322,7 @@ new #[Title('Writing')] class extends Component
                 <div class="w-full lg:max-w-sm">
                     <label for="post-search" class="sr-only">Search posts</label>
                     <div class="relative">
-                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-400 dark:text-ink-500">
+                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-500 dark:text-ink-400">
                             <flux:icon name="magnifying-glass" class="size-4" />
                         </span>
 
@@ -291,11 +332,12 @@ new #[Title('Writing')] class extends Component
                             wire:model.live.debounce.300ms="search"
                             placeholder="Search posts…"
                             autocomplete="off"
-                            class="w-full rounded-md border border-ink-200 bg-white py-2 pl-9 pr-9 text-sm text-ink-900 placeholder:text-ink-400 focus:border-signal-500 focus:outline-none focus:ring-2 focus:ring-signal-500/20 dark:border-ink-700 dark:bg-ink-950 dark:text-ink-100 dark:placeholder:text-ink-600"
+                            @if (request('focus') === 'search') autofocus @endif
+                            class="w-full rounded-md border border-ink-200 bg-white py-2 pl-9 pr-9 text-sm text-ink-900 placeholder:text-ink-500 focus:border-signal-500 focus:outline-none focus:ring-2 focus:ring-signal-500/20 dark:border-ink-700 dark:bg-ink-950 dark:text-ink-100 dark:placeholder:text-ink-400"
                         />
 
                         <div wire:loading wire:target="search" class="absolute inset-y-0 right-3 flex items-center">
-                            <svg class="size-4 animate-spin text-ink-400" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <svg class="size-4 animate-spin text-ink-500 dark:text-ink-400" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
                                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.4 0 0 5.4 0 12h4Z"></path>
                             </svg>
@@ -305,8 +347,10 @@ new #[Title('Writing')] class extends Component
                         @if ($search !== '')
                             <button
                                 type="button"
+                                wire:loading.remove
+                                wire:target="search"
                                 wire:click="$set('search', '')"
-                                class="absolute inset-y-0 right-3 flex items-center text-ink-400 transition-colors hover:text-ink-700 dark:hover:text-ink-200"
+                                class="absolute inset-y-0 right-3 flex items-center text-ink-500 transition-colors hover:text-ink-800 dark:text-ink-400 dark:hover:text-ink-100"
                                 aria-label="Clear search"
                             >
                                 <flux:icon name="x-mark" class="size-4" />
@@ -348,20 +392,21 @@ new #[Title('Writing')] class extends Component
             {{-- Category rail --}}
             @if ($this->categories->isNotEmpty())
                 <div class="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 border-t border-ink-200 pt-4 dark:border-ink-800">
-                    <span class="mr-2 font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-500">Topics</span>
+                    <span class="mr-2 font-mono text-2xs uppercase tracking-widest text-ink-500 dark:text-ink-400">Categories</span>
 
                     @foreach ($this->categories as $category)
                         <button
                             type="button"
                             wire:click="toggleCategory('{{ $category->slug }}')"
+                            aria-pressed="{{ $category->slug === $this->category ? 'true' : 'false' }}"
                             @class([
                                 'rounded-xs px-2.5 py-1 font-mono text-2xs font-medium transition-colors',
                                 'bg-ink-900 text-white dark:bg-ink-50 dark:text-ink-950' => $category->slug === $this->category,
-                                'text-ink-500 hover:bg-ink-100 hover:text-ink-900 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100' => $category->slug !== $this->category,
+                                'text-ink-600 hover:bg-ink-100 hover:text-ink-900 dark:text-ink-300 dark:hover:bg-ink-800 dark:hover:text-ink-50' => $category->slug !== $this->category,
                             ])
                         >
                             {{ $category->name }}
-                            <span class="ml-1 opacity-50">{{ $category->posts_count }}</span>
+                            <span class="ml-1 opacity-70">{{ $category->posts_count }}</span>
                         </button>
                     @endforeach
                 </div>
@@ -370,16 +415,17 @@ new #[Title('Writing')] class extends Component
             {{-- Tag rail --}}
             @if ($this->tags->isNotEmpty())
                 <div class="mt-3 flex flex-wrap items-center gap-x-1 gap-y-2">
-                    <span class="mr-2 font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-500">Tags</span>
+                    <span class="mr-2 font-mono text-2xs uppercase tracking-widest text-ink-500 dark:text-ink-400">Tags</span>
 
                     @foreach ($this->tags as $tag)
                         <button
                             type="button"
                             wire:click="toggleTag('{{ $tag->slug }}')"
+                            aria-pressed="{{ $tag->slug === $this->tag ? 'true' : 'false' }}"
                             @class([
                                 'rounded-xs px-2 py-0.5 font-mono text-2xs transition-colors',
-                                'bg-signal-600 text-white dark:bg-signal-500 dark:text-ink-950' => $tag->slug === $this->tag,
-                                'text-ink-500 hover:bg-ink-100 hover:text-ink-900 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100' => $tag->slug !== $this->tag,
+                                'bg-signal-700 text-white dark:bg-signal-500 dark:text-ink-950' => $tag->slug === $this->tag,
+                                'text-ink-600 hover:bg-ink-100 hover:text-ink-900 dark:text-ink-300 dark:hover:bg-ink-800 dark:hover:text-ink-50' => $tag->slug !== $this->tag,
                             ])
                         >
                             {{ $tag->name }}
@@ -393,9 +439,13 @@ new #[Title('Writing')] class extends Component
     {{-- ================================================================== --
      | Results
      --}}
-    <section data-reveal class="shell py-14" aria-live="polite" aria-busy="{{ $this->posts->isEmpty() ? 'false' : 'false' }}">
+    <section data-reveal class="shell py-14" aria-live="polite">
         {{-- Loading skeleton, shown only while a filter request is in flight --}}
-        <div wire:loading.delay.shorter.flex wire:target="search, category, tag" class="hidden grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+            wire:loading.delay.shorter.grid
+            wire:target="search, category, tag, toggleCategory, toggleTag, clearFilters"
+            class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+        >
             @foreach (range(1, 6) as $i)
                 <div class="card-surface animate-pulse p-6">
                     <div class="h-2.5 w-20 rounded-full bg-ink-200 dark:bg-ink-800"></div>
@@ -407,7 +457,7 @@ new #[Title('Writing')] class extends Component
             @endforeach
         </div>
 
-        <div wire:loading.remove wire:target="search, category, tag">
+        <div wire:loading.remove wire:target="search, category, tag, toggleCategory, toggleTag, clearFilters">
             @if ($this->posts->isEmpty())
                 <x-app.ui.empty-state
                     icon="magnifying-glass"

@@ -3,66 +3,29 @@
 namespace App\Support;
 
 use App\Enums\AccountPermission;
+use App\Enums\AccountRole;
 use App\Models\Comment;
+use App\Models\ContactInquiry;
 use App\Models\User;
 
 /**
  * The dashboard navigation map.
  *
- * A single declarative definition, filtered by permission at render time. This
- * replaces the previous hardcoded array in `components/dashboard/nav.blade.php`.
- * Each item declares the permission required to show it. Route middleware
- * independently enforces access; route/navigation tests keep those declarations
- * aligned so a visible item is not refused by its destination.
- *
- * ## Structure
- *
- * Navigation is two levels deep at render time, three in the data:
- *
- *     section  ── a labelled band, always a non-interactive heading
- *       └─ group ── a labelled cluster of related items
- *            └─ item ── a link
- *
- * A section is the only thing that is guaranteed visible; an item is a leaf.
- * Sections exist to answer "which part of the product am I in" — they are
- * never clickable, and an empty one is dropped entirely, heading included.
- *
- * Groups exist to cluster related destinations in the definition and to carry
- * their icon, description and stable key. They render **flat**: the view draws
- * no group heading and no disclosure control, so every item is a direct
- * neighbour under its section's heading. A chevron that hides a link behind a
- * click costs a navigation step to reach the thing the sidebar exists to
- * surface, and the section heading already names the band. Where a section
- * holds exactly one destination the group is marked `static` — there is
- * nothing to cluster around it.
- *
- * ## Group metadata
- *
- * `key`, `static` and `active` describe the tree rather than any behaviour:
- * a stable identity per group, whether it resolved to a single destination,
- * and whether it contains the current route. The view no longer branches on
- * them — which groups are *shown* is decided here, by permission, and nothing
- * else may hide a link the account is allowed to reach.
+ * A single declarative definition, filtered by permission at render time and
+ * memoized per HTTP request so desktop sidenav, collapsed icon rail, and
+ * navbar breadcrumb share a single tree and badge computation.
  */
 final class DashboardNavigation
 {
-    /**
-     * Marker meaning "this item's badge is the pending-comment count".
-     *
-     * The definition declares *which* badge it wants; {@see self::for()} fills
-     * in the number. A definition therefore carries no live data and can be
-     * reasoned about statically.
-     */
     private const BADGE_PENDING_COMMENTS = 'pending-comments';
+
+    private const BADGE_UNREAD_INQUIRIES = 'unread-inquiries';
 
     /**
      * Build the navigation for the given account.
      *
      * @param  string|null  $scope  When set, only items whose route name starts
-     *                              with `{$scope}.` survive — used by the admin rail to present just the
-     *                              platform-administration routes rather than the account's whole
-     *                              permission set. The permission filter still runs, so a scoped menu is
-     *                              never wider than the account may reach; scoping only narrows it.
+     *                              with `{$scope}.` survive.
      * @return array<int, array{
      *     label: string,
      *     groups: array<int, array{
@@ -78,23 +41,26 @@ final class DashboardNavigation
      */
     public static function for(User $user, ?string $scope = null): array
     {
-        $pendingComments = self::pendingCommentCount($user);
+        $request = request();
+        $routeName = $request->route()?->getName() ?? '';
+        $cacheKey = '_nav_tree_'.$user->id.'_'.($scope ?? 'all').'_'.$routeName;
+
+        if ($request->route() !== null && $request->attributes->has($cacheKey)) {
+            /** @var array<int, array{label: string, groups: array<int, array{key: string, label: string, icon: string, description: string|null, static: bool, active: bool, items: array<int, array{label: string, route: string, pattern: string, icon: string, description: string|null, badge: int}>}>}> $cached */
+            $cached = $request->attributes->get($cacheKey);
+
+            return $cached;
+        }
 
         $sections = [];
 
-        foreach (self::sections() as $section) {
+        foreach (self::sections($user) as $section) {
             $groups = [];
 
             foreach ($section['groups'] as $group) {
                 $items = [];
 
                 foreach ($group['items'] as $item) {
-                    /*
-                     * Scope the rail to a route prefix (e.g. only `admin.*`).
-                     * Runs before the permission check so the account's reach
-                     * is still the upper bound — scoping can only remove items,
-                     * never grant ones the guard would refuse.
-                     */
                     if ($scope !== null && ! str_starts_with($item['route'], $scope.'.')) {
                         continue;
                     }
@@ -103,23 +69,22 @@ final class DashboardNavigation
                         continue;
                     }
 
-                    /*
-                     * Only the items that declare `badge` get a count, and the
-                     * badge is always an int by the time the view sees it. That
-                     * keeps the view free of an `is_string($badge)` branch and of
-                     * the key that carried the marker.
-                     */
+                    $badge = match ($item['badge']) {
+                        self::BADGE_PENDING_COMMENTS => self::pendingCommentCount($user),
+                        self::BADGE_UNREAD_INQUIRIES => self::unreadInquiryCount($user),
+                        default => 0,
+                    };
+
                     $items[] = [
                         'label' => $item['label'],
                         'route' => $item['route'],
                         'pattern' => $item['pattern'],
                         'icon' => $item['icon'],
                         'description' => $item['description'],
-                        'badge' => $item['badge'] === self::BADGE_PENDING_COMMENTS ? $pendingComments : 0,
+                        'badge' => $badge,
                     ];
                 }
 
-                /* A group with nothing visible is dropped, heading included. */
                 if ($items === []) {
                     continue;
                 }
@@ -129,17 +94,12 @@ final class DashboardNavigation
                     'label' => $group['label'],
                     'icon' => $group['icon'],
                     'description' => $group['description'],
-                    /*
-                     * A group that filtered down to one destination is recorded
-                     * as single-destination, whatever the definition intended.
-                     */
                     'static' => $group['static'] || count($items) === 1,
                     'active' => self::isActive($items),
                     'items' => $items,
                 ];
             }
 
-            /* A section with nothing visible is dropped, heading included. */
             if ($groups !== []) {
                 $sections[] = [
                     'label' => $section['label'],
@@ -148,14 +108,73 @@ final class DashboardNavigation
             }
         }
 
+        if ($request->route() !== null) {
+            $request->attributes->set($cacheKey, $sections);
+        }
+
         return $sections;
     }
 
     /**
-     * Whether any of the given items matches the current request.
+     * Count the comments awaiting moderation on active (non-trashed) posts.
      *
-     * Resolved against the route-name *pattern* rather than a hand-maintained
-     * flag, so the highlight cannot drift from the route table.
+     * Memoized on the active HTTP request so expanded sidenav, collapsed icon
+     * rail, and top navbar share a single COUNT query per request.
+     */
+    public static function pendingCommentCount(User $user): int
+    {
+        $request = request();
+        $cacheKey = '_nav_pending_comments_'.$user->id;
+
+        if ($request->route() !== null && $request->attributes->has($cacheKey)) {
+            return (int) $request->attributes->get($cacheKey);
+        }
+
+        $count = Comment::query()
+            ->pending()
+            ->whereHas(
+                'post',
+                fn ($postQuery) => $postQuery->when(
+                    ! $user->hasPermission(AccountPermission::ModerateComments),
+                    fn ($scoped) => $scoped->where('user_id', $user->id),
+                ),
+            )
+            ->count();
+
+        if ($request->route() !== null) {
+            $request->attributes->set($cacheKey, $count);
+        }
+
+        return $count;
+    }
+
+    /**
+     * Count unread hiring/contact inquiries for administrators.
+     */
+    public static function unreadInquiryCount(User $user): int
+    {
+        if (! $user->hasPermission(AccountPermission::AccessAdminPanel)) {
+            return 0;
+        }
+
+        $request = request();
+        $cacheKey = '_nav_unread_inquiries_'.$user->id;
+
+        if ($request->route() !== null && $request->attributes->has($cacheKey)) {
+            return (int) $request->attributes->get($cacheKey);
+        }
+
+        $count = ContactInquiry::query()->unread()->count();
+
+        if ($request->route() !== null) {
+            $request->attributes->set($cacheKey, $count);
+        }
+
+        return $count;
+    }
+
+    /**
+     * Whether any of the given items matches the current request.
      *
      * @param  array<int, array{pattern: string}>  $items
      */
@@ -172,10 +191,6 @@ final class DashboardNavigation
 
     /**
      * The unfiltered navigation definition.
-     *
-     * Items without a badge carry `badge => null` explicitly rather than
-     * omitting the key, so every item in the definition has the same shape and
-     * the analyser does not have to reason about an optional offset.
      *
      * @return array<int, array{
      *     label: string,
@@ -197,9 +212,138 @@ final class DashboardNavigation
      *     }>
      * }>
      */
-    private static function sections(): array
+    private static function sections(User $user): array
     {
-        return [
+        $overviewItems = [];
+
+        // Sellers and Admins redirect away from `/dashboard`, so only plain Users
+        // see `dashboard.index` as their home overview. Every signed-in account
+        // gets direct access to their purchased Library & Orders.
+        if ($user->accountRole() === AccountRole::User) {
+            $overviewItems[] = [
+                'label' => __('Overview'),
+                'route' => 'dashboard.index',
+                'pattern' => 'dashboard.index',
+                'icon' => 'squares-2x2',
+                'description' => __('Key metrics and recent activity'),
+                'permissions' => [AccountPermission::CreatePost],
+                'badge' => null,
+            ];
+        }
+
+        $overviewItems[] = [
+            'label' => __('Library & Orders'),
+            'route' => 'dashboard.orders',
+            'pattern' => 'dashboard.orders',
+            'icon' => 'archive-box',
+            'description' => __('Downloads, licenses, and invoices'),
+            'permissions' => [AccountPermission::CreatePost],
+            'badge' => null,
+        ];
+
+        $adminSection = [
+            'label' => __('Admin Console'),
+            'groups' => [
+                [
+                    'key' => 'administration',
+                    'label' => __('Administration'),
+                    'icon' => 'shield-check',
+                    'description' => __('Platform management'),
+                    'static' => false,
+                    'items' => [
+                        [
+                            'label' => __('Overview'),
+                            'route' => 'admin.dashboard',
+                            'pattern' => 'admin.dashboard',
+                            'icon' => 'shield-check',
+                            'description' => __('Platform health'),
+                            'permissions' => [AccountPermission::AccessAdminPanel],
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => __('Users'),
+                            'route' => 'admin.users',
+                            'pattern' => 'admin.users',
+                            'icon' => 'user-group',
+                            'description' => __('Accounts and roles'),
+                            'permissions' => [AccountPermission::ManageUsers],
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => __('Orders & Invoices'),
+                            'route' => 'admin.orders',
+                            'pattern' => 'admin.orders',
+                            'icon' => 'receipt-percent',
+                            'description' => __('Verify payments and issue refunds'),
+                            'permissions' => [AccountPermission::ViewAnySales],
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => __('Hiring Inbox'),
+                            'route' => 'admin.inquiries',
+                            'pattern' => 'admin.inquiries',
+                            'icon' => 'inbox',
+                            'description' => __('Portfolio and recruiting inquiries'),
+                            'permissions' => [AccountPermission::AccessAdminPanel],
+                            'badge' => self::BADGE_UNREAD_INQUIRIES,
+                        ],
+                        [
+                            'label' => __('Platform Settings'),
+                            'route' => 'admin.settings',
+                            'pattern' => 'admin.settings',
+                            'icon' => 'adjustments-horizontal',
+                            'description' => __('Brand, CV manager, and billing profile'),
+                            'permissions' => [AccountPermission::AccessAdminPanel],
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => __('Payment Gateways'),
+                            'route' => 'admin.payments',
+                            'pattern' => 'admin.payments',
+                            'icon' => 'credit-card',
+                            'description' => __('Gateways, webhooks, and live mode'),
+                            'permissions' => [AccountPermission::ConfigurePayments],
+                            'badge' => null,
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        $sellerSection = [
+            'label' => __('Seller Studio'),
+            'groups' => [
+                [
+                    'key' => 'selling',
+                    'label' => __('Selling'),
+                    'icon' => 'building-storefront',
+                    'description' => __('Your storefront'),
+                    'static' => false,
+                    'items' => [
+                        [
+                            'label' => __('Overview'),
+                            'route' => 'seller.dashboard',
+                            'pattern' => 'seller.dashboard',
+                            'icon' => 'building-storefront',
+                            'description' => __('Revenue, commission, and sales'),
+                            'permissions' => [AccountPermission::CreateProduct],
+                            'badge' => null,
+                        ],
+                        [
+                            'label' => __('Packages'),
+                            'route' => 'seller.products.index',
+                            'pattern' => 'seller.products.*',
+                            'icon' => 'cube',
+                            'description' => __('Create and publish digital products'),
+                            'permissions' => [AccountPermission::CreateProduct],
+                            'badge' => null,
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        $workspaceSections = [
             [
                 'label' => __('Home'),
                 'groups' => [
@@ -207,19 +351,9 @@ final class DashboardNavigation
                         'key' => 'overview',
                         'label' => __('Overview'),
                         'icon' => 'squares-2x2',
-                        'description' => __('Your writing at a glance'),
-                        'static' => true,
-                        'items' => [
-                            [
-                                'label' => __('Dashboard'),
-                                'route' => 'dashboard.index',
-                                'pattern' => 'dashboard.index',
-                                'icon' => 'squares-2x2',
-                                'description' => __('Key metrics and recent activity'),
-                                'permissions' => [AccountPermission::CreatePost],
-                                'badge' => null,
-                            ],
-                        ],
+                        'description' => __('Your workspace and library'),
+                        'static' => count($overviewItems) === 1,
+                        'items' => $overviewItems,
                     ],
                 ],
             ],
@@ -264,133 +398,13 @@ final class DashboardNavigation
                     ],
                 ],
             ],
-            /*
-             * Platform modules. Each is a separate top-level URL space; none is
-             * nested under `/dashboard`. Items appear only for accounts that
-             * hold the module's permission, so a plain user sees the three they
-             * can reach and never the Marketplace.
-             */
-            [
-                'label' => __('Workspaces'),
-                'groups' => [
-                    [
-                        'key' => 'modules',
-                        'label' => __('Modules'),
-                        'icon' => 'rectangle-group',
-                        'description' => __('Product workspaces'),
-                        'static' => false,
-                        'items' => [
-                            [
-                                'label' => __('Ideas'),
-                                'route' => 'ideas.index',
-                                'pattern' => 'ideas.*',
-                                'icon' => 'light-bulb',
-                                'description' => __('Plans, tasks and projects'),
-                                'permissions' => [AccountPermission::UseIdeas],
-                                'badge' => null,
-                            ],
-                            [
-                                'label' => __('Developer Lab'),
-                                'route' => 'dev-lab.index',
-                                'pattern' => 'dev-lab.*',
-                                'icon' => 'beaker',
-                                'description' => __('Experiments and prototypes'),
-                                'permissions' => [AccountPermission::UseDeveloperLab],
-                                'badge' => null,
-                            ],
-                            [
-                                'label' => __('AI Hub'),
-                                'route' => 'ai-hub.index',
-                                'pattern' => 'ai-hub.*',
-                                'icon' => 'sparkles',
-                                'description' => __('Prompts, models and notes'),
-                                'permissions' => [AccountPermission::UseAiHub],
-                                'badge' => null,
-                            ],
-                            [
-                                'label' => __('Marketplace'),
-                                'route' => 'marketplace.index',
-                                'pattern' => 'marketplace.*',
-                                'icon' => 'shopping-bag',
-                                'description' => __('Digital products'),
-                                'permissions' => [AccountPermission::UseMarketplace],
-                                'badge' => null,
-                            ],
-                        ],
-                    ],
-                ],
-            ],
-            [
-                'label' => __('Manage'),
-                'groups' => [
-                    [
-                        'key' => 'selling',
-                        'label' => __('Selling'),
-                        'icon' => 'building-storefront',
-                        'description' => __('Your storefront'),
-                        'static' => true,
-                        'items' => [
-                            [
-                                'label' => __('Seller dashboard'),
-                                'route' => 'seller.dashboard',
-                                'pattern' => 'seller.*',
-                                'icon' => 'building-storefront',
-                                'description' => __('Products and sales'),
-                                'permissions' => [AccountPermission::CreateProduct],
-                                'badge' => null,
-                            ],
-                        ],
-                    ],
-                    [
-                        'key' => 'administration',
-                        'label' => __('Administration'),
-                        'icon' => 'shield-check',
-                        'description' => __('Platform management'),
-                        'static' => false,
-                        'items' => [
-                            [
-                                'label' => __('Admin dashboard'),
-                                'route' => 'admin.dashboard',
-                                'pattern' => 'admin.dashboard',
-                                'icon' => 'shield-check',
-                                'description' => __('Platform health'),
-                                'permissions' => [AccountPermission::AccessAdminPanel],
-                                'badge' => null,
-                            ],
-                            [
-                                'label' => __('Users'),
-                                'route' => 'admin.users',
-                                'pattern' => 'admin.users',
-                                'icon' => 'user-group',
-                                'description' => __('Accounts and roles'),
-                                'permissions' => [AccountPermission::ManageUsers],
-                                'badge' => null,
-                            ],
-                        ],
-                    ],
-                ],
-            ],
         ];
-    }
 
-    /**
-     * Count the comments awaiting moderation.
-     *
-     * Scoped to the account's own posts unless the account may moderate
-     * everything, so the badge means "work waiting for *you*" and not "work
-     * waiting for somebody".
-     */
-    private static function pendingCommentCount(User $user): int
-    {
-        $query = Comment::query()->pending();
-
-        if (! $user->hasPermission(AccountPermission::ModerateComments)) {
-            $query->whereHas(
-                'post',
-                fn ($postQuery) => $postQuery->where('user_id', $user->id),
-            );
-        }
-
-        return $query->count();
+        // Put the role's primary console at the top of the sidebar for instant access.
+        return match ($user->accountRole()) {
+            AccountRole::Admin => [$adminSection, $sellerSection, ...$workspaceSections],
+            AccountRole::Seller => [$sellerSection, ...$workspaceSections, $adminSection],
+            AccountRole::User => [...$workspaceSections, $sellerSection, $adminSection],
+        };
     }
 }

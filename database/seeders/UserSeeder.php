@@ -5,26 +5,25 @@ namespace Database\Seeders;
 use App\Enums\AccountRole;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use RuntimeException;
 
 /**
- * Creates the accounts used by the seeded application.
+ * Creates the local development demo accounts (one per role).
  *
- * Three accounts, one per role, so every dashboard in the access model is
- * reachable immediately after `composer setup` without hand-editing the
- * database. The author account keeps Laravel's starter default credentials so
- * the documented setup path lands on a known login; the seller and admin
- * accounts are additional and clearly labelled.
- *
- * PostSeeder resolves its author from the first user, so the admin account is
- * listed first and owns the seeded posts.
+ * Refuses to execute in production so default demo credentials can never be
+ * accidentally seeded into a live environment. Idempotent across repeated runs.
  */
 class UserSeeder extends Seeder
 {
     public function run(): void
     {
+        if (app()->isProduction()) {
+            throw new RuntimeException('UserSeeder must never be executed in production.');
+        }
+
         $accounts = [
             [
-                'name' => config('portfolio.author.name', 'Test User'),
+                'name' => (string) config('portfolio.author.name', 'Test User'),
                 'email' => 'test@example.com',
                 'role' => AccountRole::Admin,
             ],
@@ -41,6 +40,10 @@ class UserSeeder extends Seeder
         ];
 
         foreach ($accounts as $account) {
+            if (User::query()->where('email', $account['email'])->exists()) {
+                continue;
+            }
+
             User::factory()->create($account);
         }
     }

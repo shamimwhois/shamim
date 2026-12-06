@@ -32,20 +32,19 @@
 
 <button
     type="button"
-    x-data="{ dark: document.documentElement.classList.contains('dark') }"
+    x-data
     @click="
-        dark = ! dark;
-        $flux.dark = dark;
-        window.DevFolioTheme.transition();
-        window.DevFolioTheme.sync();
+        $flux.dark = ! $flux.dark;
+        window.DevFolioTheme?.transition();
+        window.DevFolioTheme?.sync();
     "
     {{ $attributes->merge([
-        'class' => 'sui-focus grid size-9 shrink-0 place-items-center rounded-md text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink',
+        'class' => 'focus-ring grid size-9 shrink-0 place-items-center rounded-md text-ink-600 transition duration-150 ease-soft hover:bg-ink-100 hover:text-ink-900 dark:text-ink-300 dark:hover:bg-ink-800 dark:hover:text-ink-50',
     ]) }}
-    ::title="dark ? '{{ __('Switch to light theme') }}' : '{{ __('Switch to dark theme') }}'"
-    ::aria-label="dark ? '{{ __('Switch to light theme') }}' : '{{ __('Switch to dark theme') }}'"
+    x-bind:title="$flux.dark ? '{{ __('Switch to light theme') }}' : '{{ __('Switch to dark theme') }}'"
+    x-bind:aria-label="$flux.dark ? '{{ __('Switch to light theme') }}' : '{{ __('Switch to dark theme') }}'"
     data-test="theme-toggle"
 >
-    <flux:icon name="sun" class="size-5" x-show="dark" aria-hidden="true" />
-    <flux:icon name="moon" class="size-5" x-show="! dark" x-cloak aria-hidden="true" />
+    <flux:icon name="sun" class="size-5" x-show="$flux.dark" x-cloak aria-hidden="true" />
+    <flux:icon name="moon" class="size-5" x-show="! $flux.dark" x-cloak aria-hidden="true" />
 </button>

@@ -1,12 +1,19 @@
 <?php
 
+use App\Actions\Posts\ArchivePost;
+use App\Actions\Posts\DeletePost;
+use App\Actions\Posts\PublishPost;
+use App\Actions\Posts\UnpublishPost;
+use App\Enums\AccountPermission;
 use App\Enums\PostStatus;
 use App\Models\Category;
 use App\Models\Post;
 use App\Support\Seo;
+use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -15,14 +22,8 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Post management.
- *
- * A filterable, searchable table of the author's posts with inline status
- * actions. Deliberately a table rather than a card grid: at this density the
- * author is scanning for a specific row, not browsing.
- *
- * All mutations route through the existing Action classes so the dashboard
- * cannot bypass the publish/unpublish invariants enforced for the editor.
+ * Post management table with RBAC-enforced status actions, trash/restore,
+ * and lean card-column queries.
  */
 new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Component
 {
@@ -36,6 +37,11 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
 
     #[Url(except: '')]
     public string $category = '';
+
+    public function boot(): void
+    {
+        $this->authorize('viewAny', Post::class);
+    }
 
     public function mount(): void
     {
@@ -62,84 +68,145 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
     /**
      * Publish a draft, or republish an archived post.
      */
-    public function publish(int $postId, \App\Actions\Posts\PublishPost $publishPost): void
+    public function publish(int $postId, PublishPost $publishPost): void
     {
-        $post = $this->findOwnedPost($postId);
+        $post = $this->findManageablePost($postId);
 
         $this->authorize('publish', $post);
 
         if (! $publishPost->canPublish($post)) {
-            \Flux\Flux::toast(variant: 'danger', text: __('This post cannot be published.'));
+            Flux::toast(variant: 'danger', text: __('Add a title and body before publishing.'));
 
             return;
         }
 
         $publishPost->handle($post);
 
-        unset($this->posts);
+        unset($this->posts, $this->statusCounts, $this->trashedCount);
 
-        \Flux\Flux::toast(variant: 'success', text: __('Published.'));
+        Flux::toast(variant: 'success', text: __('Published.'));
     }
 
     /**
-     * Move a published post back to draft.
+     * Move a published or archived post back to draft.
      */
-    public function unpublish(int $postId, \App\Actions\Posts\UnpublishPost $unpublishPost): void
+    public function unpublish(int $postId, UnpublishPost $unpublishPost): void
     {
-        $post = $this->findOwnedPost($postId);
+        $post = $this->findManageablePost($postId);
 
         $this->authorize('update', $post);
 
+        if ($post->isPublished()) {
+            $this->authorize('publish', $post);
+        }
+
         $unpublishPost->handle($post);
 
-        unset($this->posts);
+        unset($this->posts, $this->statusCounts, $this->trashedCount);
 
-        \Flux\Flux::toast(variant: 'success', text: __('Moved to drafts.'));
+        Flux::toast(variant: 'success', text: __('Moved to drafts.'));
     }
 
     /**
      * Retire a post without deleting it.
      */
-    public function archive(int $postId, \App\Actions\Posts\ArchivePost $archivePost): void
+    public function archive(int $postId, ArchivePost $archivePost): void
     {
-        $post = $this->findOwnedPost($postId);
+        $post = $this->findManageablePost($postId);
 
         $this->authorize('update', $post);
 
+        if ($post->isPublished()) {
+            $this->authorize('publish', $post);
+        }
+
         $archivePost->handle($post);
 
-        unset($this->posts);
+        unset($this->posts, $this->statusCounts, $this->trashedCount);
 
-        \Flux\Flux::toast(variant: 'success', text: __('Archived.'));
+        Flux::toast(variant: 'success', text: __('Archived.'));
     }
 
     /**
-     * Soft delete a post.
+     * Soft-delete a post (moves to Trash).
      */
-    public function delete(int $postId, \App\Actions\Posts\DeletePost $deletePost): void
+    public function delete(int $postId, DeletePost $deletePost): void
     {
-        $post = $this->findOwnedPost($postId);
+        $post = $this->findManageablePost($postId);
 
         $this->authorize('delete', $post);
 
         $deletePost->handle($post);
 
-        unset($this->posts);
+        Log::info('Post moved to trash.', [
+            'actor_id' => auth()->id(),
+            'post_id' => $post->id,
+        ]);
 
-        \Flux\Flux::toast(variant: 'success', text: __('Post deleted.'));
+        unset($this->posts, $this->statusCounts, $this->trashedCount);
+
+        Flux::toast(variant: 'success', text: __('Post moved to trash.'));
     }
 
     /**
-     * Resolve a post by id, scoped to the signed-in author.
-     *
-     * Scoping in the lookup rather than relying on the policy alone means an id
-     * belonging to someone else is a 404, not a 403 — it does not confirm the
-     * post exists.
+     * Restore a soft-deleted post from Trash.
      */
-    protected function findOwnedPost(int $postId): Post
+    public function restore(int $postId, DeletePost $deletePost): void
     {
-        return Post::query()
-            ->authoredBy(auth()->user())
+        $post = $this->findManageablePost($postId, withTrashed: true);
+
+        $this->authorize('restore', $post);
+
+        $deletePost->restore($post);
+
+        unset($this->posts, $this->statusCounts, $this->trashedCount);
+
+        Flux::toast(variant: 'success', text: __('Post restored.'));
+    }
+
+    /**
+     * Permanently delete a trashed post.
+     */
+    public function forceDelete(int $postId): void
+    {
+        $post = $this->findManageablePost($postId, withTrashed: true);
+
+        $this->authorize('forceDelete', $post);
+
+        $post->forceDelete();
+
+        Log::info('Post permanently deleted.', [
+            'actor_id' => auth()->id(),
+            'post_id' => $postId,
+        ]);
+
+        unset($this->posts, $this->statusCounts, $this->trashedCount);
+
+        Flux::toast(variant: 'success', text: __('Post permanently deleted.'));
+    }
+
+    protected function canManageAllPosts(): bool
+    {
+        return (bool) auth()->user()?->hasPermission(AccountPermission::UpdateAnyPost);
+    }
+
+    /**
+     * Base query scoped to the signed-in author (or platform-wide for admins).
+     *
+     * @return Builder<Post>
+     */
+    protected function scopedPostsQuery(): Builder
+    {
+        return Post::query()->when(
+            ! $this->canManageAllPosts(),
+            fn (Builder $query) => $query->authoredBy(auth()->user()),
+        );
+    }
+
+    protected function findManageablePost(int $postId, bool $withTrashed = false): Post
+    {
+        return $this->scopedPostsQuery()
+            ->when($withTrashed, fn (Builder $query) => $query->withTrashed())
             ->findOrFail($postId);
     }
 
@@ -149,39 +216,53 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
     #[Computed]
     public function posts(): LengthAwarePaginator
     {
-        return Post::query()
-            ->authoredBy(auth()->user())
-            ->with('category')
-            ->withCount(['comments', 'approvedComments as approved_comments_count'])
+        $isTrashView = $this->status === 'trashed';
+        $validStatus = PostStatus::tryFrom($this->status);
+
+        return $this->scopedPostsQuery()
+            ->when($isTrashView, fn (Builder $query) => $query->onlyTrashed())
+            ->cardColumns()
+            ->with(['category:id,name,slug', 'user:id,name'])
+            ->withCount('approvedComments as approved_comments_count')
             ->when($this->search !== '', fn (Builder $query) => $query->search($this->search))
-            ->when($this->status !== '', fn (Builder $query) => $query->where('status', $this->status))
+            ->when(! $isTrashView && $validStatus !== null, fn (Builder $query) => $query->where('status', $validStatus))
             ->when($this->category !== '', fn (Builder $query) => $query->inCategory($this->category))
             ->orderByDesc('updated_at')
+            ->orderByDesc('id')
             ->paginate((int) config('portfolio.blog.dashboard_per_page', 15))
             ->withQueryString();
     }
 
     /**
-     * Status options for the filter, with live counts.
+     * Status options for the filter, computed in a single GROUP BY query.
      *
      * @return array<string, array{label: string, count: int}>
      */
     #[Computed]
     public function statusCounts(): array
     {
+        $grouped = $this->scopedPostsQuery()
+            ->toBase()
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status');
+
         $counts = [];
 
         foreach (PostStatus::cases() as $case) {
             $counts[$case->value] = [
                 'label' => $case->label(),
-                'count' => Post::query()
-                    ->authoredBy(auth()->user())
-                    ->where('status', $case)
-                    ->count(),
+                'count' => (int) ($grouped[$case->value] ?? 0),
             ];
         }
 
         return $counts;
+    }
+
+    #[Computed]
+    public function trashedCount(): int
+    {
+        return $this->scopedPostsQuery()->onlyTrashed()->count();
     }
 
     /**
@@ -204,7 +285,7 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
     <x-app.ui.header
         eyebrow="Content"
         title="Posts"
-        description="Every post you have written, with its current state. Drafts and archived posts are invisible to readers."
+        description="Every post in your workspace with its current state. Drafts and archived posts stay hidden from readers."
         :breadcrumbs="[['label' => __('Content')], ['label' => __('Posts')]]"
     >
         <x-slot:actions>
@@ -215,14 +296,12 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
     </x-app.ui.header>
 
     <x-app.ui.body max="full">
-        {{-- ============================================================= --
-         | Filters
-         --}}
+        {{-- Filters --}}
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div class="w-full lg:max-w-xs">
                 <label for="post-search" class="sr-only">Search posts</label>
                 <div class="relative">
-                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-400">
+                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sui-muted" aria-hidden="true">
                         <flux:icon name="magnifying-glass" class="size-4" />
                     </span>
 
@@ -230,40 +309,44 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
                         id="post-search"
                         type="search"
                         wire:model.live.debounce.300ms="search"
-                        placeholder="Search your posts…"
+                        placeholder="Search posts…"
                         autocomplete="off"
                         class="sui-control w-full pl-9"
                     />
                 </div>
             </div>
 
-            {{-- Status tabs --}}
             <div class="flex flex-wrap items-center gap-1">
                 <button
                     type="button"
                     wire:click="$set('status', '')"
-                    @class([
-                        'sui-focus sui-tab',
-                        'sui-tab-active' => $status === '',
-                    ])
+                    @class(['sui-focus sui-tab', 'sui-tab-active' => $status === ''])
                 >
                     All
-                    <span class="opacity-60 tabular-nums">{{ array_sum(array_column($this->statusCounts, 'count')) }}</span>
+                    <span class="opacity-70 tabular-nums">{{ array_sum(array_column($this->statusCounts, 'count')) }}</span>
                 </button>
 
                 @foreach ($this->statusCounts as $value => $meta)
                     <button
                         type="button"
                         wire:click="$set('status', '{{ $value }}')"
-                        @class([
-                            'sui-focus sui-tab',
-                            'sui-tab-active' => $status === $value,
-                        ])
+                        @class(['sui-focus sui-tab', 'sui-tab-active' => $status === $value])
                     >
                         {{ $meta['label'] }}
-                        <span class="opacity-60 tabular-nums">{{ $meta['count'] }}</span>
+                        <span class="opacity-70 tabular-nums">{{ $meta['count'] }}</span>
                     </button>
                 @endforeach
+
+                @if ($this->trashedCount > 0 || $status === 'trashed')
+                    <button
+                        type="button"
+                        wire:click="$set('status', 'trashed')"
+                        @class(['sui-focus sui-tab', 'sui-tab-active' => $status === 'trashed'])
+                    >
+                        Trash
+                        <span class="opacity-70 tabular-nums">{{ $this->trashedCount }}</span>
+                    </button>
+                @endif
 
                 @if ($this->categories->isNotEmpty())
                     <span aria-hidden="true" class="mx-1 h-4 w-px bg-sui-hairline"></span>
@@ -293,21 +376,19 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
             </div>
         </div>
 
-        {{-- ============================================================= --
-         | Table
-         --}}
+        {{-- Table --}}
         <div class="sui-card mt-6 overflow-hidden">
             @if ($this->posts->isEmpty())
                 <div class="sui-empty">
-                    <div class="mx-auto grid size-11 place-items-center rounded-md border border-sui-hairline bg-sui-well text-ink-400">
+                    <div class="mx-auto grid size-11 place-items-center rounded-md border border-sui-hairline bg-sui-well text-sui-muted">
                         <flux:icon name="document-text" class="size-5" />
                     </div>
 
-                    <p class="mt-4 text-base font-semibold tracking-tight text-ink-900">
+                    <p class="mt-4 text-base font-semibold tracking-tight text-sui-ink">
                         {{ $this->hasFilters ? 'No posts match those filters' : 'No posts yet' }}
                     </p>
 
-                    <p class="mt-1.5 text-sm text-ink-500">
+                    <p class="mt-1.5 text-sm text-sui-muted">
                         {{ $this->hasFilters ? 'Try clearing the filters.' : 'Your writing will show up here once you start.' }}
                     </p>
 
@@ -324,13 +405,12 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
                     </div>
                 </div>
             @else
-                {{-- Table header (desktop) --}}
                 <div class="hidden border-b border-sui-hairline px-5 py-3 lg:grid lg:grid-cols-[1fr_120px_100px_100px_140px] lg:gap-4">
                     <span class="sui-table-head">Title</span>
                     <span class="sui-table-head">Status</span>
                     <span class="sui-table-head">Views</span>
                     <span class="sui-table-head">Comments</span>
-                    <span class="sui-table-head">Updated</span>
+                    <span class="sui-table-head text-right">Updated</span>
                 </div>
 
                 <ul class="divide-y divide-sui-hairline">
@@ -341,28 +421,35 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
                             x-data="{ confirmingDelete: false }"
                         >
                             <div class="flex flex-col gap-4 lg:grid lg:grid-cols-[1fr_120px_100px_100px_140px] lg:items-center">
-                                {{-- Title + meta --}}
                                 <div class="min-w-0">
-                                    <a
-                                        href="{{ route('dashboard.posts.edit', $post) }}"
-                                        wire:navigate
-                                        class="block truncate text-sm font-medium text-ink-900 transition duration-150 ease-soft hover:text-sui-accent-ink"
-                                    >
-                                        {{ $post->title }}
-                                    </a>
+                                    @if ($post->trashed())
+                                        <p class="block truncate text-sm font-medium text-sui-muted line-through">
+                                            {{ $post->title }}
+                                        </p>
+                                    @else
+                                        <a
+                                            href="{{ route('dashboard.posts.edit', $post) }}"
+                                            wire:navigate
+                                            class="block truncate text-sm font-medium text-sui-ink transition duration-150 ease-soft hover:text-sui-accent-ink"
+                                        >
+                                            {{ $post->title }}
+                                        </a>
+                                    @endif
 
-                                    <p class="mt-0.5 truncate text-2xs text-ink-500">
+                                    <p class="mt-0.5 truncate text-2xs text-sui-muted">
                                         {{ $post->category?->name ?? 'Uncategorised' }}
+                                        @if ($post->user_id !== auth()->id())
+                                            · {{ $post->user->name }}
+                                        @endif
                                         @if ($post->is_featured)
                                             · <span class="text-sui-attention-ink">featured</span>
                                         @endif
                                         @if ($post->trashed())
-                                            · <span class="text-sui-danger">deleted</span>
+                                            · <span class="text-sui-danger">in trash</span>
                                         @endif
                                     </p>
                                 </div>
 
-                                {{-- Status --}}
                                 <div class="flex items-center gap-2 lg:block">
                                     <span class="sui-table-head lg:hidden">Status</span>
                                     <flux:badge :color="$post->status->badgeColor()" size="sm">
@@ -370,81 +457,113 @@ new #[Layout('layouts::app.dashboard')] #[Title('Posts')] class extends Componen
                                     </flux:badge>
                                 </div>
 
-                                {{-- Views --}}
                                 <div class="flex items-center justify-between gap-2 lg:block">
                                     <span class="sui-table-head lg:hidden">Views</span>
-                                    <span class="sui-table-cell">
+                                    <span class="sui-table-cell font-mono">
                                         {{ number_format($post->view_count) }}
                                     </span>
                                 </div>
 
-                                {{-- Comments --}}
                                 <div class="flex items-center justify-between gap-2 lg:block">
                                     <span class="sui-table-head lg:hidden">Comments</span>
-                                    <span class="sui-table-cell">
+                                    <span class="sui-table-cell font-mono">
                                         {{ $post->approved_comments_count }}
                                     </span>
                                 </div>
 
-                                {{-- Updated + actions --}}
                                 <div class="flex items-center justify-between gap-2 lg:justify-end">
-                                    <time class="text-2xs text-ink-500" datetime="{{ $post->updated_at->toIso8601String() }}">
-                                        {{ $post->updated_at->diffForHumans(short: true) }}
-                                    </time>
+                                    @if ($post->updated_at)
+                                        <time class="text-2xs text-sui-muted" datetime="{{ $post->updated_at->toIso8601String() }}">
+                                            {{ $post->updated_at->diffForHumans(short: true) }}
+                                        </time>
+                                    @endif
                                 </div>
                             </div>
 
                             {{-- Row actions --}}
                             <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-sui-hairline pt-3">
-                                <flux:button variant="ghost" size="xs" :href="route('dashboard.posts.edit', $post)" icon="pencil-square" wire:navigate>
-                                    Edit
-                                </flux:button>
-
-                                @if ($post->isPublished())
-                                    <a
-                                        href="{{ route('blog.show', $post) }}"
-                                        target="_blank"
-                                        rel="noopener"
-                                        class="sui-action !px-2.5 !py-1.5 !text-xs"
-                                    >
-                                        <flux:icon name="arrow-top-right-on-square" class="size-3.5" />
-                                        View
-                                    </a>
-
-                                    <flux:button variant="ghost" size="xs" wire:click="unpublish({{ $post->id }})" icon="arrow-uturn-left" wire:loading.attr="disabled">
-                                        Unpublish
+                                @if ($post->trashed())
+                                    <flux:button variant="ghost" size="xs" wire:click="restore({{ $post->id }})" icon="arrow-uturn-left" wire:loading.attr="disabled">
+                                        Restore
                                     </flux:button>
+
+                                    <div class="ml-auto flex items-center gap-2">
+                                        <template x-if="! confirmingDelete">
+                                            <flux:button variant="ghost" size="xs" x-on:click="confirmingDelete = true" icon="trash" class="!text-sui-danger">
+                                                Delete forever
+                                            </flux:button>
+                                        </template>
+                                        <template x-if="confirmingDelete">
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-2xs text-sui-danger">Delete permanently?</span>
+                                                <flux:button variant="danger" size="xs" wire:click="forceDelete({{ $post->id }})" wire:loading.attr="disabled">
+                                                    Confirm
+                                                </flux:button>
+                                                <flux:button variant="ghost" size="xs" x-on:click="confirmingDelete = false">
+                                                    Cancel
+                                                </flux:button>
+                                            </div>
+                                        </template>
+                                    </div>
                                 @else
-                                    <flux:button variant="ghost" size="xs" wire:click="publish({{ $post->id }})" icon="globe-alt" wire:loading.attr="disabled">
-                                        Publish
+                                    <flux:button variant="ghost" size="xs" :href="route('dashboard.posts.edit', $post)" icon="pencil-square" wire:navigate>
+                                        Edit
                                     </flux:button>
-                                @endif
 
-                                @unless ($post->status === PostStatus::Archived)
-                                    <flux:button variant="ghost" size="xs" wire:click="archive({{ $post->id }})" icon="archive-box" wire:loading.attr="disabled">
-                                        Archive
-                                    </flux:button>
-                                @endunless
+                                    @if ($post->isPublished())
+                                        <a
+                                            href="{{ route('blog.show', $post) }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="sui-action !px-2.5 !py-1.5 !text-xs"
+                                        >
+                                            <flux:icon name="arrow-top-right-on-square" class="size-3.5" />
+                                            View
+                                        </a>
 
-                                <div class="ml-auto flex items-center gap-2">
-                                    <template x-if="! confirmingDelete">
-                                        <flux:button variant="ghost" size="xs" x-on:click="confirmingDelete = true" icon="trash" class="!text-sui-danger">
-                                            Delete
+                                        @can('publish', $post)
+                                            <flux:button variant="ghost" size="xs" wire:click="unpublish({{ $post->id }})" icon="arrow-uturn-left" wire:loading.attr="disabled">
+                                                Unpublish
+                                            </flux:button>
+                                        @endcan
+                                    @else
+                                        @can('publish', $post)
+                                            <flux:button variant="ghost" size="xs" wire:click="publish({{ $post->id }})" icon="globe-alt" wire:loading.attr="disabled">
+                                                Publish
+                                            </flux:button>
+                                        @endcan
+                                    @endif
+
+                                    @if ($post->status === PostStatus::Archived)
+                                        <flux:button variant="ghost" size="xs" wire:click="unpublish({{ $post->id }})" icon="arrow-uturn-left" wire:loading.attr="disabled">
+                                            Move to drafts
                                         </flux:button>
-                                    </template>
+                                    @else
+                                        <flux:button variant="ghost" size="xs" wire:click="archive({{ $post->id }})" icon="archive-box" wire:loading.attr="disabled">
+                                            Archive
+                                        </flux:button>
+                                    @endif
 
-                                    <template x-if="confirmingDelete">
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-2xs text-sui-danger">Delete permanently?</span>
-                                            <flux:button variant="danger" size="xs" wire:click="delete({{ $post->id }})" wire:loading.attr="disabled">
-                                                Confirm
+                                    <div class="ml-auto flex items-center gap-2">
+                                        <template x-if="! confirmingDelete">
+                                            <flux:button variant="ghost" size="xs" x-on:click="confirmingDelete = true" icon="trash" class="!text-sui-danger">
+                                                Trash
                                             </flux:button>
-                                            <flux:button variant="ghost" size="xs" x-on:click="confirmingDelete = false">
-                                                Cancel
-                                            </flux:button>
-                                        </div>
-                                    </template>
-                                </div>
+                                        </template>
+
+                                        <template x-if="confirmingDelete">
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-2xs text-sui-danger">Move to trash?</span>
+                                                <flux:button variant="danger" size="xs" wire:click="delete({{ $post->id }})" wire:loading.attr="disabled">
+                                                    Confirm
+                                                </flux:button>
+                                                <flux:button variant="ghost" size="xs" x-on:click="confirmingDelete = false">
+                                                    Cancel
+                                                </flux:button>
+                                            </div>
+                                        </template>
+                                    </div>
+                                @endif
                             </div>
                         </li>
                     @endforeach

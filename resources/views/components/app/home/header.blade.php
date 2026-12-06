@@ -3,22 +3,34 @@
      * The public site header.
      *
      * A single sticky bar. On desktop the nav is inline; below `md` it collapses
-     * into a disclosure panel. The wordmark is monospace to establish the
-     * terminal motif before the reader has scrolled anywhere.
+     * into a disclosure panel. The wordmark reads live from Admin SiteSettings.
      */
+    $siteSettings = app(\App\Services\SiteSettings::class);
+    $brandMark = $siteSettings->brandMark();
+
     $nav = [
-        ['label' => 'Feed', 'route' => 'feed.index', 'pattern' => 'feed.*'],
         ['label' => 'Writing', 'route' => 'blog.index', 'pattern' => 'blog.*'],
-        ['label' => 'AI Knowledge', 'route' => 'ai-hub.index', 'pattern' => 'ai-hub.*'],
+        ['label' => 'Social', 'route' => 'social.index', 'pattern' => 'social.*'],
         ['label' => 'Marketplace', 'route' => 'marketplace.index', 'pattern' => 'marketplace.*'],
         ['label' => 'About', 'route' => 'about', 'pattern' => 'about'],
+        ['label' => 'Resume', 'route' => 'resume', 'pattern' => 'resume'],
     ];
+
+    $cartCount = auth()->check()
+        ? \App\Models\CartItem::cartCountFor((int) auth()->id())
+        : 0;
+
+    $workspaceLabel = match (auth()->user()?->accountRole()) {
+        \App\Enums\AccountRole::Admin => __('Admin Console'),
+        \App\Enums\AccountRole::Seller => __('Seller Studio'),
+        default => __('Workspace'),
+    };
 @endphp
 
 <header
     x-data="{ open: false }"
     @keydown.escape.window="open = false"
-    class="sticky top-0 z-40 border-b border-ink-200/80 bg-white/85 backdrop-blur-md dark:border-ink-800/80 dark:bg-ink-950/85"
+    class="sticky top-0 z-40 border-b border-ink-200 bg-white/95 dark:border-ink-800 dark:bg-ink-950/95"
 >
     <div class="shell flex h-16 items-center justify-between gap-6">
         {{-- Wordmark --}}
@@ -31,56 +43,80 @@
                 size="md"
                 class="border border-ink-900/15 bg-ink-900 font-mono text-signal-400 transition-colors group-hover:border-signal-500/40 dark:border-ink-50/15 dark:bg-ink-50 dark:text-ink-950"
             />
-            <span>{{ config('portfolio.author.short_name', config('app.name')) }}</span>
+            <span>{{ $brandMark }}</span>
         </a>
 
-        {{-- Desktop nav --}}
-        <nav class="hidden items-center gap-1 md:flex" aria-label="Primary">
-            @foreach ($nav as $item)
-                @php $current = request()->routeIs($item['pattern']); @endphp
-                <a
-                    href="{{ route($item['route']) }}"
+        {{-- Desktop navigation + utility controls --}}
+        <div class="hidden items-center gap-3 md:flex">
+            <nav class="flex items-center gap-1" aria-label="Primary">
+                @foreach ($nav as $item)
+                    @php $current = request()->routeIs($item['pattern']); @endphp
+                    <a
+                        href="{{ route($item['route']) }}"
+                        wire:navigate
+                        @if ($current) aria-current="page" @endif
+                        @class([
+                            'focus-ring relative rounded-sm px-3 py-2 text-sm font-medium transition-colors',
+                            'text-ink-900 dark:text-ink-50' => $current,
+                            'text-ink-600 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100' => ! $current,
+                        ])
+                    >
+                        {{ $item['label'] }}
+                        @if ($current)
+                            <span aria-hidden="true" class="absolute inset-x-3 -bottom-px h-px bg-signal-600 dark:bg-signal-400"></span>
+                        @endif
+                    </a>
+                @endforeach
+            </nav>
+
+            <span aria-hidden="true" class="h-4 w-px bg-ink-200 dark:bg-ink-800"></span>
+
+            <div class="flex items-center gap-1.5">
+                <x-app.ui.theme-toggle />
+
+                <flux:button
+                    variant="ghost"
+                    size="sm"
+                    :href="route('blog.index', ['focus' => 'search'])"
                     wire:navigate
-                    @if ($current) aria-current="page" @endif
-                    @class([
-                        'focus-ring relative rounded-sm px-3 py-2 text-sm font-medium transition-colors',
-                        'text-ink-900 dark:text-ink-50' => $current,
-                        'text-ink-500 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100' => ! $current,
-                    ])
-                >
-                    {{ $item['label'] }}
-                    @if ($current)
-                        <span aria-hidden="true" class="absolute inset-x-3 -bottom-px h-px bg-signal-500 dark:bg-signal-400"></span>
-                    @endif
-                </a>
-            @endforeach
+                    icon="magnifying-glass"
+                    aria-label="Search writing"
+                    title="Search writing"
+                />
 
-            <span aria-hidden="true" class="mx-2 h-4 w-px bg-ink-200 dark:bg-ink-800"></span>
+                @auth
+                    <a
+                        href="{{ route('cart.index') }}"
+                        wire:navigate
+                        aria-label="{{ __('Shopping cart') }}"
+                        title="{{ __('Cart') }}"
+                        class="focus-ring relative grid size-8 place-items-center rounded-md text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-900 dark:text-ink-300 dark:hover:bg-ink-900 dark:hover:text-ink-50"
+                    >
+                        <flux:icon name="shopping-bag" class="size-4" />
+                        @if ($cartCount > 0)
+                            <span class="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-signal-600 px-1 font-mono text-[10px] font-semibold tabular-nums text-white dark:bg-signal-500 dark:text-ink-950">
+                                {{ $cartCount }}
+                            </span>
+                        @endif
+                    </a>
 
-            <x-app.ui.theme-toggle />
+                    <flux:button variant="filled" size="sm" :href="route(auth()->user()->dashboardRoute())" wire:navigate icon="squares-2x2">
+                        {{ $workspaceLabel }}
+                    </flux:button>
+                @else
+                    <a
+                        href="{{ route('home') }}#contact"
+                        class="focus-ring inline-flex h-8 items-center rounded-md border border-signal-600/40 bg-signal-50/70 px-3 text-xs font-semibold text-signal-800 transition-colors hover:border-signal-600 hover:bg-signal-100 dark:border-signal-500/40 dark:bg-signal-950/60 dark:text-signal-300 dark:hover:border-signal-400"
+                    >
+                        {{ __('Hire me') }}
+                    </a>
 
-            <x-app.ui.accent-picker panel-id="accent-picker-desktop" />
-
-            <flux:button
-                variant="ghost"
-                size="sm"
-                :href="route('blog.index')"
-                icon="magnifying-glass"
-                aria-label="Search writing"
-                title="Search writing"
-            />
-
-            @auth
-                {{-- Points at the dashboard the account's role owns, not a fixed path. --}}
-                <flux:button variant="filled" size="sm" :href="route(auth()->user()->dashboardRoute())" icon="squares-2x2">
-                    Dashboard
-                </flux:button>
-            @else
-                <flux:button variant="primary" size="sm" :href="route('login')">
-                    Sign in
-                </flux:button>
-            @endauth
-        </nav>
+                    <flux:button variant="primary" size="sm" :href="route('login')">
+                        Sign in
+                    </flux:button>
+                @endauth
+            </div>
+        </div>
 
         {{-- Mobile trigger --}}
         <button
@@ -113,57 +149,63 @@
         x-transition:leave-end="opacity-0 -translate-y-2"
         class="border-t border-ink-200 bg-white md:hidden dark:border-ink-800 dark:bg-ink-950"
     >
-        <nav class="shell flex flex-col gap-1 py-4" aria-label="Primary mobile">
-            @foreach ($nav as $item)
-                @php $current = request()->routeIs($item['pattern']); @endphp
-                <a
-                    href="{{ route($item['route']) }}"
-                    wire:navigate
-                    @if ($current) aria-current="page" @endif
-                    @class([
-                        'focus-ring rounded-sm px-3 py-3 text-base font-medium transition-colors',
-                        'bg-ink-50 text-ink-900 dark:bg-ink-900 dark:text-ink-50' => $current,
-                        'text-ink-600 hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900' => ! $current,
-                    ])
-                >
-                    {{ $item['label'] }}
-                </a>
-            @endforeach
+        <div class="shell py-4">
+            <nav class="flex flex-col gap-1" aria-label="Primary mobile">
+                @foreach ($nav as $item)
+                    @php $current = request()->routeIs($item['pattern']); @endphp
+                    <a
+                        href="{{ route($item['route']) }}"
+                        wire:navigate
+                        @if ($current) aria-current="page" @endif
+                        @class([
+                            'focus-ring rounded-sm px-3 py-3 text-base font-medium transition-colors',
+                            'bg-ink-50 text-ink-900 dark:bg-ink-900 dark:text-ink-50' => $current,
+                            'text-ink-600 hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900' => ! $current,
+                        ])
+                    >
+                        {{ $item['label'] }}
+                    </a>
+                @endforeach
+            </nav>
 
             <div class="hairline my-3"></div>
 
-            {{-- Theme — a labelled row rather than a bare icon, because a
-                 phone has no tooltip to explain a sun glyph. --}}
-            <div class="flex items-center justify-between px-3 py-2">
-                <span class="text-base font-medium text-ink-600 dark:text-ink-300">
-                    {{ __('Theme') }}
-                </span>
-                <x-app.ui.theme-toggle />
-            </div>
+            <div class="flex flex-col gap-1">
+                <div class="flex items-center justify-between px-3 py-2">
+                    <span class="text-base font-medium text-ink-600 dark:text-ink-300">
+                        {{ __('Theme') }}
+                    </span>
+                    <x-app.ui.theme-toggle />
+                </div>
 
-            <div class="flex items-center justify-between px-3 py-2">
-                <span class="text-base font-medium text-ink-600 dark:text-ink-300">
-                    {{ __('Accent color') }}
-                </span>
-                <x-app.ui.accent-picker panel-id="accent-picker-mobile" />
-            </div>
+                @auth
+                    <a
+                        href="{{ route('cart.index') }}"
+                        wire:navigate
+                        class="focus-ring flex items-center justify-between rounded-sm px-3 py-3 text-base font-medium text-ink-600 transition-colors hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900"
+                    >
+                        <span>{{ __('Cart') }}</span>
+                        @if ($cartCount > 0)
+                            <span class="font-mono text-xs text-signal-600 dark:text-signal-400">{{ $cartCount }}</span>
+                        @endif
+                    </a>
 
-            @auth
-                <a
-                    href="{{ route(auth()->user()->dashboardRoute()) }}"
-                    wire:navigate
-                    class="focus-ring rounded-sm px-3 py-3 text-base font-medium text-ink-600 transition-colors hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900"
-                >
-                    {{ __('Dashboard') }}
-                </a>
-            @else
-                <a
-                    href="{{ route('login') }}"
-                    class="focus-ring rounded-sm px-3 py-3 text-base font-medium text-ink-600 transition-colors hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900"
-                >
-                    {{ __('Sign in') }}
-                </a>
-            @endauth
-        </nav>
+                    <a
+                        href="{{ route(auth()->user()->dashboardRoute()) }}"
+                        wire:navigate
+                        class="focus-ring rounded-sm px-3 py-3 text-base font-medium text-ink-600 transition-colors hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900"
+                    >
+                        {{ $workspaceLabel }}
+                    </a>
+                @else
+                    <a
+                        href="{{ route('login') }}"
+                        class="focus-ring rounded-sm px-3 py-3 text-base font-medium text-ink-600 transition-colors hover:bg-ink-50 dark:text-ink-300 dark:hover:bg-ink-900"
+                    >
+                        {{ __('Sign in') }}
+                    </a>
+                @endauth
+            </div>
+        </div>
     </div>
 </header>

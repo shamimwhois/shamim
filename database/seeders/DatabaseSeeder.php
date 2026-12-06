@@ -4,7 +4,9 @@ namespace Database\Seeders;
 
 use App\Models\Category;
 use App\Models\Comment;
+use App\Models\PaymentGateway;
 use App\Models\Post;
+use App\Models\Product;
 use App\Models\Tag;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -17,33 +19,42 @@ class DatabaseSeeder extends Seeder
     /**
      * Seed the application's database.
      *
-     * Order matters:
-     *   1. The author account — PostSeeder resolves its author from the first user.
-     *   2. Taxonomies  — posts reference categories and tags by name during creation.
-     *   3. Posts       — created through the real CreatePost action so every derived
-     *                    column (body_html, body_text, word_count, reading_time,
-     *                    excerpt) is populated exactly as it would be in production.
-     *   4. Comments    — attached to published posts so the moderation queue and the
-     *                    threaded detail view both have realistic data.
+     * In production, ONLY PaymentGatewaySeeder runs (creating the 5 real
+     * gateway profiles in a strictly disabled state with empty credentials).
+     * Demo accounts, sample articles, and sample products are seeded only in
+     * local and testing environments.
      */
     public function run(): void
     {
-        $this->call(UserSeeder::class);
+        $this->call(PaymentGatewaySeeder::class);
+
+        if (app()->isProduction()) {
+            $this->command->info(sprintf(
+                'Production seed complete: %d real payment gateway profiles registered (all disabled until configured).',
+                PaymentGateway::query()->count(),
+            ));
+
+            return;
+        }
 
         $this->call([
+            UserSeeder::class,
             CategorySeeder::class,
             TagSeeder::class,
             PostSeeder::class,
             CommentSeeder::class,
+            CommerceSeeder::class,
         ]);
 
         $this->command->info(sprintf(
-            'Seeded %d users, %d categories, %d tags, %d posts, %d comments.',
+            'Seeded %d users, %d categories, %d tags, %d posts, %d comments, %d products, %d gateways.',
             User::query()->count(),
             Category::query()->count(),
             Tag::query()->count(),
             Post::query()->count(),
             Comment::query()->count(),
+            Product::query()->count(),
+            PaymentGateway::query()->count(),
         ));
     }
 }

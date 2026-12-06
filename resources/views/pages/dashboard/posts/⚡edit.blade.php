@@ -4,56 +4,40 @@ use App\Actions\Posts\CreatePost;
 use App\Actions\Posts\DeletePost;
 use App\Actions\Posts\SyncPostTags;
 use App\Actions\Posts\UpdatePost;
+use App\Enums\AccountPermission;
 use App\Enums\PostStatus;
 use App\Models\Category;
 use App\Models\Post;
 use App\Models\Tag;
 use App\Rules\PostSlug;
-use App\Support\MarkdownRenderer;
 use App\Support\Seo;
 use Flux\Flux;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
-use Livewire\Attributes\Locked;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 /**
- * The post editor.
- *
- * Handles both create and edit through one component: the routes differ, the
- * form does not. When `$post` is null the component is creating.
- *
- * Three behaviours worth calling out:
- *
- *   1. **Autosave.** A debounced write that only fires for existing posts and
- *      only when the form is actually dirty. Creating is always an explicit act,
- *      because persisting a half-typed title would litter the drafts list.
- *
- *   2. **Live preview.** The body is edited through
- *      {@see resources/views/components/editor/rich-text.blade.php}, which
- *      renders its preview server-side through the same MarkdownRenderer that
- *      serves the public page — so the preview cannot drift from what readers
- *      will see, including sanitisation. The editor owns that call directly
- *      rather than routing it through Livewire state, because a Livewire render
- *      replaces the DOM and would drop the caret mid-sentence.
- *
- *   3. **Deferred publishing.** Status intentions are tracked in `$intendedStatus`
- *      and applied on save, so a post is never simultaneously published with
- *      stale HTML.
+ * The post editor (create + edit) with strict RBAC enforcement, safe autosave,
+ * and full Archived/Draft/Published lifecycle support.
  */
 new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Component
 {
-    /**
-     * The post under edit. Null when creating.
-     */
     #[Locked]
     public ?Post $post = null;
 
     public string $title = '';
 
     public string $slug = '';
+
+    #[Locked]
+    public bool $slugCustomized = false;
 
     public string $excerpt = '';
 
@@ -62,7 +46,7 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
     public ?int $categoryId = null;
 
     /**
-     * Tag ids currently attached.
+     * Tag IDs currently attached.
      *
      * @var array<int, int>
      */
@@ -70,34 +54,17 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
 
     public bool $isFeatured = false;
 
-    /**
-     * The status the author intends the post to end up in.
-     *
-     * Tracked separately from the persisted status so an autosave does not
-     * accidentally publish a draft, and so the invariant enforced by the publish
-     * actions is never bypassed.
-     */
     public string $intendedStatus = PostStatus::Draft->value;
 
-    /**
-     * The persisted status, for comparison in the UI.
-     */
     #[Locked]
     public string $savedStatus = PostStatus::Draft->value;
 
-    /**
-     * Free-text tag entry, comma separated.
-     */
     public string $tagInput = '';
 
-    /**
-     * Timestamp of the last successful save, for the status indicator.
-     */
+    #[Locked]
     public ?string $lastSavedAt = null;
 
-    /**
-     * Whether there are unsaved changes.
-     */
+    #[Locked]
     public bool $dirty = false;
 
     public function mount(?Post $post = null): void
@@ -108,82 +75,110 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
         ]);
 
         if ($post?->exists) {
-            // A post can only be edited by its author. A 404 keeps the existence
-            // of someone else's draft private.
-            abort_unless($post->user_id === auth()->id(), 404);
+            abort_unless(auth()->user()->can('update', $post), 404);
 
             $this->post = $post->load('tags');
             $this->title = $post->title;
             $this->slug = $post->slug;
+            $this->slugCustomized = true;
             $this->excerpt = $post->excerpt ?? '';
             $this->body = $post->body;
             $this->categoryId = $post->category_id;
-            $this->tagIds = $post->tags->pluck('id')->all();
+            $this->tagIds = $post->tags->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
             $this->isFeatured = $post->is_featured;
             $this->intendedStatus = $post->status->value;
             $this->savedStatus = $post->status->value;
-            $this->lastSavedAt = $post->updated_at->toIso8601String();
+            $this->lastSavedAt = $post->updated_at?->toIso8601String();
+        } else {
+            $this->authorize('create', Post::class);
         }
     }
 
-    /**
-     * Mark the form dirty on any content change.
-     */
     public function updated(string $property): void
     {
+        if ($property === 'slug') {
+            $this->slugCustomized = trim($this->slug) !== '';
+        }
+
         if (in_array($property, ['title', 'slug', 'excerpt', 'body', 'categoryId', 'tagIds', 'isFeatured'], true)) {
             $this->dirty = true;
         }
     }
 
     /**
-     * Autosave.
+     * Best-effort autosave for existing posts.
      *
-     * Only for existing posts, and only when something changed. A new post is
-     * never written implicitly — creating a record as a side effect of typing
-     * would be surprising.
+     * Never changes post status so a draft is never accidentally published by
+     * an autosave, and enforces update authorization on every invocation.
      */
-    public function autosave(UpdatePost $updatePost): void
+    public function autosave(UpdatePost $updatePost, SyncPostTags $syncPostTags): void
     {
         if ($this->post === null || ! $this->post->exists || ! $this->dirty) {
             return;
         }
+
+        $this->authorize('update', $this->post);
 
         try {
             $this->validate([
                 'title' => ['required', 'string', 'max:255'],
                 'slug' => ['required', 'string', 'max:255', new PostSlug($this->post->id)],
                 'excerpt' => ['nullable', 'string', 'max:500'],
-                'body' => ['required', 'string'],
+                'body' => ['required', 'string', 'max:100000'],
+                'categoryId' => ['nullable', 'integer', 'exists:categories,id'],
+                'tagIds' => ['array', 'max:20'],
+                'tagIds.*' => ['integer', 'exists:tags,id'],
             ]);
-        } catch (\Illuminate\Validation\ValidationException) {
-            // Autosave is best-effort. Invalid intermediate states are expected
-            // while typing; the explicit Save action surfaces the errors.
+        } catch (ValidationException) {
             return;
         }
 
-        $this->persist($updatePost);
+        $this->persist($updatePost, $syncPostTags, applyStatusTransition: false);
 
         $this->lastSavedAt = now()->toIso8601String();
         $this->dirty = false;
     }
 
     /**
-     * Explicit save. Validates, persists, and surfaces any errors.
+     * Explicit save. Validates, enforces publish/feature permissions, and persists.
      */
     public function save(CreatePost $createPost, UpdatePost $updatePost, SyncPostTags $syncPostTags): void
     {
+        $user = auth()->user();
+
+        if ($this->post !== null && $this->post->exists) {
+            $this->authorize('update', $this->post);
+        } else {
+            $this->authorize('create', Post::class);
+        }
+
+        if (trim($this->slug) === '' && trim($this->title) !== '') {
+            $this->slug = Post::generateUniqueSlug($this->title, $this->post?->id);
+        }
+
         $this->validate([
             'title' => ['required', 'string', 'max:255'],
             'slug' => ['required', 'string', 'max:255', new PostSlug($this->post?->id)],
             'excerpt' => ['nullable', 'string', 'max:500'],
-            'body' => ['required', 'string'],
+            'body' => ['required', 'string', 'max:100000'],
             'categoryId' => ['nullable', 'integer', 'exists:categories,id'],
-            'intendedStatus' => ['required', 'string'],
+            'intendedStatus' => ['required', Rule::enum(PostStatus::class)],
+            'tagIds' => ['array', 'max:20'],
+            'tagIds.*' => ['integer', 'exists:tags,id'],
         ]);
 
+        $targetStatus = PostStatus::from($this->intendedStatus);
+
+        if ($targetStatus === PostStatus::Published && ! $this->canPublish) {
+            abort(403, __('Your account does not have permission to publish posts.'));
+        }
+
         if ($this->post !== null && $this->post->exists) {
-            $this->persist($updatePost);
+            if ($this->post->isPublished() && $targetStatus !== PostStatus::Published && ! $this->canPublish) {
+                abort(403);
+            }
+
+            $this->persist($updatePost, $syncPostTags, applyStatusTransition: true);
             $this->lastSavedAt = now()->toIso8601String();
             $this->dirty = false;
 
@@ -192,23 +187,28 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
             return;
         }
 
-        // Creating: the action owns the transaction and derived columns.
+        $resolvedTags = $this->resolvedTagIds($syncPostTags);
+
         $this->post = $createPost->handle(
-            auth()->user(),
+            $user,
             [
                 'title' => $this->title,
                 'slug' => $this->slug,
                 'excerpt' => $this->excerpt,
                 'body' => $this->body,
                 'category_id' => $this->categoryId,
-                'status' => PostStatus::from($this->intendedStatus),
-                'is_featured' => $this->isFeatured,
+                'status' => $targetStatus,
+                'is_featured' => $this->canFeature ? $this->isFeatured : false,
             ],
-            $this->resolvedTagIds($syncPostTags),
+            $resolvedTags,
         );
 
+        $this->tagIds = $resolvedTags;
+        $this->tagInput = '';
+        $this->slugCustomized = true;
         $this->savedStatus = $this->post->status->value;
         $this->intendedStatus = $this->post->status->value;
+        $this->isFeatured = $this->post->is_featured;
         $this->lastSavedAt = now()->toIso8601String();
         $this->dirty = false;
 
@@ -220,79 +220,114 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
     /**
      * Write the current form state to an existing post.
      */
-    protected function persist(UpdatePost $updatePost): void
+    protected function persist(UpdatePost $updatePost, SyncPostTags $syncPostTags, bool $applyStatusTransition): void
     {
         if ($this->post === null) {
             return;
         }
 
-        $this->post = $updatePost->handle($this->post, [
+        $resolvedTags = $this->resolvedTagIds($syncPostTags);
+
+        $payload = [
             'title' => $this->title,
             'slug' => $this->slug,
             'excerpt' => $this->excerpt,
             'body' => $this->body,
             'category_id' => $this->categoryId,
-            'status' => PostStatus::from($this->intendedStatus),
-            'is_featured' => $this->isFeatured,
-        ], $this->resolvedTagIds(app(SyncPostTags::class)));
+        ];
 
+        if ($this->canFeature) {
+            $payload['is_featured'] = $this->isFeatured;
+        }
+
+        if ($applyStatusTransition) {
+            $payload['status'] = PostStatus::from($this->intendedStatus);
+        }
+
+        $this->post = $updatePost->handle($this->post, $payload, $resolvedTags);
+
+        $this->tagIds = $resolvedTags;
+        $this->tagInput = '';
         $this->savedStatus = $this->post->status->value;
+        $this->isFeatured = $this->post->is_featured;
+
+        unset($this->selectedTags, $this->tagSuggestions);
     }
 
     /**
-     * Resolve the tag ids to attach, creating any new tags typed in.
+     * Resolve tag IDs to attach; only accounts holding ManageTaxonomy may mint
+     * new global tags from free text.
      *
      * @return array<int, int>
      */
     protected function resolvedTagIds(SyncPostTags $syncPostTags): array
     {
-        $ids = $this->tagIds;
+        $ids = array_values(array_unique(array_map('intval', $this->tagIds)));
 
         $typed = collect(explode(',', $this->tagInput))
-            ->map(fn (string $name) => trim($name))
-            ->filter()
+            ->map(fn (string $name): string => trim($name))
+            ->filter(fn (string $name): bool => $name !== '')
+            ->take(20)
             ->values();
 
         if ($typed->isNotEmpty()) {
-            $ids = array_merge($ids, $syncPostTags->resolveIds($typed));
+            $typedIds = $this->canManageTaxonomy
+                ? $syncPostTags->resolveIds($typed)
+                : $syncPostTags->existingIds($typed)->all();
+
+            $ids = array_merge($ids, $typedIds);
         }
 
-        return array_values(array_unique($ids));
+        return array_slice(array_values(array_unique($ids)), 0, 20);
     }
 
     /**
-     * Add a new tag from the inline input.
+     * Add one or more comma-separated tags from the inline input.
      */
     public function addTag(SyncPostTags $syncPostTags): void
     {
-        $name = trim($this->tagInput);
+        $typed = collect(explode(',', $this->tagInput))
+            ->map(fn (string $name): string => trim($name))
+            ->filter(fn (string $name): bool => $name !== '')
+            ->take(20)
+            ->values();
 
-        if ($name === '') {
+        if ($typed->isEmpty()) {
             return;
         }
 
-        $ids = $syncPostTags->resolveIds(collect([$name]));
+        $ids = $this->canManageTaxonomy
+            ? $syncPostTags->resolveIds($typed)
+            : $syncPostTags->existingIds($typed)->all();
 
-        $this->tagIds = array_values(array_unique(array_merge($this->tagIds, $ids)));
+        if ($ids === [] && ! $this->canManageTaxonomy) {
+            Flux::toast(variant: 'warning', text: __('Only existing tags can be attached by your role.'));
+
+            return;
+        }
+
+        $this->tagIds = array_slice(array_values(array_unique(array_merge($this->tagIds, $ids))), 0, 20);
         $this->tagInput = '';
         $this->dirty = true;
+
+        unset($this->selectedTags, $this->tagSuggestions);
     }
 
-    /**
-     * Detach a tag.
-     */
     public function removeTag(int $tagId): void
     {
-        $this->tagIds = array_values(array_filter($this->tagIds, fn (int $id) => $id !== $tagId));
+        $this->tagIds = array_values(array_filter($this->tagIds, fn (int $id): bool => $id !== $tagId));
         $this->dirty = true;
+
+        unset($this->selectedTags, $this->tagSuggestions);
     }
 
-    /**
-     * Attach a tag from the suggestion list.
-     */
     public function addSuggestedTag(int $tagId): void
     {
-        if (in_array($tagId, $this->tagIds, true)) {
+        if (in_array($tagId, $this->tagIds, true) || count($this->tagIds) >= 20) {
+            return;
+        }
+
+        if (! Tag::query()->whereKey($tagId)->exists()) {
             return;
         }
 
@@ -302,39 +337,35 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
         unset($this->selectedTags, $this->tagSuggestions);
     }
 
-    /**
-     * Switch the intended status.
-     *
-     * Publishing from here is intentional only when explicitly confirmed, so a
-     * mis-click cannot push a draft live.
-     */
     public function setStatus(string $status): void
     {
-        if (PostStatus::tryFrom($status) === null) {
+        $resolved = PostStatus::tryFrom($status);
+
+        if ($resolved === null) {
             return;
         }
 
-        $this->intendedStatus = $status;
+        if ($resolved === PostStatus::Published && ! $this->canPublish) {
+            Flux::toast(variant: 'danger', text: __('Your account role can save drafts only.'));
+
+            return;
+        }
+
+        $this->intendedStatus = $resolved->value;
         $this->dirty = true;
     }
 
     /**
-     * Derive a slug from the title, if the slug is empty or matches the title.
+     * Derive a slug from the title whenever the author has not manually
+     * customized the slug field.
      */
     public function syncSlugFromTitle(): void
     {
-        $derived = \Illuminate\Support\Str::slug($this->title);
-
-        // Only auto-fill when the slug was never touched or still tracks the
-        // title, so a hand-written slug is never overwritten.
-        if ($this->slug === '' || $this->slug === \Illuminate\Support\Str::slug($this->title)) {
-            $this->slug = $derived;
+        if (! $this->slugCustomized || trim($this->slug) === '') {
+            $this->slug = Str::slug($this->title);
         }
     }
 
-    /**
-     * Delete the post.
-     */
     public function delete(DeletePost $deletePost): void
     {
         if ($this->post === null) {
@@ -345,24 +376,42 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
 
         $deletePost->handle($this->post);
 
-        Flux::toast(variant: 'success', text: __('Post deleted.'));
+        Flux::toast(variant: 'success', text: __('Post moved to trash.'));
 
         $this->redirectRoute('dashboard.posts.index', navigate: true);
     }
 
+    #[Computed]
+    public function canPublish(): bool
+    {
+        return (bool) auth()->user()?->hasPermission(AccountPermission::PublishPost);
+    }
+
+    #[Computed]
+    public function canFeature(): bool
+    {
+        return (bool) auth()->user()?->can('feature', Post::class);
+    }
+
+    #[Computed]
+    public function canManageTaxonomy(): bool
+    {
+        return (bool) auth()->user()?->hasPermission(AccountPermission::ManageTaxonomy);
+    }
+
     /**
-     * Body statistics shown under the editor.
-     *
      * @return array{words: int, minutes: int, characters: int}
      */
     #[Computed]
     public function bodyStats(): array
     {
-        $renderer = app(MarkdownRenderer::class);
+        $stripped = trim((string) preg_replace('/[`*_#>~\[\]\(\)!-]+/', ' ', strip_tags($this->body)));
+        $words = $stripped === '' ? 0 : count(preg_split('/\s+/u', $stripped, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $wpm = max(1, (int) config('portfolio.blog.words_per_minute', 200));
 
         return [
-            'words' => $renderer->countWords($this->body),
-            'minutes' => $renderer->readingTime($this->body),
+            'words' => $words,
+            'minutes' => max(1, (int) ceil($words / $wpm)),
             'characters' => mb_strlen($this->body),
         ];
     }
@@ -377,52 +426,68 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
     }
 
     /**
-     * Tags currently attached to the post.
-     *
      * @return Collection<int, Tag>
      */
     #[Computed]
     public function selectedTags(): Collection
     {
+        if ($this->tagIds === []) {
+            return new Collection;
+        }
+
         return Tag::query()->whereIn('id', $this->tagIds)->orderBy('name')->get();
     }
 
     /**
-     * Suggestions for the tag picker: the most-used tags not already attached.
-     *
      * @return Collection<int, Tag>
      */
     #[Computed]
     public function tagSuggestions(): Collection
     {
         return Tag::query()
-            ->popular()
-            ->whereNotIn('id', $this->tagIds)
+            ->when($this->tagIds !== [], fn ($query) => $query->whereNotIn('id', $this->tagIds))
+            ->orderByDesc('posts_count')
+            ->orderBy('name')
             ->limit(12)
             ->get();
     }
 
-    /**
-     * Whether the post has ever been published.
-     */
     #[Computed]
     public function isPublished(): bool
     {
         return $this->post?->isPublished() ?? false;
     }
+
+    #[Computed]
+    public function lastSavedHuman(): string
+    {
+        if ($this->lastSavedAt === null) {
+            return 'never';
+        }
+
+        try {
+            return Carbon::parse($this->lastSavedAt)->diffForHumans();
+        } catch (Throwable) {
+            return 'recently';
+        }
+    }
 }; ?>
 
-<div>
+<div
+    x-data
+    x-on:beforeunload.window="if ($wire.dirty) { $event.preventDefault(); $event.returnValue = ''; }"
+    @if ($post?->exists && $dirty) wire:poll.30s="autosave" @endif
+>
     <x-app.ui.header
         eyebrow="{{ $post?->exists ? 'Editing' : 'New post' }}"
         :title="$post?->exists ? $post->title : 'Untitled post'"
         :description="$post?->exists
-            ? 'Last saved '.($this->lastSavedAt ? \Illuminate\Support\Carbon::parse($this->lastSavedAt)->diffForHumans() : 'never')
+            ? 'Last saved '.$this->lastSavedHuman
             : 'Draft a new post. Nothing is published until you say so.'"
     >
         <x-slot:actions>
             @if ($post?->exists && $post->isPublished())
-                <flux:button variant="ghost" :href="route('blog.show', $post)" target="_blank" rel="noopener" icon="arrow-top-right-on-square">
+                <flux:button variant="ghost" :href="route('blog.show', $post)" target="_blank" rel="noopener noreferrer" icon="arrow-top-right-on-square">
                     View live
                 </flux:button>
             @endif
@@ -431,7 +496,12 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
                 Cancel
             </flux:button>
 
-            <flux:button variant="primary" wire:click="save" wire:loading.attr="disabled" icon="check">
+            <flux:button
+                variant="primary"
+                x-on:click="window.dispatchEvent(new CustomEvent('editor-flush-sync')); $nextTick(() => $wire.save())"
+                wire:loading.attr="disabled"
+                icon="check"
+            >
                 <span wire:loading.remove wire:target="save">{{ $post?->exists ? 'Save changes' : 'Create post' }}</span>
                 <span wire:loading wire:target="save">Saving…</span>
             </flux:button>
@@ -439,12 +509,8 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
     </x-app.ui.header>
 
     <x-app.ui.body>
-        {{-- Save-status bar --}}
         @if ($post?->exists)
             <div class="sui-card flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-                {{-- The dot is the only colour in the bar on purpose: pending work
-                     takes the warning token, a clean save the success one, and
-                     nothing else is allowed to compete with either. --}}
                 <span
                     @class([
                         'size-1.5 shrink-0 rounded-full',
@@ -454,23 +520,23 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
                     aria-hidden="true"
                 ></span>
 
-                <p class="text-xs text-ink-500" aria-live="polite">
+                <p class="text-xs text-sui-muted" aria-live="polite">
                     @if ($dirty)
-                        Unsaved changes
+                        Unsaved changes (autosaves every 30s)
                     @else
-                        Saved {{ $this->lastSavedAt ? \Illuminate\Support\Carbon::parse($this->lastSavedAt)->diffForHumans() : '' }}
+                        Saved {{ $this->lastSavedHuman }}
                     @endif
                 </p>
 
                 <div class="ml-auto flex items-center gap-3">
-                    <span class="text-2xs text-ink-400">
+                    <span class="font-mono text-2xs text-sui-muted">
                         {{ number_format($this->bodyStats['words']) }} words
                         · {{ $this->bodyStats['minutes'] }} min read
                     </span>
 
                     <button
                         type="button"
-                        wire:click="autosave"
+                        x-on:click="window.dispatchEvent(new CustomEvent('editor-flush-sync')); $nextTick(() => $wire.autosave())"
                         wire:loading.attr="disabled"
                         class="sui-focus sui-link text-xs"
                     >
@@ -481,16 +547,10 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
         @endif
 
         <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-            {{-- ========================================================= --
-             | Main editor column
-             --}}
+            {{-- Main editor column --}}
             <div class="min-w-0 space-y-4">
-                {{-- Title --}}
                 <div>
                     <label for="post-title" class="sr-only">Title</label>
-                    {{-- A well, not a card: the inset shadow is what says "type
-                         here", and it keeps the title legible against the card
-                         grid behind it because the two differ by fill. --}}
                     <input
                         id="post-title"
                         type="text"
@@ -498,16 +558,16 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
                         wire:blur="syncSlugFromTitle"
                         placeholder="Post title"
                         autocomplete="off"
+                        @error('title') aria-invalid="true" aria-describedby="post-title-error" @enderror
                         class="sui-control w-full px-4 py-3 text-xl font-semibold tracking-tightest"
                     />
                     @error('title')
-                        <p class="mt-2 text-xs leading-normal text-sui-danger">{{ $message }}</p>
+                        <p id="post-title-error" role="alert" class="mt-2 text-xs leading-normal text-sui-danger">{{ $message }}</p>
                     @enderror
                 </div>
 
-                {{-- Slug --}}
-                <div class="sui-well flex items-center gap-2 px-3 py-2">
-                    <span class="shrink-0 text-2xs text-ink-400">
+                <div class="sui-well flex items-center gap-2 px-3 py-2 focus-within:ring-2 focus-within:ring-sui-accent/40">
+                    <span class="shrink-0 font-mono text-2xs text-sui-muted">
                         /blog/
                     </span>
                     <label for="post-slug" class="sr-only">Slug</label>
@@ -517,7 +577,8 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
                         wire:model.blur="slug"
                         placeholder="post-slug"
                         autocomplete="off"
-                        class="min-w-0 flex-1 bg-transparent text-xs text-sui-ink placeholder:text-ink-400 focus:outline-none"
+                        @error('slug') aria-invalid="true" aria-describedby="post-slug-error" @enderror
+                        class="min-w-0 flex-1 bg-transparent font-mono text-xs text-sui-ink placeholder:text-sui-muted focus:outline-none"
                     />
                     @if ($post?->exists && $post->isPublished())
                         <span class="shrink-0 text-2xs leading-normal text-sui-warning-ink" title="Changing the slug of a published post breaks existing links">
@@ -526,39 +587,31 @@ new #[Layout('layouts::app.dashboard')] #[Title('Editor')] class extends Compone
                     @endif
                 </div>
                 @error('slug')
-                    <p class="-mt-2 text-xs leading-normal text-sui-danger">{{ $message }}</p>
+                    <p id="post-slug-error" role="alert" class="-mt-2 text-xs leading-normal text-sui-danger">{{ $message }}</p>
                 @enderror
 
-                {{-- Body --}}
                 <x-app.ui.editor.rich-text
                     model="body"
+                    label="Article body"
                     :value="$body"
                     placeholder="# Start writing
 
-Markdown is supported: headings, lists, code fences, blockquotes, and links."
+Markdown is supported: headings, lists, tables, code fences, blockquotes, and links."
                 />
-
-                @error('body')
-                    <p class="text-xs leading-normal text-sui-danger">{{ $message }}</p>
-                @enderror
             </div>
 
-            {{-- ========================================================= --
-             | Sidebar: publishing controls
-             --}}
+            {{-- Sidebar: publishing controls --}}
             <div class="space-y-4">
-                {{-- Status --}}
                 <div class="sui-card p-5">
                     <h2 class="sui-label">Status</h2>
 
                     <div class="mt-4 space-y-2">
                         @foreach (PostStatus::cases() as $case)
-                            @continue($case === PostStatus::Archived)
+                            @continue($case === PostStatus::Published && ! $this->canPublish && $savedStatus !== PostStatus::Published->value)
+                            @continue($case === PostStatus::Archived && ! $post?->exists)
 
                             <label @class([
                                 'flex cursor-pointer items-start gap-3 rounded-md border p-3 transition duration-150 ease-soft',
-                                /* The chosen row carries its own surface, so the
-                                   selection survives sitting on a white card. */
                                 '!border-sui-accent/40 bg-sui-accent-soft' => $intendedStatus === $case->value,
                                 'border-sui-hairline hover:border-sui-border' => $intendedStatus !== $case->value,
                             ])>
@@ -572,14 +625,16 @@ Markdown is supported: headings, lists, code fences, blockquotes, and links."
                                 />
 
                                 <span class="min-w-0">
-                                    <span class="block text-sm font-medium text-ink-900">
+                                    <span class="block text-sm font-medium text-sui-ink">
                                         {{ $case->label() }}
                                     </span>
-                                    <span class="mt-0.5 block text-xs leading-normal text-ink-500">
+                                    <span class="mt-0.5 block text-xs leading-normal text-sui-muted">
                                         @if ($case === PostStatus::Draft)
-                                            Only you can see this.
-                                        @else
+                                            Only visible in your workspace.
+                                        @elseif ($case === PostStatus::Published)
                                             Visible to everyone on the public site.
+                                        @else
+                                            Retired from public listings but preserved.
                                         @endif
                                     </span>
                                 </span>
@@ -587,27 +642,34 @@ Markdown is supported: headings, lists, code fences, blockquotes, and links."
                         @endforeach
                     </div>
 
+                    @unless ($this->canPublish)
+                        <p class="mt-3 text-xs leading-normal text-sui-muted">
+                            Your account role can save drafts. Publishing requires a Seller or Admin role.
+                        </p>
+                    @endunless
+
                     @if ($post?->exists && $intendedStatus !== $savedStatus)
                         <p class="mt-4 rounded-md border border-sui-warning/25 bg-sui-warning-soft px-3 py-2 text-xs leading-normal text-sui-warning-ink">
                             Status changes from {{ PostStatus::from($savedStatus)->label() }} on save.
                         </p>
                     @endif
 
-                    {{-- Featured toggle --}}
-                    <div class="mt-5 border-t border-sui-hairline pt-5">
-                        <label class="flex cursor-pointer items-center justify-between gap-3">
-                            <span>
-                                <span class="block text-sm font-medium text-ink-900">Featured</span>
-                                <span class="mt-0.5 block text-xs leading-normal text-ink-500">Shown as the lead post on the landing page.</span>
-                            </span>
+                    @if ($this->canFeature)
+                        <div class="mt-5 border-t border-sui-hairline pt-5">
+                            <label class="flex cursor-pointer items-center justify-between gap-3">
+                                <span>
+                                    <span class="block text-sm font-medium text-sui-ink">Featured</span>
+                                    <span class="mt-0.5 block text-xs leading-normal text-sui-muted">Shown as the lead post on the landing page.</span>
+                                </span>
 
-                            <input
-                                type="checkbox"
-                                wire:model.live="isFeatured"
-                                class="sui-focus size-4 shrink-0 accent-sui-accent"
-                            />
-                        </label>
-                    </div>
+                                <input
+                                    type="checkbox"
+                                    wire:model.live="isFeatured"
+                                    class="sui-focus size-4 shrink-0 accent-sui-accent"
+                                />
+                            </label>
+                        </div>
+                    @endif
                 </div>
 
                 {{-- Category --}}
@@ -636,56 +698,53 @@ Markdown is supported: headings, lists, code fences, blockquotes, and links."
                 <div class="sui-card p-5">
                     <h2 class="sui-label">Tags</h2>
 
-                    {{-- Attached tags --}}
                     @if ($this->selectedTags->isNotEmpty())
                         <ul class="mt-4 flex flex-wrap gap-1.5">
                             @foreach ($this->selectedTags as $tag)
-                                <li>
+                                <li wire:key="selected-tag-{{ $tag->id }}">
                                     <button
                                         type="button"
                                         wire:click="removeTag({{ $tag->id }})"
-                                        class="tag-pill cursor-pointer"
+                                        class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sui-hairline bg-sui-well px-2.5 py-0.5 font-mono text-xs text-sui-ink transition hover:border-sui-danger/50 hover:text-sui-danger"
                                         title="Remove {{ $tag->name }}"
                                     >
                                         {{ $tag->name }}
-                                        <flux:icon name="x-mark" class="size-2.5" />
+                                        <flux:icon name="x-mark" class="size-3" />
                                         <span class="sr-only">Remove {{ $tag->name }}</span>
                                     </button>
                                 </li>
                             @endforeach
                         </ul>
                     @else
-                        <p class="mt-4 sui-help">No tags yet.</p>
+                        <p class="mt-4 sui-help">No tags attached yet.</p>
                     @endif
 
-                    {{-- Add a tag --}}
-                    <div class="mt-4 flex gap-2">
-                        <label for="tag-input" class="sr-only">Add tags</label>
-                        <input
-                            id="tag-input"
-                            type="text"
-                            wire:model="tagInput"
-                            wire:keydown.enter.prevent="addTag"
-                            placeholder="Add a tag…"
-                            autocomplete="off"
-                            class="sui-control min-w-0 flex-1 !py-1.5 text-xs"
-                        />
-                        <flux:button size="xs" variant="ghost" wire:click="addTag" icon="plus">
-                            <span class="sr-only">Add tag</span>
-                        </flux:button>
-                    </div>
+                    @if ($this->canManageTaxonomy)
+                        <div class="mt-4 flex gap-2">
+                            <label for="tag-input" class="sr-only">Add tags</label>
+                            <input
+                                id="tag-input"
+                                type="text"
+                                wire:model="tagInput"
+                                wire:keydown.enter.prevent="addTag"
+                                placeholder="Add tags (comma-separated)…"
+                                autocomplete="off"
+                                class="sui-control min-w-0 flex-1 !py-1.5 text-xs"
+                            />
+                            <flux:button size="xs" variant="ghost" wire:click="addTag" icon="plus" aria-label="Add tag" />
+                        </div>
+                    @endif
 
-                    {{-- Suggestions --}}
                     @if ($this->tagSuggestions->isNotEmpty())
                         <div class="mt-4 border-t border-sui-hairline pt-4">
                             <p class="sui-label">Suggestions</p>
                             <ul class="mt-2 flex flex-wrap gap-1.5">
                                 @foreach ($this->tagSuggestions as $tag)
-                                    <li>
+                                    <li wire:key="suggested-tag-{{ $tag->id }}">
                                         <button
                                             type="button"
                                             wire:click="addSuggestedTag({{ $tag->id }})"
-                                            class="sui-focus rounded-xs border border-dashed border-sui-border px-2 py-0.5 text-2xs text-ink-500 transition duration-150 ease-soft hover:border-sui-accent hover:text-sui-accent-ink"
+                                            class="sui-focus rounded-md border border-dashed border-sui-border px-2 py-0.5 font-mono text-2xs text-sui-muted transition duration-150 ease-soft hover:border-sui-accent hover:text-sui-accent-ink"
                                         >
                                             + {{ $tag->name }}
                                         </button>
@@ -707,14 +766,15 @@ Markdown is supported: headings, lists, code fences, blockquotes, and links."
                         wire:model.blur="excerpt"
                         rows="4"
                         placeholder="Shown on cards, in search results, and in share previews. Left blank, it is derived from the first paragraph."
+                        @error('excerpt') aria-invalid="true" aria-describedby="post-excerpt-error" @enderror
                         class="sui-control mt-4 w-full resize-y text-xs leading-normal"
                     ></textarea>
 
                     @error('excerpt')
-                        <p class="mt-2 text-xs leading-normal text-sui-danger">{{ $message }}</p>
+                        <p id="post-excerpt-error" role="alert" class="mt-2 text-xs leading-normal text-sui-danger">{{ $message }}</p>
                     @enderror
 
-                    <p class="mt-2 text-2xs tabular-nums text-ink-400">
+                    <p class="mt-2 font-mono text-2xs tabular-nums text-sui-muted">
                         {{ mb_strlen($excerpt) }} / 500
                     </p>
                 </div>
@@ -726,25 +786,25 @@ Markdown is supported: headings, lists, code fences, blockquotes, and links."
                             Danger zone
                         </h2>
 
-                        <p class="mt-3 text-xs leading-normal text-ink-500">
-                            Deleting moves the post to the trash. It can be restored from the database but is immediately invisible to readers.
+                        <p class="mt-3 text-xs leading-normal text-sui-muted">
+                            Moving this post to Trash removes it immediately from public listings. You can restore it from the Trash tab.
                         </p>
 
                         <div class="mt-4">
                             <template x-if="! confirming">
                                 <flux:button variant="danger" size="xs" x-on:click="confirming = true" icon="trash">
-                                    Delete post
+                                    Move to trash
                                 </flux:button>
                             </template>
 
                             <template x-if="confirming">
                                 <div class="space-y-3">
                                     <p class="text-xs font-medium text-sui-danger">
-                                        This will remove “{{ Str::limit($post->title, 32) }}”. Are you sure?
+                                        Move “{{ Str::limit($post->title, 32) }}” to trash?
                                     </p>
                                     <div class="flex gap-2">
                                         <flux:button variant="danger" size="xs" wire:click="delete" wire:loading.attr="disabled">
-                                            Yes, delete
+                                            Yes, move to trash
                                         </flux:button>
                                         <flux:button variant="ghost" size="xs" x-on:click="confirming = false">
                                             Cancel

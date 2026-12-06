@@ -35,7 +35,7 @@
     <div class="mx-auto w-full max-w-7xl px-5 py-6 sm:px-6 lg:px-10 lg:py-8">
         @if ($breadcrumbs !== [])
             <nav aria-label="{{ __('Breadcrumb') }}" class="mb-4">
-                <ol class="flex flex-wrap items-center gap-1.5 text-2xs text-ink-500">
+                <ol class="flex flex-wrap items-center gap-1.5 font-mono text-2xs text-sui-muted">
                     <li>
                         <a
                             href="{{ auth()->check() ? route(auth()->user()->dashboardRoute()) : route('home') }}"
@@ -47,7 +47,7 @@
                     </li>
 
                     @foreach ($breadcrumbs as $crumb)
-                        <li aria-hidden="true" class="text-ink-300">/</li>
+                        <li aria-hidden="true" class="opacity-50">/</li>
                         <li>
                             @if (isset($crumb['href']) && ! $loop->last)
                                 <a
@@ -58,9 +58,10 @@
                                     {{ $crumb['label'] }}
                                 </a>
                             @else
-                                <span @class([
-                                    'text-ink-600' => $loop->last,
-                                ]) aria-current="page">{{ $crumb['label'] }}</span>
+                                <span
+                                    @class(['text-sui-ink font-medium' => $loop->last])
+                                    @if ($loop->last) aria-current="page" @endif
+                                >{{ $crumb['label'] }}</span>
                             @endif
                         </li>
                     @endforeach
@@ -76,12 +77,12 @@
                     </p>
                 @endif
 
-                <h1 class="mt-2 text-2xl font-semibold tracking-tightest text-ink-900">
+                <h1 class="mt-2 text-2xl font-semibold tracking-tightest text-sui-ink">
                     {{ $title }}
                 </h1>
 
                 @if ($description)
-                    <p class="mt-2 max-w-2xl text-sm leading-normal text-ink-600">
+                    <p class="mt-2 max-w-2xl text-sm leading-normal text-sui-body">
                         {{ $description }}
                     </p>
                 @endif

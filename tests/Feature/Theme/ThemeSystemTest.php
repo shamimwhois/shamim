@@ -91,28 +91,21 @@ test('the public site and the auth screens expose the theme toggle', function ()
         ->toContain('data-test="theme-toggle"');
 });
 
-test('the public header exposes the accent picker beside the theme toggle', function () {
-    $html = $this->get(route('home'))->getContent();
-
-    $toggle = mb_strpos($html, 'data-test="theme-toggle"');
-    $picker = mb_strpos($html, 'data-test="accent-picker-trigger"');
-
-    /* The picker mirrors the reference nav: it sits directly after the
-       theme toggle, so the two appearance controls read as one group. */
-    expect($toggle)->not->toBeFalse()
-        ->and($picker)->not->toBeFalse()
-        ->and(abs((int) $picker - (int) $toggle))->toBeLessThan(3000);
-
-    foreach (['emerald', 'indigo', 'cyan', 'amber', 'rose', 'violet'] as $hue) {
-        expect($html)->toContain('data-accent-option="'.$hue.'"');
-    }
-});
-
-test('the boot script restores the chosen accent before paint', function () {
+test('the public header keeps appearance controls focused without a decorative accent picker', function () {
     $html = $this->get(route('home'))->getContent();
 
     expect($html)
-        ->toContain('devfolio.accent')
-        ->toContain('data-accent')
-        ->toContain('DevFolioTheme.accent');
+        ->toContain('data-test="theme-toggle"')
+        ->not->toContain('data-test="accent-picker-trigger"')
+        ->not->toContain('data-accent-option');
+});
+
+test('the boot script supports system appearance alongside light and dark defaults', function () {
+    $html = $this->get(route('home'))->getContent();
+
+    expect($html)
+        ->toContain('flux.appearance')
+        ->toContain('prefers-color-scheme: dark')
+        ->toContain('DevFolioTheme')
+        ->not->toContain('devfolio.accent');
 });

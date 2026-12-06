@@ -43,6 +43,9 @@ class Seo
 
     public bool $noindex = false;
 
+    /** @var array<int, array<string, mixed>> */
+    public array $jsonLd = [];
+
     /**
      * Populate from an array, ignoring unknown keys.
      *
@@ -60,11 +63,39 @@ class Seo
     }
 
     /**
-     * The document title, falling back to the site name.
+     * Append a Schema.org structured data node (Person, WebSite, BlogPosting, Product).
+     *
+     * @param  array<string, mixed>  $schema
      */
-    public function resolvedTitle(): string
+    public function addSchema(array $schema): static
     {
-        return $this->title ?? config('app.name');
+        $this->jsonLd[] = $schema;
+
+        return $this;
+    }
+
+    /**
+     * Serialize structured data safely for inline `<script type="application/ld+json">`.
+     */
+    public function jsonLdPayload(): ?string
+    {
+        if ($this->jsonLd === []) {
+            return null;
+        }
+
+        $payload = count($this->jsonLd) === 1
+            ? array_merge(['@context' => 'https://schema.org'], $this->jsonLd[0])
+            : [
+                '@context' => 'https://schema.org',
+                '@graph' => $this->jsonLd,
+            ];
+
+        $encoded = json_encode(
+            $payload,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT,
+        );
+
+        return is_string($encoded) ? $encoded : null;
     }
 
     /**
@@ -72,7 +103,7 @@ class Seo
      */
     public function resolvedDescription(): string
     {
-        return $this->description ?? config('portfolio.author.tagline');
+        return $this->description ?? (string) config('portfolio.author.tagline');
     }
 
     /**

@@ -20,9 +20,6 @@ test('each account role exposes exactly the permissions it should', function () 
             'post:create',
             'post:update-own',
             'post:delete-own',
-            'dev-lab:use',
-            'ai-hub:use',
-            'ideas:use',
         ]);
 
     expect(array_map(fn (AccountPermission $p) => $p->value, AccountRole::Seller->permissions()))
@@ -31,19 +28,13 @@ test('each account role exposes exactly the permissions it should', function () 
             'post:create',
             'post:update-own',
             'post:delete-own',
-            'dev-lab:use',
-            'ai-hub:use',
-            'ideas:use',
             // Seller-specific.
             'post:publish',
             'taxonomy:manage',
-            'marketplace:use',
             'product:create',
             'product:update-own',
             'product:delete-own',
             'product:submit',
-            'sale:view-own',
-            'support:manage-own',
         ]);
 
     expect(AccountRole::Admin->permissions())->toHaveCount(count(AccountPermission::cases()));
@@ -85,51 +76,13 @@ test('the selling group is seller-scoped and admin-inclusive', function () {
         fn (AccountPermission $p) => $p->group() === PermissionGroup::Selling,
     );
 
-    // Six product/sales permissions plus `marketplace:use`.
-    expect($selling)->toHaveCount(7);
+    expect($selling)->toHaveCount(4);
 
     foreach ($selling as $permission) {
         expect(AccountRole::User->hasPermission($permission))->toBeFalse()
             ->and(AccountRole::Seller->hasPermission($permission))->toBeTrue()
             ->and(AccountRole::Admin->hasPermission($permission))->toBeTrue();
     }
-});
-
-test('every role can reach the shared modules', function () {
-    // The three shared modules are open to all roles by design; the Marketplace
-    // is the one module gated to sellers and above.
-    $shared = [
-        AccountPermission::UseDeveloperLab,
-        AccountPermission::UseAiHub,
-        AccountPermission::UseIdeas,
-    ];
-
-    foreach (AccountRole::cases() as $role) {
-        foreach ($shared as $permission) {
-            expect($role->hasPermission($permission))
-                ->toBeTrue("{$role->value} should hold {$permission->value}");
-        }
-    }
-
-    expect(AccountRole::User->hasPermission(AccountPermission::UseMarketplace))->toBeFalse()
-        ->and(AccountRole::Seller->hasPermission(AccountPermission::UseMarketplace))->toBeTrue()
-        ->and(AccountRole::Admin->hasPermission(AccountPermission::UseMarketplace))->toBeTrue();
-});
-
-test('the platform group holds exactly the shared module permissions', function () {
-    $platform = array_values(array_map(
-        fn (AccountPermission $p) => $p->value,
-        array_filter(
-            AccountPermission::cases(),
-            fn (AccountPermission $p) => $p->group() === PermissionGroup::Platform,
-        ),
-    ));
-
-    expect($platform)->toBe([
-        'dev-lab:use',
-        'ai-hub:use',
-        'ideas:use',
-    ]);
 });
 
 test('role levels order correctly and do not grant on their own', function () {

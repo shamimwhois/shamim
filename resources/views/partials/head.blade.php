@@ -2,11 +2,19 @@
     /**
      * Page metadata.
      *
-     * Values come from the scoped Seo instance, which page components populate
-     * during mount(). Every field has a fallback so a page that declares nothing
-     * still emits a complete, valid set of head tags.
+     * Values come from the scoped Seo instance, falling back to Livewire's
+     * layout `$title` variable (populated by `#[Title]`) and finally the site
+     * name so no screen ever renders "DevFolio — DevFolio".
      */
     $seo = app(App\Support\Seo::class);
+    $siteSettings = app(App\Services\SiteSettings::class);
+    $appName = $siteSettings->brandName();
+    $pageTitle = $seo->title ?? (isset($title) && is_string($title) && trim($title) !== '' ? trim($title) : null);
+    $resolvedTitle = $pageTitle ?? $appName;
+    $documentTitle = $pageTitle !== null && $pageTitle !== $appName
+        ? $pageTitle.' — '.$appName
+        : $appName;
+    $jsonLdPayload = $seo->jsonLdPayload();
 @endphp
 
 <meta charset="utf-8" />
@@ -25,7 +33,7 @@
 {{-- ------------------------------------------------------------------ --
  | Title / description
  --}}
-<title>{{ $seo->resolvedTitle() }} — {{ config('app.name') }}</title>
+<title>{{ $documentTitle }}</title>
 
 <meta name="description" content="{{ $seo->resolvedDescription() }}" />
 <meta name="author" content="{{ $seo->authorName ?? config('portfolio.author.name') }}" />
@@ -34,10 +42,9 @@
 {{--
     Browser chrome (mobile address bar, task switcher) follows the applied
     theme. Dark is the product default, so the static value is the dark
-    canvas; `partials/theme-boot` and the theme toggle keep it in sync with
-    the applied theme afterwards.
+    canvas; `partials/theme-boot` and the theme toggle keep it in sync.
 --}}
-<meta name="theme-color" content="#0d0d0c" />
+<meta name="theme-color" content="#0c0c0b" />
 
 {{-- ------------------------------------------------------------------ --
  | Canonical + robots
@@ -49,11 +56,11 @@
 @endif
 
 {{-- ------------------------------------------------------------------ --
- | Open Graph — the social sharing contract (docs/APP-FLOW.md §5)
+ | Open Graph
  --}}
-<meta property="og:site_name" content="{{ config('app.name') }}" />
+<meta property="og:site_name" content="{{ $appName }}" />
 <meta property="og:type" content="{{ $seo->type }}" />
-<meta property="og:title" content="{{ $seo->resolvedTitle() }}" />
+<meta property="og:title" content="{{ $resolvedTitle }}" />
 <meta property="og:description" content="{{ $seo->resolvedDescription() }}" />
 <meta property="og:url" content="{{ $seo->resolvedCanonical() }}" />
 <meta property="og:locale" content="{{ str_replace('-', '_', app()->getLocale()) }}" />
@@ -81,7 +88,7 @@
  | Twitter / X card
  --}}
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="{{ $seo->resolvedTitle() }}" />
+<meta name="twitter:title" content="{{ $resolvedTitle }}" />
 <meta name="twitter:description" content="{{ $seo->resolvedDescription() }}" />
 <meta name="twitter:image" content="{{ $seo->resolvedImage() }}" />
 
@@ -91,10 +98,17 @@
 @endif
 
 {{-- ------------------------------------------------------------------ --
+ | Structured Data (JSON-LD)
+ --}}
+@if ($jsonLdPayload !== null)
+    <script type="application/ld+json">{!! $jsonLdPayload !!}</script>
+@endif
+
+{{-- ------------------------------------------------------------------ --
  | Feeds + icons
  --}}
 @unless ($seo->noindex)
-    <link rel="alternate" type="application/rss+xml" title="{{ config('app.name') }} — Writing" href="{{ url('/feed.xml') }}" />
+    <link rel="alternate" type="application/rss+xml" title="{{ $appName }} — Writing" href="{{ url('/feed.xml') }}" />
 @endunless
 
 <link rel="icon" href="/favicon.ico" sizes="any">

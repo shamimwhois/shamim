@@ -18,4 +18,4 @@
      */
 @endphp
 
-<x-app.ui.nav-crumb :label="__('Author workspace')" />
+<x-app.ui.nav-crumb :label="__('Workspace')" />

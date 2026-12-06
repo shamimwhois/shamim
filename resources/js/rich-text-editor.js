@@ -127,7 +127,7 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
         },
 
         /** Independent busy flags — one per operation, so they cannot interfere. */
-        busy: { correct: false, generate: false },
+        busy: { correct: false },
         reviewing: false,
         generating: false,
 
@@ -160,6 +160,15 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
 
         /** Timer handle for the debounced Livewire sync. */
         syncTimer: null,
+
+        /** Timer handle for debounced split-pane preview rendering. */
+        previewTimer: null,
+
+        /** Allows pressing Escape to release Tab indentation trapping (WCAG 2.1.2). */
+        tabEscapeArmed: false,
+
+        /** Reference to window listener so it can be cleaned up on destroy. */
+        flushListener: null,
 
         /** The Livewire component, injected by `init()`. */
         wire: null,
@@ -204,6 +213,12 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
         async init(wire) {
             this.wire = wire;
 
+            this.flushListener = () => this.flushSync();
+            window.addEventListener('editor-flush-sync', this.flushListener);
+
+            this.$watch('dialogs.generate', () => this.syncDialogScrollLock());
+            this.$watch('dialogs.image', () => this.syncDialogScrollLock());
+
             this.syncStats();
             this.renderPreview();
 
@@ -226,8 +241,8 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
                     this.selectCategory(first);
                 }
 
-                // A configured site with no images just hides that button; the
-                // rest of the AI toolbar still works.
+                // A configured site with no images just hides the AI image button;
+                // the Markdown insert tool falls back to standard image syntax.
                 if (! this.capabilities.images) {
                     this.imagesEnabled = false;
                 }
@@ -235,7 +250,25 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
                 // Capabilities failing is not fatal — the editor works as a
                 // plain Markdown editor, which is the correct degraded state.
                 this.capabilities.configured = false;
+                this.imagesEnabled = false;
             }
+        },
+
+        destroy() {
+            window.clearTimeout(this.syncTimer);
+            window.clearTimeout(this.previewTimer);
+
+            if (this.flushListener) {
+                window.removeEventListener('editor-flush-sync', this.flushListener);
+                this.flushListener = null;
+            }
+
+            document.documentElement.classList.remove('overflow-hidden');
+        },
+
+        syncDialogScrollLock() {
+            const open = this.dialogs.generate || this.dialogs.image;
+            document.documentElement.classList.toggle('overflow-hidden', open);
         },
 
         /* --------------------------------------------------- text plumbing */
@@ -245,6 +278,29 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
          */
         el() {
             return this.$refs.input;
+        },
+
+        /**
+         * Handle freeform typing inside the textarea.
+         */
+        onInput() {
+            this.syncStats();
+            this.queueSync();
+
+            if (this.mode === 'split') {
+                window.clearTimeout(this.previewTimer);
+                this.previewTimer = window.setTimeout(() => this.renderPreview(), 500);
+            }
+        },
+
+        /**
+         * Push the current document into Livewire immediately (e.g. on blur or save).
+         */
+        flushSync() {
+            window.clearTimeout(this.syncTimer);
+            this.syncTimer = null;
+
+            this.wire?.set(this.model, this.text);
         },
 
         /**
@@ -280,6 +336,19 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
             this.syncStats();
             this.renderPreview();
             this.queueSync();
+        },
+
+        /**
+         * Decide between AI image generation and plain Markdown image syntax.
+         */
+        handleImageTool() {
+            if (this.capabilities.configured && this.imagesEnabled && this.capabilities.images) {
+                this.openImageDialog();
+
+                return;
+            }
+
+            this.applyFormat('image');
         },
 
         /**
@@ -325,6 +394,17 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
                             end: start + snippet.length - 1,
                         };
                     }
+                    case 'image': {
+                        const selected = text.slice(start, end);
+                        const alt = selected || 'alt text';
+                        const snippet = `![${alt}](https://)`;
+
+                        return {
+                            text: text.slice(0, start) + snippet + text.slice(end),
+                            start: start + alt.length + 4,
+                            end: start + snippet.length - 1,
+                        };
+                    }
                     case 'codeblock':
                         return MarkdownOps.insertBlock(text, start, end, '```php\n\n```');
                     case 'rule':
@@ -342,23 +422,40 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
          *
          * Deliberately conservative: only bindings that are conventional in
          * every editor, and never one that shadows a browser or OS shortcut.
+         * Pressing Escape disarms Tab indentation for the next keypress so
+         * keyboard users are never trapped inside the textarea (WCAG 2.1.2).
          */
         handleKeydown(event) {
+            if (event.key === 'Escape') {
+                this.tabEscapeArmed = true;
+
+                return;
+            }
+
             const mod = event.metaKey || event.ctrlKey;
 
             if (! mod) {
-                // Tab inserts two spaces rather than leaving the field.
                 if (event.key === 'Tab') {
+                    if (this.tabEscapeArmed) {
+                        this.tabEscapeArmed = false;
+
+                        return;
+                    }
+
                     event.preventDefault();
 
                     const el = this.el();
                     const start = el.selectionStart;
 
                     this.apply({ text: `${this.text.slice(0, start)}  ${this.text.slice(el.selectionEnd)}`, start: start + 2, end: start + 2 });
+                } else {
+                    this.tabEscapeArmed = false;
                 }
 
                 return;
             }
+
+            this.tabEscapeArmed = false;
 
             const bindings = {
                 b: 'bold',
@@ -381,7 +478,8 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
         },
 
         /**
-         * Recompute word count and reading time.
+         * Recompute word count and reading time using the same 200 WPM ceiling
+         * as {@see \App\Actions\Posts\HydratePostContent}.
          */
         syncStats() {
             const trimmed = this.text.trim();
@@ -390,21 +488,12 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
             this.stats = {
                 words,
                 characters: this.text.length,
-                minutes: Math.max(1, Math.round(words / 220)),
+                minutes: Math.max(1, Math.ceil(words / 200)),
             };
         },
 
         /**
          * Re-render the preview by asking the server-side renderer.
-         *
-         * Local Markdown rendering would be a second implementation of
-         * {@see \App\Support\MarkdownRenderer} and would drift from it — the
-         * preview would stop matching the published post. Requesting the
-         * rendered HTML keeps the preview honest, and the debounce means it
-         * costs one request per pause in typing, not one per keystroke.
-         *
-         * This goes through the shared client rather than a hand-rolled
-         * `fetch`, so CSRF handling and the error contract live in one place.
          */
         async renderPreview() {
             const target = this.$refs.preview;
@@ -421,7 +510,7 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
                 // A failed preview is cosmetic. Show the raw source rather than
                 // an error, so the pane is never blank or alarming.
                 target.innerHTML = this.text
-                    ? `<pre class="whitespace-pre-wrap font-mono text-xs text-ink-500">${this.escape(this.text)}</pre>`
+                    ? `<pre class="whitespace-pre-wrap font-mono text-xs text-sui-muted">${this.escape(this.text)}</pre>`
                     : '';
             }
         },
@@ -438,10 +527,6 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
 
         /**
          * Push the current value back into Livewire, debounced.
-         *
-         * Debounced more generously than the stat update: syncing on every
-         * pause is fine, but syncing on every pause *plus* a server round trip
-         * per sentence makes the editor feel heavy.
          */
         queueSync() {
             window.clearTimeout(this.syncTimer);
@@ -496,13 +581,6 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
 
         /**
          * Apply one correction by splicing its exact span.
-         *
-         * Offsets are re-validated here as well as server-side, because the
-         * document may have changed since the review — the author can keep
-         * typing while suggestions sit on screen. When the text at the span no
-         * longer matches, the correction is discarded rather than applied
-         * blindly. Silently corrupting a sentence is far worse than losing a
-         * suggestion.
          */
         acceptCorrection(correction) {
             const current = this.text.slice(correction.start, correction.end);
@@ -546,9 +624,6 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
 
         /**
          * Apply every mechanical suggestion, highest offset first.
-         *
-         * Descending order matters: applying from the start would shift every
-         * later offset and invalidate the rest of the batch.
          */
         acceptAllMechanical() {
             const mechanical = this.corrections.filter((c) => c.mechanical);
@@ -585,10 +660,6 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
 
         /**
          * Map a correction type to its badge class.
-         *
-         * The six colours are a legend, not a status scale — every one of them
-         * is defined once in `resources/css/app.css` under the correction-type
-         * legend, so the review panel cannot invent a tint of its own.
          */
         typeBadgeClass(type) {
             const map = {
@@ -620,31 +691,31 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
                 return false;
             }
 
-            // A rewrite needs something to rewrite; everything else needs a
-            // subject. Mirrors the server-side rule so the button is disabled
-            // rather than failing a round trip.
             return this.selectedCategory.requires_source
                 ? this.form.source_text.trim().length > 0
                 : this.form.subject.trim().length > 0;
         },
 
         selectCategory(category) {
+            const matched = this.capabilities.categories.find((c) => c.value === category.value);
             this.form.category = category.value;
-            this.form.tone = category.tone;
-            this.form.word_count = category.word_count;
+            this.form.tone = category.tone ?? matched?.tone ?? this.form.tone;
+            this.form.word_count = category.word_count ?? matched?.word_count ?? this.form.word_count;
         },
 
         openGenerateDialog() {
             this.dialogs.generate = true;
             this.status = { kind: 'info', message: '' };
+            this.$nextTick(() => document.getElementById('editor-subject')?.focus());
+        },
+
+        closeGenerateDialog() {
+            this.dialogs.generate = false;
+            this.$nextTick(() => this.el()?.focus());
         },
 
         /**
          * Generate a draft.
-         *
-         * The returned body is inserted at the cursor when the document is
-         * empty or the author asked for a rewrite; otherwise it is appended, so
-         * an existing draft is never silently replaced.
          */
         async generate() {
             if (this.generating || ! this.canGenerate) {
@@ -698,15 +769,16 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
             this.dialogs.image = true;
             this.image.result = null;
             this.status = { kind: 'info', message: '' };
+            this.$nextTick(() => document.getElementById('editor-image-idea')?.focus());
+        },
+
+        closeImageDialog() {
+            this.dialogs.image = false;
+            this.$nextTick(() => this.el()?.focus());
         },
 
         /**
          * Refine the rough idea into an image prompt.
-         *
-         * Deliberately a separate step from generation: refining costs a text
-         * call and generating costs an image call, which is far more expensive.
-         * Letting the author see and correct the prompt first means a
-         * misunderstanding is caught before the expensive half runs.
          */
         async prepareImagePrompt() {
             if (this.image.preparing) {
@@ -716,8 +788,6 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
             this.image.preparing = true;
 
             try {
-                // Send the opening of the post as context so the image suits
-                // the piece, not just the idea in isolation.
                 const context = this.text.slice(0, 1200);
 
                 const payload = await window.EditorAi.imagePrompt(this.image.idea, context);
@@ -742,7 +812,6 @@ export function richTextEditor({ model, initialValue, editorId, imagesEnabled = 
                 const payload = await window.EditorAi.image(this.image.prompt, this.image.alt);
 
                 this.image.result = payload.image ?? null;
-                this.image.markdown = payload.markdown ?? '';
             } catch (error) {
                 this.setStatus('error', error.message);
             } finally {

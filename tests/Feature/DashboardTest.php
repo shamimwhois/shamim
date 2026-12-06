@@ -120,36 +120,39 @@ test('the sidebar shows the administration section only to admins', function () 
     $this->actingAs(User::factory()->create())
         ->get(route('dashboard.index'))
         ->assertOk()
-        ->assertDontSee('Admin dashboard');
+        ->assertDontSee('Admin Console');
 
     $this->actingAs(User::factory()->admin()->create())
         ->get(route('admin.dashboard'))
         ->assertOk()
-        ->assertSee('Admin dashboard');
+        ->assertSee('Admin Console')
+        ->assertSee('Payment Gateways');
 });
 
-test('the admin sidebar lists only admin routes', function () {
+test('the admin sidebar exposes admin console alongside content and seller studio without bouncing on /dashboard', function () {
     $this->actingAs(User::factory()->admin()->create())
         ->get(route('admin.dashboard'))
         ->assertOk()
-        ->assertSee('Admin dashboard')
+        ->assertSee('Admin Console')
         ->assertSee('Users')
-        // Sidebar-only entries that belonged to other workspaces are gone.
-        ->assertDontSee(route('seller.dashboard'))
-        ->assertDontSee(route('ideas.index'))
-        ->assertDontSee(route('marketplace.index'));
+        ->assertSee('Orders &amp; Invoices', false)
+        ->assertSee(route('seller.dashboard'), false)
+        ->assertSee(route('dashboard.posts.index'), false)
+        ->assertSee(route('dashboard.orders'), false)
+        ->assertDontSee('data-nav-item="dashboard.index"', false);
 });
 
 test('the sidebar shows the selling section only to sellers and admins', function () {
     $this->actingAs(User::factory()->create())
         ->get(route('dashboard.index'))
         ->assertOk()
-        ->assertDontSee('Seller dashboard');
+        ->assertDontSee('Seller Studio');
 
     $this->actingAs(User::factory()->seller()->create())
         ->get(route('seller.dashboard'))
         ->assertOk()
-        ->assertSee('Seller dashboard');
+        ->assertSee('Seller Studio')
+        ->assertSee('Packages');
 });
 
 test('a plain user never sees the taxonomy link in the sidebar', function () {

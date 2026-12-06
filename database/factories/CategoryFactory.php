@@ -20,10 +20,10 @@ class CategoryFactory extends Factory
     {
         // Built from two single words rather than words(2, true): the latter is
         // typed array|string, which static analysis cannot narrow.
-        $name = fake()->unique()->word().' '.fake()->word();
+        $name = Str::title(fake()->word().' '.fake()->word()).' '.Str::upper(Str::random(4));
 
         return [
-            'name' => Str::title($name),
+            'name' => $name,
             'slug' => Str::slug($name),
             'description' => fake()->sentence(12),
             'color' => fake()->randomElement(['teal', 'amber', 'violet', 'rose', 'cyan', 'lime']),

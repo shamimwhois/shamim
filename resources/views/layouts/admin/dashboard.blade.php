@@ -2,6 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
+        @vite('resources/js/editor.js')
     </head>
     {{--
         `data-sui` is the Soft UI scope documented in resources/css/app.css and

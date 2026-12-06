@@ -69,7 +69,7 @@
     }"
 >
     <div class="flex flex-wrap items-center gap-2">
-        <span class="mr-1 font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-500">
+        <span class="mr-1 font-mono text-2xs uppercase tracking-widest text-ink-500 dark:text-ink-400">
             Share
         </span>
 
@@ -79,7 +79,7 @@
             x-show="canNativeShare"
             x-cloak
             @click="nativeShare()"
-            class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs font-medium text-ink-600 transition-colors hover:border-signal-400 hover:bg-signal-50 hover:text-signal-700 dark:border-ink-700 dark:text-ink-400 dark:hover:border-signal-600 dark:hover:bg-signal-950 dark:hover:text-signal-300"
+            class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs font-medium text-ink-700 transition-colors hover:border-signal-500 hover:bg-signal-50 hover:text-signal-800 dark:border-ink-700 dark:text-ink-300 dark:hover:border-signal-500 dark:hover:bg-signal-950 dark:hover:text-signal-300"
         >
             <flux:icon name="arrow-up-tray" class="size-3.5" />
             Share
@@ -99,7 +99,7 @@
                 href="{{ $intent }}"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs font-medium text-ink-600 transition-colors hover:border-signal-400 hover:bg-signal-50 hover:text-signal-700 dark:border-ink-700 dark:text-ink-400 dark:hover:border-signal-600 dark:hover:bg-signal-950 dark:hover:text-signal-300"
+                class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs font-medium text-ink-700 transition-colors hover:border-signal-500 hover:bg-signal-50 hover:text-signal-800 dark:border-ink-700 dark:text-ink-300 dark:hover:border-signal-500 dark:hover:bg-signal-950 dark:hover:text-signal-300"
                 title="Share on {{ $target['label'] }}"
             >
                 <x-app.icon.share :name="$target['icon']" />
@@ -112,8 +112,8 @@
         <button
             type="button"
             @click="copy()"
-            class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs font-medium text-ink-600 transition-colors hover:border-signal-400 hover:bg-signal-50 hover:text-signal-700 dark:border-ink-700 dark:text-ink-400 dark:hover:border-signal-600 dark:hover:bg-signal-950 dark:hover:text-signal-300"
-            :class="copied && 'border-signal-400 bg-signal-50 text-signal-700 dark:border-signal-600 dark:bg-signal-950 dark:text-signal-300'"
+            class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs font-medium text-ink-700 transition-colors hover:border-signal-500 hover:bg-signal-50 hover:text-signal-800 dark:border-ink-700 dark:text-ink-300 dark:hover:border-signal-500 dark:hover:bg-signal-950 dark:hover:text-signal-300"
+            :class="copied && 'border-signal-500 bg-signal-50 text-signal-800 dark:border-signal-500 dark:bg-signal-950 dark:text-signal-300'"
         >
             <span x-show="! copied" class="inline-flex items-center gap-1.5">
                 <flux:icon name="link" class="size-3.5" />
@@ -129,7 +129,7 @@
     {{-- Secondary channels behind a disclosure --}}
     @if (count($secondary) > 0)
         <details class="group mt-4">
-            <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 font-mono text-2xs text-ink-400 transition-colors hover:text-ink-700 dark:text-ink-500 dark:hover:text-ink-200">
+            <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 font-mono text-2xs text-ink-600 transition-colors hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100">
                 <flux:icon name="chevron-right" class="size-3 transition-transform group-open:rotate-90" />
                 More ways to share
             </summary>
@@ -148,7 +148,7 @@
                         href="{{ $intent }}"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs text-ink-500 transition-colors hover:border-ink-400 hover:text-ink-800 dark:border-ink-800 dark:text-ink-400 dark:hover:border-ink-600 dark:hover:text-ink-100"
+                        class="inline-flex items-center gap-1.5 rounded-xs border border-ink-200 px-2.5 py-1.5 font-mono text-2xs text-ink-600 transition-colors hover:border-ink-400 hover:text-ink-900 dark:border-ink-800 dark:text-ink-300 dark:hover:border-ink-600 dark:hover:text-ink-100"
                     >
                         <x-app.icon.share :name="$target['icon']" />
                         {{ $target['label'] }}

@@ -105,15 +105,17 @@
             'left' => round($position, 2),
         ];
     }
+
+    $gradientId = 'chartAreaFill-'.substr(md5($title), 0, 6);
 @endphp
 
 <section class="sui-card p-5 sm:p-6" aria-label="{{ $title }}">
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-ink-900">{{ $title }}</h3>
+            <h2 class="text-sm font-semibold text-sui-ink">{{ $title }}</h2>
 
             @if ($description)
-                <p class="mt-1 text-xs leading-normal text-ink-500">{{ $description }}</p>
+                <p class="mt-1 text-xs leading-normal text-sui-muted">{{ $description }}</p>
             @endif
         </div>
 
@@ -125,7 +127,7 @@
     </div>
 
     @if ($points === [])
-        <div class="mt-6 px-4 py-12 text-center text-sm text-ink-500">
+        <div class="mt-6 px-4 py-12 text-center text-sm text-sui-muted">
             {{ $empty ?? __('Not enough activity to chart yet.') }}
         </div>
     @else
@@ -138,7 +140,7 @@
                 preserveAspectRatio="xMidYMid meet"
             >
                 <defs>
-                    <linearGradient id="chartAreaFill" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient id="{{ $gradientId }}" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" style="stop-color: var(--color-sui-accent); stop-opacity: 0.22;" />
                         <stop offset="100%" style="stop-color: var(--color-sui-accent); stop-opacity: 0;" />
                     </linearGradient>
@@ -150,14 +152,14 @@
                 <line x1="0" y1="{{ $height * 0.75 }}" x2="{{ $width }}" y2="{{ $height * 0.75 }}" class="stroke-sui-hairline" stroke-width="1" />
 
                 @if ($areaPath !== '')
-                    <path d="{{ $areaPath }}" fill="url(#chartAreaFill)" />
+                    <path d="{{ $areaPath }}" fill="url(#{{ $gradientId }})" />
                 @endif
 
                 <path
                     d="{{ $linePath }}"
                     fill="none"
                     stroke="var(--color-sui-accent)"
-                    stroke-width="2.5"
+                    stroke-width="2.25"
                     stroke-linecap="round"
                     stroke-linejoin="round"
                     vector-effect="non-scaling-stroke"
@@ -167,7 +169,12 @@
             <div class="relative mt-2 h-4">
                 @foreach ($ticks as $tick)
                     <span
-                        class="absolute top-0 -translate-x-1/2 text-2xs tabular-nums text-ink-400"
+                        @class([
+                            'absolute top-0 whitespace-nowrap font-mono text-2xs tabular-nums text-sui-muted',
+                            'translate-x-0' => $loop->first,
+                            '-translate-x-full' => $loop->last && ! $loop->first,
+                            '-translate-x-1/2' => ! $loop->first && ! $loop->last,
+                        ])
                         style="left: {{ $tick['left'] }}%"
                     >
                         {{ $tick['label'] }}

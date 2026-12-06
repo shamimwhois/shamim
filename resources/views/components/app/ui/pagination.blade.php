@@ -19,13 +19,13 @@
         role="navigation"
         aria-label="{{ $label ?? 'Pagination' }}"
     >
-        <p class="text-2xs text-ink-500">
+        <p class="font-mono text-2xs text-sui-muted">
             Showing
-            <span class="text-ink-600">{{ $paginator->firstItem() }}</span>
+            <span class="font-medium text-sui-ink">{{ $paginator->firstItem() }}</span>
             –
-            <span class="text-ink-600">{{ $paginator->lastItem() }}</span>
+            <span class="font-medium text-sui-ink">{{ $paginator->lastItem() }}</span>
             of
-            <span class="text-ink-600">{{ $paginator->total() }}</span>
+            <span class="font-medium text-sui-ink">{{ $paginator->total() }}</span>
         </p>
 
         <div>

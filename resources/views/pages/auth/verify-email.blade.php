@@ -6,13 +6,15 @@
             :description="__('We sent a verification link to :email.', ['email' => auth()->user()?->email ?? __('your inbox')])"
         />
 
-        <x-app.ui.auth.session-status class="text-center" :status="session('status')" />
+        @if (session('status') && session('status') !== 'verification-link-sent')
+            <x-app.ui.auth.session-status class="text-center" :status="session('status')" />
+        @endif
 
         <flux:text class="text-center text-pretty">
             {{ __('Click the link in that email to activate your account. If it has not arrived within a few minutes, check your spam folder or send another.') }}
         </flux:text>
 
-        @if (session('status') == 'verification-link-sent')
+        @if (session('status') === 'verification-link-sent')
             <flux:callout variant="success" icon="check-circle">
                 {{ __('A new verification link has been sent to the email address you provided during registration.') }}
             </flux:callout>

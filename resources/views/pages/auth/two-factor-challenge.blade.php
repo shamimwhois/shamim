@@ -44,20 +44,24 @@
                 },
             }"
         >
-            <div x-show="!showRecoveryInput">
-                <x-app.ui.auth.header
-                    :eyebrow="__('Security')"
-                    :title="__('Authentication code')"
-                    :description="__('Enter the 6-digit code from your authenticator app.')"
-                />
-            </div>
+            <div class="flex w-full flex-col gap-4 text-center">
+                <div class="flex justify-center">
+                    <span class="font-mono text-2xs font-medium uppercase tracking-widest text-signal-700 dark:text-signal-400">
+                        {{ __('Security') }}
+                    </span>
+                </div>
 
-            <div x-show="showRecoveryInput">
-                <x-app.ui.auth.header
-                    :eyebrow="__('Security')"
-                    :title="__('Recovery code')"
-                    :description="__('Enter one of the recovery codes you saved when enabling two-factor authentication.')"
-                />
+                <div class="space-y-2">
+                    <h1 class="text-2xl font-semibold tracking-tighter text-ink-900 dark:text-ink-50">
+                        <span x-show="!showRecoveryInput">{{ __('Authentication code') }}</span>
+                        <span x-show="showRecoveryInput" x-cloak>{{ __('Recovery code') }}</span>
+                    </h1>
+
+                    <p class="text-balance text-sm text-ink-600 dark:text-ink-400">
+                        <span x-show="!showRecoveryInput">{{ __('Enter the 6-digit code from your authenticator app.') }}</span>
+                        <span x-show="showRecoveryInput" x-cloak>{{ __('Enter one of the recovery codes you saved when enabling two-factor authentication.') }}</span>
+                    </p>
+                </div>
             </div>
 
             <form method="POST" action="{{ route('two-factor.login.store') }}" class="mt-6">
@@ -75,9 +79,15 @@
                                 class="mx-auto"
                             />
                         </div>
+
+                        @error('code')
+                            <p role="alert" class="text-center text-sm text-red-600 dark:text-red-400">
+                                {{ $message }}
+                            </p>
+                        @enderror
                     </div>
 
-                    <div x-show="showRecoveryInput">
+                    <div x-show="showRecoveryInput" x-cloak>
                         <div class="my-5">
                             <flux:input
                                 type="text"
@@ -91,9 +101,9 @@
                         </div>
 
                         @error('recovery_code')
-                            <flux:text class="text-center text-red-600 dark:text-red-400">
+                            <p role="alert" class="text-center text-sm text-red-600 dark:text-red-400">
                                 {{ $message }}
-                            </flux:text>
+                            </p>
                         @enderror
                     </div>
 

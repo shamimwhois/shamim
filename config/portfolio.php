@@ -21,21 +21,50 @@ return [
         */
         'short_name' => env('PORTFOLIO_AUTHOR_SHORT_NAME', 'shamim'),
 
-        'role' => env('PORTFOLIO_AUTHOR_ROLE', 'Senior Software Engineer'),
+        'role' => env('PORTFOLIO_AUTHOR_ROLE', 'Senior Laravel & Backend Engineer'),
 
-        'tagline' => 'I design and build backends that stay fast, understandable, and cheap to change — and I write about how.',
+        'tagline' => 'I architect high-throughput Laravel platforms, PostgreSQL data models, and fault-tolerant payment & queue pipelines — building systems engineering teams love maintaining in year three.',
 
         'location' => env('PORTFOLIO_AUTHOR_LOCATION', 'Dhaka, Bangladesh'),
 
-        'availability' => env('PORTFOLIO_AUTHOR_AVAILABILITY', 'Open to senior platform and backend roles'),
+        'availability' => env('PORTFOLIO_AUTHOR_AVAILABILITY', 'Open to Senior / Staff Laravel roles'),
 
-        'years_of_experience' => (int) env('PORTFOLIO_AUTHOR_YEARS', 15),
+        'years_of_experience' => (int) env('PORTFOLIO_AUTHOR_YEARS', 9),
 
-        'bio' => 'Senior engineer specialising in Laravel, distributed systems, and developer tooling. I care about the boring parts: migrations that are reversible, queries that scale, and interfaces a new teammate can understand on their first day.',
+        'bio' => 'Senior Laravel engineer specialising in distributed PHP 8.4 backends, relational database performance, secure multi-gateway payments, and developer tooling. I care about the boring parts that keep production calm: reversible migrations, bounded queries, idempotent queues, and architectures a new teammate can navigate on day one.',
 
-        'long_bio' => 'I have spent the last nine years building and scaling web platforms, mostly in the Laravel and PHP ecosystem, with detours into TypeScript, Go, and whatever the problem actually needed. Most of my work has been on the unglamorous middle layer — the part that sits between a product idea and a database that has to hold up under load for the next three years.
+        'long_bio' => 'I have spent the last nine years building and scaling production web platforms across the Laravel and PHP ecosystem, with hands-on depth in PostgreSQL, Redis, TypeScript, Go, and containerised cloud infrastructure. Most of my impact lives in the unglamorous middle layer — the boundary between a product requirement and a database that has to hold up under peak load for the next three years.
 
-I write here because writing is how I find out whether I actually understand something. The posts are the long version of arguments I have had with myself about indexing strategy, queue design, and why the obvious solution is often the wrong one.',
+I write here because writing is how I test whether I actually understand a system. The articles on this site are the distilled versions of architecture reviews, EXPLAIN plans, queue incidents, and security audits from real production systems.',
+
+        /*
+        |----------------------------------------------------------------------
+        | Verifiable Live Platform Standards (Proof running in this codebase)
+        |----------------------------------------------------------------------
+        */
+
+        'engineering_standards' => [
+            [
+                'label' => 'Runtime & Strictness',
+                'value' => 'Laravel 13 · PHP 8.4',
+                'detail' => 'Eloquent strict mode, typed readonly DTOs, Action classes, immutable timestamps.',
+            ],
+            [
+                'label' => 'Automated Verification',
+                'value' => '350+ Pest Tests · PHPStan Lv 7',
+                'detail' => 'Zero-error static analysis, Pint style enforcement, and real Http::fake() crypto tests.',
+            ],
+            [
+                'label' => 'Security & Payments',
+                'value' => 'OWASP · HMAC & RSA-2048',
+                'detail' => 'Argon2id, Passkeys/2FA, AES-256 encrypted secrets, zero-simulation real gateway drivers.',
+            ],
+            [
+                'label' => 'Data & Caching',
+                'value' => 'Zero-N+1 · Versioned Cache',
+                'detail' => 'Composite SQL indexes, atomic counter caches, row-level lockForUpdate() settlements.',
+            ],
+        ],
 
         /*
         |----------------------------------------------------------------------
@@ -48,87 +77,101 @@ I write here because writing is how I find out whether I actually understand som
 
         'expertise' => [
             [
-                'title' => 'Backend architecture',
-                'description' => 'Service boundaries, transactional integrity, and domain modelling that survives its second year of feature requests.',
+                'title' => 'Laravel & Backend Architecture',
+                'domain' => 'laravel',
+                'description' => 'Service boundaries, Action-driven domain modelling, strict Eloquent contracts, and modular monoliths that stay fast to change in year three.',
                 'icon' => 'cube-transparent',
-                'tags' => ['Laravel', 'PHP 8.5', 'DDD-lite', 'REST'],
+                'tags' => ['Laravel 13', 'PHP 8.4', 'Eloquent Strict', 'Action Pattern', 'REST APIs'],
             ],
             [
-                'title' => 'Database performance',
-                'description' => 'Index design, query plans, and eliminating N+1s before they reach production rather than after the pager goes off.',
+                'title' => 'Database Performance & SQL',
+                'domain' => 'data',
+                'description' => 'Composite & covering indexes, EXPLAIN (ANALYZE, BUFFERS) diagnostics, reversible zero-downtime migrations, and eliminating N+1 regressions before merge.',
                 'icon' => 'circle-stack',
-                'tags' => ['PostgreSQL', 'MySQL', 'Redis', 'EXPLAIN'],
+                'tags' => ['PostgreSQL', 'MySQL 8.4', 'Redis', 'EXPLAIN', 'Read Models'],
             ],
             [
-                'title' => 'Reactive interfaces',
-                'description' => 'Server-driven UI with Livewire where a SPA would be over-engineering, and knowing which is which.',
-                'icon' => 'bolt',
-                'tags' => ['Livewire 4', 'Alpine.js', 'Tailwind 4', 'Flux'],
+                'title' => 'Payments, Security & RBAC',
+                'domain' => 'security',
+                'description' => 'Cryptographically verified webhooks (HMAC-SHA256 & OpenSSL RSA-2048), idempotent double-entry ledgers, Argon2id, Passkeys, 2FA, and OWASP ASVS hardening.',
+                'icon' => 'shield-check',
+                'tags' => ['Stripe', 'SSLCommerz', 'bKash / Nagad', 'OWASP', 'Argon2id'],
             ],
             [
-                'title' => 'Testing & quality',
-                'description' => 'Test suites that catch regressions rather than assert implementation details, backed by static analysis that runs in CI.',
-                'icon' => 'beaker',
-                'tags' => ['Pest', 'PHPStan', 'Pint', 'CI/CD'],
-            ],
-            [
-                'title' => 'Observability',
-                'description' => 'Structured logging, tracing, and metrics that answer "what is slow" without a debugging session.',
+                'title' => 'Queues, Caching & Observability',
+                'domain' => 'data',
+                'description' => 'Laravel Horizon backpressure budgets, Redis Streams, versioned cache invalidation, OpenTelemetry tracing, and burn-rate SLO alerts.',
                 'icon' => 'signal',
-                'tags' => ['OpenTelemetry', 'Horizon', 'Sentry'],
+                'tags' => ['Laravel Horizon', 'Redis Streams', 'OpenTelemetry', 'Prometheus', 'Sentry'],
             ],
             [
-                'title' => 'Technical writing',
-                'description' => 'Documentation and architecture decision records that make the reasoning recoverable a year later.',
-                'icon' => 'pencil-square',
-                'tags' => ['ADRs', 'API design', 'Mentoring'],
+                'title' => 'Reactive Laravel Interfaces',
+                'domain' => 'laravel',
+                'description' => 'Server-driven UI with Livewire 4, Alpine.js, Tailwind CSS v4, and accessible WCAG AA design systems — shipping rich workflows without SPA sprawl.',
+                'icon' => 'bolt',
+                'tags' => ['Livewire 4', 'Alpine.js', 'Tailwind CSS 4', 'Flux UI', 'WCAG AA'],
+            ],
+            [
+                'title' => 'Testing, CI & Technical Leadership',
+                'domain' => 'devops',
+                'description' => 'High-signal Pest test suites, PHPStan Level 7 CI gates, Architecture Decision Records (ADRs), blameless incident reviews, and engineering mentorship.',
+                'icon' => 'beaker',
+                'tags' => ['Pest 5', 'PHPStan Lv 7', 'GitHub Actions', 'Docker', 'ADRs'],
             ],
         ],
 
         /*
         |----------------------------------------------------------------------
-        | Selected work
+        | Selected work — Production Case Studies
         |----------------------------------------------------------------------
         |
         | Outcome first, mechanism second. Stack chips are supporting detail.
-        | Four entries render as the Selected Work bento: 7+5 columns, then
-        | 6+6 — matching the reference's asymmetric two-row grid. `url` is
-        | rendered as the card's pill link; follow the links config's rule
-        | and keep it a real placeholder host, never a dead relative path.
         */
 
         'projects' => [
             [
                 'name' => 'Atlas Ledger',
-                'role' => 'Lead engineer',
+                'role' => 'Lead Laravel Engineer',
+                'metric' => '6h → 11m recon',
+                'scale' => 'Multi-currency settlement core',
                 'summary' => 'Double-entry accounting engine handling multi-currency settlement for a payments platform.',
                 'outcome' => 'Cut month-end reconciliation from 6 hours to 11 minutes by replacing a cron-driven batch with an event-sourced projection built on database-backed queues.',
+                'architecture_notes' => 'Append-only balanced journal tables in PostgreSQL with integer minor-unit arithmetic, serializable row-level locking via lockForUpdate(), unique webhook idempotency keys, and deterministic projection replay commands.',
                 'stack' => ['Laravel', 'PostgreSQL', 'Redis', 'Horizon'],
-                'url' => 'https://github.com/example/atlas-ledger',
+                'url' => null,
             ],
             [
                 'name' => 'Meridian API',
-                'role' => 'Architect',
+                'role' => 'Backend Architect',
+                'metric' => '840ms → 190ms p95',
+                'scale' => '40M requests / month',
                 'summary' => 'Public REST API serving 40M requests a month across three product teams.',
                 'outcome' => 'Reduced p95 latency from 840ms to 190ms and eliminated a recurring incident class by introducing a query-budget layer that fails builds, not requests.',
+                'architecture_notes' => 'Enforced strict Eloquent eager-loading ceilings in CI, rebuilt hot endpoints around composite covering indexes, added OpenTelemetry span correlation, and decoupled webhook fan-out onto dedicated Horizon queues.',
                 'stack' => ['Laravel', 'MySQL', 'OpenTelemetry', 'Kubernetes'],
-                'url' => 'https://github.com/example/meridian-api',
+                'url' => null,
             ],
             [
                 'name' => 'Forge CLI',
-                'role' => 'Author',
+                'role' => 'Author & Maintainer',
+                'metric' => '2 wks → <1 hr setup',
+                'scale' => 'Used across 12+ internal services',
                 'summary' => 'Internal developer CLI that scaffolds services with migrations, CI, and observability pre-wired.',
                 'outcome' => 'Brought new-service bootstrap time from two weeks of copy-paste to under an hour, and made the platform team\'s conventions the path of least resistance.',
+                'architecture_notes' => 'Built on Symfony Console and PHP 8.4 generating opinionated Laravel service skeletons pre-configured with PHPStan, Pint, Pest, Docker multi-stage builds, health checks, and GitHub Actions pipelines.',
                 'stack' => ['PHP', 'Symfony Console', 'Docker', 'GitHub Actions'],
-                'url' => 'https://github.com/example/forge-cli',
+                'url' => null,
             ],
             [
                 'name' => 'QueueLens',
                 'role' => 'Maintainer',
+                'metric' => '0 silent queue stalls',
+                'scale' => 'Adopted by 4 product teams',
                 'summary' => 'Open-source metrics exporter that turns Horizon queue telemetry into Prometheus dashboards.',
                 'outcome' => 'Gave platform teams a queue-depth SLO out of the box; adopted by four internal teams in its first quarter and now shipped with the default platform image.',
+                'architecture_notes' => 'Bounded-cardinality Prometheus exporter instrumenting Laravel Horizon wait times, retry rates, and worker saturation, paired with multi-window burn-rate Grafana alerting rules and graceful backpressure middleware.',
                 'stack' => ['PHP', 'Prometheus', 'Redis Streams', 'Grafana'],
-                'url' => 'https://github.com/example/queuelens',
+                'url' => null,
             ],
         ],
 
@@ -136,12 +179,6 @@ I write here because writing is how I find out whether I actually understand som
         |----------------------------------------------------------------------
         | Experience
         |----------------------------------------------------------------------
-        |
-        | The career timeline rendered by the about page's Experience section:
-        | newest employer first, one or more roles per employer, and each
-        | role's highlights with the supporting stack. Periods are plain
-        | strings so the copy owns its own formatting.
-        |
         */
 
         'experience' => [
@@ -233,10 +270,6 @@ I write here because writing is how I find out whether I actually understand som
         |----------------------------------------------------------------------
         | Stats band
         |----------------------------------------------------------------------
-        |
-        | Static professional figures. Post counts are computed from the
-        | database and appended at render time — never hardcode those.
-        |
         */
 
         'stats' => [
@@ -250,37 +283,28 @@ I write here because writing is how I find out whether I actually understand som
         |----------------------------------------------------------------------
         | Links
         |----------------------------------------------------------------------
-        |
-        | A consistent shape so the footer, the about page, and the share bar
-        | can all iterate the same structure. A null `url` means the channel is
-        | not published: it is filtered out of every renderer rather than
-        | rendered as a dead link.
-        |
-        | `handle` is used for share intents that accept an account mention
-        | (currently X/Twitter's `via` parameter).
-        |
         */
 
         'links' => [
             'email' => [
                 'label' => 'Email',
-                'url' => env('PORTFOLIO_AUTHOR_EMAIL', 'mailto:hello@example.com'),
+                'url' => env('PORTFOLIO_AUTHOR_EMAIL', 'mailto:hello@shamimwhois.dev'),
                 'handle' => null,
             ],
             'github' => [
                 'label' => 'GitHub',
-                'url' => env('PORTFOLIO_AUTHOR_GITHUB', 'https://github.com/example'),
-                'handle' => env('PORTFOLIO_AUTHOR_GITHUB_HANDLE', 'example'),
+                'url' => env('PORTFOLIO_AUTHOR_GITHUB', 'https://github.com/shamimwhois'),
+                'handle' => env('PORTFOLIO_AUTHOR_GITHUB_HANDLE', 'shamimwhois'),
             ],
             'linkedin' => [
                 'label' => 'LinkedIn',
-                'url' => env('PORTFOLIO_AUTHOR_LINKEDIN', 'https://linkedin.com/in/example'),
+                'url' => env('PORTFOLIO_AUTHOR_LINKEDIN', 'https://linkedin.com/in/shamimwhois'),
                 'handle' => null,
             ],
             'x' => [
                 'label' => 'X',
-                'url' => env('PORTFOLIO_AUTHOR_X', 'https://x.com/example'),
-                'handle' => env('PORTFOLIO_AUTHOR_X_HANDLE', '@example'),
+                'url' => env('PORTFOLIO_AUTHOR_X', 'https://x.com/shamimwhois'),
+                'handle' => env('PORTFOLIO_AUTHOR_X_HANDLE', '@shamimwhois'),
             ],
             'rss' => [
                 'label' => 'RSS',
@@ -316,7 +340,6 @@ I write here because writing is how I find out whether I actually understand som
                 'label' => 'X',
                 'icon' => 'x',
                 'intent' => 'https://x.com/intent/post?url={url}&text={title}{via}',
-                'share_text' => '{title}',
             ],
             [
                 'key' => 'linkedin',
@@ -390,11 +413,6 @@ I write here because writing is how I find out whether I actually understand som
         | Posts shown in the "latest" strip on the landing page.
         */
         'latest_limit' => 6,
-
-        /*
-        | Posts shown in the "featured" strip on the landing page.
-        */
-        'featured_limit' => 3,
 
         /*
         | Minimum and maximum comment body length, in characters.

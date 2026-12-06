@@ -1,6 +1,7 @@
 <?php
 
-use App\Enums\CommentStatus;
+use App\Actions\Comments\ApproveComment;
+use App\Actions\Comments\RejectComment;
 use App\Models\Comment;
 use App\Models\Post;
 use App\Models\User;
@@ -75,7 +76,7 @@ test('approving a comment publishes it on the post', function () {
 
     $this->get(route('blog.show', $post))->assertDontSee('A pending remark');
 
-    $comment->update(['status' => CommentStatus::Approved]);
+    app(ApproveComment::class)->handle($comment);
 
     $this->get(route('blog.show', $post))->assertSee('A pending remark');
 });
@@ -85,7 +86,7 @@ test('rejecting a comment keeps it off the post', function () {
     $post = Post::factory()->for($author)->published()->create();
     $comment = Comment::factory()->for($post)->create(['body' => 'A spam remark']);
 
-    $comment->update(['status' => CommentStatus::Rejected]);
+    app(RejectComment::class)->handle($comment);
 
     $this->get(route('blog.show', $post))->assertDontSee('A spam remark');
 });

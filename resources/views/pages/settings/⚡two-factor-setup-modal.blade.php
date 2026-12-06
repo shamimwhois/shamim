@@ -1,16 +1,23 @@
 <?php
 
+use Flux\Flux;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\Features;
+use Laravel\Fortify\Fortify;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
-new class extends Component {
+new class extends Component
+{
     #[Locked]
-    public bool $requiresConfirmation;
+    public bool $requiresConfirmation = true;
 
     #[Locked]
     public string $qrCodeSvg = '';
@@ -18,8 +25,10 @@ new class extends Component {
     #[Locked]
     public string $manualSetupKey = '';
 
+    #[Locked]
     public bool $showVerificationStep = false;
 
+    #[Locked]
     public bool $setupComplete = false;
 
     #[Validate('required|string|size:6', onUpdate: false)]
@@ -36,6 +45,8 @@ new class extends Component {
     #[On('start-two-factor-setup')]
     public function startTwoFactorSetup(): void
     {
+        abort_unless(Features::canManageTwoFactorAuthentication(), 403);
+
         $enableTwoFactorAuthentication = app(EnableTwoFactorAuthentication::class);
         $enableTwoFactorAuthentication(auth()->user());
 
@@ -51,13 +62,14 @@ new class extends Component {
 
         try {
             if (! $user || ! $user->two_factor_secret) {
-                throw new Exception('Two-factor setup secret is not available.');
+                throw new RuntimeException('Two-factor setup secret is not available.');
             }
 
             $this->qrCodeSvg = $user->twoFactorQrCodeSvg();
             $this->manualSetupKey = decrypt($user->two_factor_secret);
-        } catch (Exception) {
-            $this->addError('setupData', 'Failed to fetch setup data.');
+        } catch (Throwable $e) {
+            report($e);
+            $this->addError('setupData', __('Failed to fetch setup data.'));
 
             $this->reset('qrCodeSvg', 'manualSetupKey');
         }
@@ -76,7 +88,9 @@ new class extends Component {
             return;
         }
 
+        $this->setupComplete = true;
         $this->closeModal();
+        Flux::modal('two-factor-setup-modal')->close();
         $this->dispatch('two-factor-enabled');
     }
 
@@ -85,15 +99,35 @@ new class extends Component {
      */
     public function confirmTwoFactor(ConfirmTwoFactorAuthentication $confirmTwoFactorAuthentication): void
     {
+        abort_unless(Features::canManageTwoFactorAuthentication(), 403);
+
+        $user = auth()->user();
+        $rateKey = 'two-factor-confirm:'.$user->id;
+
+        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
+            $seconds = RateLimiter::availableIn($rateKey);
+            $this->addError('code', __('Too many verification attempts. Try again in :seconds seconds.', ['seconds' => $seconds]));
+
+            return;
+        }
+
         $this->validate();
 
-        $confirmTwoFactorAuthentication(auth()->user(), $this->code);
+        RateLimiter::hit($rateKey, 60);
+
+        $confirmTwoFactorAuthentication($user, $this->code);
+
+        RateLimiter::clear($rateKey);
+
+        Log::info('user.two_factor_enabled', ['user_id' => $user->id]);
 
         $this->setupComplete = true;
 
         $this->closeModal();
+        Flux::modal('two-factor-setup-modal')->close();
 
         $this->dispatch('two-factor-enabled');
+        Flux::toast(variant: 'success', text: __('Two-factor authentication enabled.'));
     }
 
     /**
@@ -107,10 +141,22 @@ new class extends Component {
     }
 
     /**
-     * Close the two-factor authentication modal.
+     * Close the two-factor authentication modal and discard any unconfirmed secret.
      */
     public function closeModal(): void
     {
+        $user = auth()->user()?->fresh();
+
+        if (
+            ! $this->setupComplete
+            && $user !== null
+            && Fortify::confirmsTwoFactorAuthentication()
+            && $user->two_factor_secret !== null
+            && $user->two_factor_confirmed_at === null
+        ) {
+            app(DisableTwoFactorAuthentication::class)($user);
+        }
+
         $this->reset(
             'code',
             'manualSetupKey',
@@ -124,6 +170,8 @@ new class extends Component {
 
     /**
      * Get the current modal configuration state.
+     *
+     * @return array{title: string, description: string, buttonText: string}
      */
     #[Computed]
     public function modalConfig(): array
@@ -158,32 +206,13 @@ new class extends Component {
     :description="$this->modalConfig['description']"
     max-width="md"
     class="md:min-w-md"
-    @close="closeModal"
+    :show-on-error="false"
+    @close="$wire.closeModal()"
 >
-    <div class="flex flex-col items-center space-y-4">
-        <div class="p-0.5 w-auto rounded-full border border-ink-100 dark:border-ink-600 bg-white dark:bg-ink-800 shadow-sm">
-            <div class="p-2.5 rounded-full border border-ink-200 dark:border-ink-600 overflow-hidden bg-ink-100 dark:bg-ink-200 relative">
-                <div class="flex items-stretch absolute inset-0 w-full h-full divide-x [&>div]:flex-1 divide-ink-200 dark:divide-ink-300 justify-around opacity-50">
-                    @for ($i = 1; $i <= 5; $i++)
-                        <div></div>
-                    @endfor
-                </div>
-
-                <div class="flex flex-col items-stretch absolute w-full h-full divide-y [&>div]:flex-1 inset-0 divide-ink-200 dark:divide-ink-300 justify-around opacity-50">
-                    @for ($i = 1; $i <= 5; $i++)
-                        <div></div>
-                    @endfor
-                </div>
-
-                <flux:icon.qr-code class="relative z-20 dark:text-accent-foreground"/>
-            </div>
-        </div>
-    </div>
-
     @if ($showVerificationStep)
         <div class="space-y-6">
             <div
-                class="flex flex-col items-center space-y-3 justify-center"
+                class="flex flex-col items-center justify-center space-y-3"
                 x-data
                 x-init="$nextTick(() => $el.querySelector('input')?.focus())"
             >
@@ -195,6 +224,14 @@ new class extends Component {
                     label:sr-only
                     class="mx-auto"
                 />
+
+                @error('code', 'confirmTwoFactorAuthentication')
+                    <p role="alert" class="text-xs text-red-600 dark:text-red-400">{{ $message }}</p>
+                @enderror
+
+                @error('code')
+                    <p role="alert" class="text-xs text-red-600 dark:text-red-400">{{ $message }}</p>
+                @enderror
             </div>
 
             <div class="flex items-center space-x-3">
@@ -218,23 +255,18 @@ new class extends Component {
         </div>
     @else
         @error('setupData')
-            <flux:callout variant="danger" icon="x-circle" heading="{{ $message }}"/>
+            <flux:callout variant="danger" icon="x-circle" heading="{{ $message }}" />
         @enderror
 
         <div class="flex justify-center">
-            <div class="relative w-64 overflow-hidden border rounded-lg border-ink-200 dark:border-ink-700 aspect-square">
+            <div class="relative aspect-square w-64 overflow-hidden rounded-lg border border-ink-200 dark:border-ink-700">
                 @empty($qrCodeSvg)
-                    <div class="absolute inset-0 flex items-center justify-center bg-white dark:bg-ink-700 animate-pulse">
-                        <flux:icon.loading/>
+                    <div class="absolute inset-0 flex items-center justify-center bg-white dark:bg-ink-900">
+                        <flux:icon.loading />
                     </div>
                 @else
-                    <div x-data class="flex items-center justify-center h-full p-4">
-                        <div
-                            class="bg-white p-3 rounded"
-                            :style="($flux.appearance === 'dark' || ($flux.appearance === 'system' && $flux.dark)) ? 'filter: invert(1) brightness(1.5)' : ''"
-                        >
-                            {!! $qrCodeSvg !!}
-                        </div>
+                    <div class="flex h-full items-center justify-center bg-white p-4">
+                        {!! $qrCodeSvg !!}
                     </div>
                 @endempty
             </div>
@@ -252,9 +284,9 @@ new class extends Component {
         </div>
 
         <div class="space-y-4">
-            <div class="relative flex items-center justify-center w-full">
-                <div class="absolute inset-0 w-full h-px top-1/2 bg-ink-200 dark:bg-ink-600"></div>
-                <span class="relative px-2 text-sm bg-white dark:bg-ink-800 text-ink-600 dark:text-ink-400">
+            <div class="relative flex w-full items-center justify-center">
+                <div class="absolute inset-0 top-1/2 h-px w-full bg-ink-200 dark:bg-ink-700"></div>
+                <span class="relative bg-white px-2 text-xs text-ink-600 dark:bg-ink-900 dark:text-ink-400">
                     {{ __('or, enter the code manually') }}
                 </span>
             </div>
@@ -264,8 +296,10 @@ new class extends Component {
                 x-data="{
                     copied: false,
                     async copy() {
+                        const key = $wire.manualSetupKey;
+                        if (! key) return;
                         try {
-                            await navigator.clipboard.writeText('{{ $manualSetupKey }}');
+                            await navigator.clipboard.writeText(key);
                             this.copied = true;
                             setTimeout(() => this.copied = false, 1500);
                         } catch (e) {
@@ -274,29 +308,33 @@ new class extends Component {
                     }
                 }"
             >
-                <div class="flex items-stretch w-full border rounded-xl dark:border-ink-700">
+                <div class="flex w-full items-stretch rounded-lg border border-ink-200 dark:border-ink-700">
                     @empty($manualSetupKey)
-                        <div class="flex items-center justify-center w-full p-3 bg-ink-100 dark:bg-ink-700">
-                            <flux:icon.loading variant="mini"/>
+                        <div class="flex w-full items-center justify-center bg-ink-50 p-3 dark:bg-ink-900">
+                            <flux:icon.loading variant="mini" />
                         </div>
                     @else
                         <input
                             type="text"
                             readonly
+                            aria-label="{{ __('Manual setup key') }}"
                             value="{{ $manualSetupKey }}"
-                            class="w-full p-3 bg-transparent outline-none text-ink-900 dark:text-ink-100"
+                            class="w-full bg-transparent p-3 font-mono text-xs text-ink-900 outline-none dark:text-ink-100"
                         />
 
                         <button
+                            type="button"
                             @click="copy()"
-                            class="px-3 transition-colors border-l cursor-pointer border-ink-200 dark:border-ink-600"
+                            aria-label="{{ __('Copy setup key') }}"
+                            class="cursor-pointer border-l border-ink-200 px-3 text-ink-600 transition-colors hover:text-ink-900 dark:border-ink-700 dark:text-ink-400 dark:hover:text-ink-100"
                         >
-                            <flux:icon.document-duplicate x-show="!copied" variant="outline"></flux:icon>
+                            <flux:icon.document-duplicate x-show="!copied" variant="outline" class="size-4" />
                             <flux:icon.check
                                 x-show="copied"
+                                x-cloak
                                 variant="solid"
-                                class="text-green-500"
-                            ></flux:icon>
+                                class="size-4 text-signal-600 dark:text-signal-400"
+                            />
                         </button>
                     @endempty
                 </div>

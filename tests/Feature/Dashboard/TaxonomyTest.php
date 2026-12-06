@@ -88,15 +88,16 @@ test('the category filter on the public index matches the stored slug', function
         ->assertSee('An indexed article');
 });
 
-test('a category with no published posts is absent from the sitemap', function () {
+test('noindex category filter URLs are excluded from the sitemap while canonical posts are indexed', function () {
     $empty = Category::factory()->create(['slug' => 'empty-category']);
     $used = Category::factory()->create(['slug' => 'used-category']);
 
-    Post::factory()->published()->for($used)->create();
+    $post = Post::factory()->published()->for($used)->create();
 
     $body = $this->get(route('sitemap'))->getContent();
 
     expect($body)
-        ->toContain('used-category')
-        ->not->toContain('empty-category');
+        ->toContain(route('blog.show', $post))
+        ->not->toContain('category=used-category')
+        ->not->toContain('category=empty-category');
 });

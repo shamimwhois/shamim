@@ -46,9 +46,9 @@
             </a>
         </li>
 
-        <li aria-hidden="true" class="text-ink-300">/</li>
+        <li aria-hidden="true" class="text-sui-muted opacity-50">/</li>
 
-        <li class="truncate text-ink-500" aria-current="page">
+        <li class="truncate text-sui-muted" aria-current="page">
             {{ $activeSection ?? __('Overview') }}
         </li>
     </ol>

@@ -40,19 +40,16 @@
      */
 @endphp
 
+@php
+    $brandMark = app(\App\Services\SiteSettings::class)->brandMark();
+@endphp
+
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
     </head>
     <body class="min-h-screen bg-white text-ink-800 antialiased dark:bg-ink-950 dark:text-ink-200">
-        {{-- The theme toggle floats clear of both columns: top-right of the
-             viewport is over the form column on every breakpoint, and the
-             form column is the one the visitor is looking at. --}}
-        <div class="fixed right-5 top-5 z-20">
-            <x-app.ui.theme-toggle />
-        </div>
-
         <a
             href="#auth-form"
             class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-ink-900 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white dark:focus:bg-ink-50 dark:focus:text-ink-900"
@@ -60,81 +57,82 @@
             {{ __('Skip to form') }}
         </a>
 
-        <div class="grid min-h-svh lg:grid-cols-[1.1fr_1fr]">
-            {{-- ------------------------------------------------------------------ --
-             | Editorial panel — large screens only
-             --}}
-            <aside class="relative hidden overflow-hidden border-e border-ink-200 bg-ink-50 lg:flex lg:flex-col dark:border-ink-800 dark:bg-ink-900">
-                {{-- Grid texture: the same 8px lattice used behind the portfolio hero. --}}
-                <x-app.ui.placeholder-pattern
-                    class="pointer-events-none absolute inset-0 size-full stroke-ink-300/40 dark:stroke-ink-700/40"
-                    aria-hidden="true"
-                />
+        <div class="fixed right-5 top-5 z-20">
+            <x-app.ui.theme-toggle />
+        </div>
 
-                {{-- A single accent wash, anchored bottom-left, so the panel is not flat. --}}
-                <div
-                    aria-hidden="true"
-                    class="pointer-events-none absolute -bottom-32 -left-24 size-[28rem] rounded-full bg-signal-400/10 blur-3xl dark:bg-signal-500/10"
-                ></div>
+        <div class="grid min-h-svh lg:grid-cols-[1.1fr_1fr]">
+            {{-- Editorial panel — large screens only --}}
+            <aside class="relative hidden overflow-hidden border-e border-ink-200 bg-ink-50 lg:flex lg:flex-col dark:border-ink-800 dark:bg-ink-900">
+                <div class="pointer-events-none absolute inset-0 grid-field opacity-60" aria-hidden="true"></div>
 
                 <div class="relative z-10 flex h-full flex-col justify-between p-10 xl:p-14">
-                    <a href="{{ route('home') }}" class="group inline-flex items-center gap-3" wire:navigate>
-                        <x-app.ui.app-logo-icon class="size-7 fill-current text-ink-900 transition-colors group-hover:text-signal-600 dark:text-ink-50 dark:group-hover:text-signal-400" />
-                        <span class="font-medium tracking-tight">{{ config('app.name') }}</span>
+                    <a
+                        href="{{ route('home') }}"
+                        class="focus-ring group inline-flex items-center gap-2.5 self-start rounded-sm font-mono text-sm font-semibold tracking-tight text-ink-900 dark:text-ink-50"
+                        wire:navigate
+                    >
+                        <x-app.icon.logo-mark
+                            size="md"
+                            class="border border-ink-900/15 bg-ink-900 font-mono text-signal-400 dark:border-ink-50/15 dark:bg-ink-50 dark:text-ink-950"
+                        />
+                        <span>{{ $brandMark }}</span>
                     </a>
 
                     <div class="max-w-md space-y-6">
-                        <x-app.ui.section-marker number="01" :label="__('Account')" accent />
+                        <p class="font-mono text-2xs font-medium uppercase tracking-widest text-signal-700 dark:text-signal-400">
+                            {{ __('Workspace access') }}
+                        </p>
 
-                        <flux:heading size="3xl" class="text-balance tracking-tighter">
+                        <h2 class="text-3xl font-semibold tracking-tightest text-ink-900 dark:text-ink-50">
                             {{ __('Sign in to your workspace.') }}
-                        </flux:heading>
+                        </h2>
 
-                        <flux:text class="text-pretty text-lg leading-relaxed">
-                            {{ __('Writing, product listings and moderation — one account, scoped to your role.') }}
-                        </flux:text>
+                        <p class="text-base leading-relaxed text-ink-600 dark:text-ink-300">
+                            {{ __('Engineering notes, digital packages, invoices, and administration — one account scoped cleanly to your role.') }}
+                        </p>
 
                         <ul class="space-y-3 pt-2">
                             @foreach ([
-                                __('Role-scoped dashboard — reader, seller or administrator'),
-                                __('Two-factor authentication and passkey sign-in'),
-                                __('Granular permissions — moderation, taxonomy and platform settings'),
+                                __('Role-scoped consoles — Workspace, Seller Studio, or Admin Console'),
+                                __('Licensed downloads, sequential invoices, and saved carts'),
+                                __('Two-factor authentication and hardware passkey sign-in'),
                             ] as $capability)
                                 <li class="flex items-start gap-3">
-                                    <flux:icon.check-circle class="mt-0.5 size-4 shrink-0 text-signal-600 dark:text-signal-400" />
-                                    <span class="text-sm text-ink-600 dark:text-ink-300">{{ $capability }}</span>
+                                    <flux:icon.check-circle class="mt-0.5 size-4 shrink-0 text-signal-700 dark:text-signal-400" />
+                                    <span class="text-sm text-ink-700 dark:text-ink-300">{{ $capability }}</span>
                                 </li>
                             @endforeach
                         </ul>
                     </div>
 
-                    <p class="font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-500">
+                    <p class="font-mono text-2xs uppercase tracking-widest text-ink-600 dark:text-ink-400">
                         {{ __('Secure area') }} &middot; {{ now()->year }}
                     </p>
                 </div>
             </aside>
 
-            {{-- ------------------------------------------------------------------ --
-             | Form column
-             --}}
+            {{-- Form column --}}
             <main id="auth-form" class="flex flex-col items-center justify-center px-6 py-12 sm:px-10">
                 <div class="flex w-full max-w-md flex-col gap-8">
-                    {{-- Logo is the only brand affordance on small screens, where the panel is hidden. --}}
                     <a
                         href="{{ route('home') }}"
-                        class="flex items-center justify-center gap-3 lg:hidden"
+                        class="flex items-center justify-center gap-2.5 font-mono text-sm font-semibold tracking-tight text-ink-900 lg:hidden dark:text-ink-50"
                         wire:navigate
                     >
-                        <x-app.ui.app-logo-icon class="size-7 fill-current text-ink-900 dark:text-ink-50" />
-                        <span class="font-medium tracking-tight">{{ config('app.name') }}</span>
+                        <x-app.icon.logo-mark
+                            size="md"
+                            class="border border-ink-900/15 bg-ink-900 font-mono text-signal-400 dark:border-ink-50/15 dark:bg-ink-50 dark:text-ink-950"
+                        />
+                        <span>{{ $brandMark }}</span>
                     </a>
 
                     <div class="flex flex-col gap-6">
                         {{ $slot }}
                     </div>
 
-                    <p class="text-center font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-600">
-                        <a href="{{ route('home') }}" class="transition-colors hover:text-signal-600 dark:hover:text-signal-400" wire:navigate>
+                    <p class="text-center font-mono text-2xs uppercase tracking-widest text-ink-600 dark:text-ink-400">
+                        <a href="{{ route('home') }}" class="transition-colors hover:text-signal-700 dark:hover:text-signal-400" wire:navigate>
                             {{ __('← Back to site') }}
                         </a>
                     </p>

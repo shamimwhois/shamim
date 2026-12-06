@@ -3,6 +3,7 @@
 use App\Data\AuthorProfile;
 use App\Data\PostMetrics;
 use App\Models\Post;
+use App\Services\SiteSettings;
 use App\Support\Seo;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -12,47 +13,65 @@ use Livewire\Component;
 /**
  * The about page.
  *
- * Deliberately not a résumé. A CV lists what you did; this page explains how you
- * think, which is what a hiring manager or a peer actually wants to know before
- * deciding whether to read the writing or send an email.
+ * Deliberately not a résumé. A CV lists what you did; this page explains how
+ * decisions get made, which is what a hiring manager or peer wants to know
+ * before deciding whether to read the writing, download the CV, or send an inquiry.
  *
  * Structure:
- *   01 The short version  — the bio, unadorned; renders no section marker
- *   02 Why hire me        — the pitch, as claims you can hold the author to
- *   03 How I work         — the principles that show up in the decisions
- *   04 Expertise          — where the years went
- *   05 Experience         — the career timeline, newest employer first
- *   06 Selected work      — the same outcome-first summaries as the landing page
- *   07 Recent writing     — proof the thinking happens in public
- *   08 Get in touch       — one action
+ *   01 Intro          — bio, quick jumps, single framed portrait, smart CV CTA, key stats
+ *   02 Why hire me    — claims you can verify against the rest of the page
+ *   03 How I work     — operating principles and at-a-glance hiring facts
+ *   04 Capabilities   — six production domains
+ *   05 Experience     — career timeline, newest employer first
+ *   06 Selected work  — outcome-first project summaries
+ *   07 Recent writing — latest published posts (shown when published work exists)
+ *   08 Get in touch   — availability, direct email, social links, and structured inquiry form
  */
 new #[Title('About')] class extends Component
 {
     public function mount(): void
     {
-        app(Seo::class)->set([
-            'title' => 'About '.config('portfolio.author.name'),
-            'description' => config('portfolio.author.bio'),
-            'canonical' => route('about'),
-            'type' => 'profile',
-            'authorName' => config('portfolio.author.name'),
-        ]);
+        $profile = $this->profile();
+
+        $sameAs = array_values(array_filter([
+            $profile->link('github')['url'] ?? null,
+            $profile->link('linkedin')['url'] ?? null,
+            $profile->link('x')['url'] ?? null,
+        ]));
+
+        app(Seo::class)
+            ->set([
+                'title' => 'About '.$profile->name,
+                'description' => $profile->bio,
+                'canonical' => route('about'),
+                'type' => 'profile',
+                'authorName' => $profile->name,
+            ])
+            ->addSchema([
+                '@type' => 'Person',
+                'name' => $profile->name,
+                'jobTitle' => $profile->role,
+                'description' => $profile->bio,
+                'url' => route('about'),
+                'sameAs' => $sameAs,
+            ]);
     }
 
     /**
-     * The author profile, from config.
+     * The author profile, hydrated from config and live Admin settings.
      */
     public function profile(): AuthorProfile
     {
         return AuthorProfile::fromConfig();
     }
 
+    public function settings(): SiteSettings
+    {
+        return app(SiteSettings::class);
+    }
+
     /**
      * How I work — the operating principles.
-     *
-     * Static because they are beliefs, not data. Kept here rather than in config
-     * because they are prose, and prose belongs next to the markup that renders
-     * it.
      *
      * @return array<int, array{title: string, body: string}>
      */
@@ -87,18 +106,14 @@ new #[Title('About')] class extends Component
     }
 
     /**
-     * Why hire me — the value claims behind the section of the same name.
-     *
-     * Follows the bio — claims before capability (Expertise) and proof
-     * (Selected work). Each entry
-     * is a claim a hiring manager can check against the rest of the page —
-     * kept here rather than in config because they are prose, same as the
-     * principles above.
+     * Why hire me — concrete value claims.
      *
      * @return array<int, array{title: string, body: string}>
      */
     public function reasons(): array
     {
+        $years = $this->profile()->yearsOfExperience;
+
         return [
             [
                 'title' => 'I close loops',
@@ -110,7 +125,7 @@ new #[Title('About')] class extends Component
             ],
             [
                 'title' => 'Backend depth where it fails at 3am',
-                'body' => 'Postgres query plans, Redis semantics, queue backpressure, cache invalidation — the parts of an application that break overnight are the parts I have spent eight-plus years specialising in.',
+                'body' => "Postgres query plans, Redis semantics, queue backpressure, cache invalidation — the parts of an application that break overnight are the parts I have spent {$years} years specialising in.",
             ],
             [
                 'title' => 'Breadth at the edges, on purpose',
@@ -128,115 +143,29 @@ new #[Title('About')] class extends Component
     }
 
     /**
-     * Current focus areas.
+     * Current focus areas and HR quick facts.
      *
      * @return array<int, array{label: string, value: string}>
      */
     public function focus(): array
     {
+        $profile = $this->profile();
+        $settings = $this->settings();
+
         return [
-            ['label' => 'Primary stack', 'value' => 'Laravel, PHP 8.5, PostgreSQL, Redis'],
+            ['label' => 'Primary stack', 'value' => 'Laravel, PHP 8.4, PostgreSQL, Redis'],
             ['label' => 'Comfortable in', 'value' => 'TypeScript, Go, Kubernetes, Terraform'],
             ['label' => 'Worked on', 'value' => 'Payments, developer tooling, public APIs'],
-            ['label' => 'Based in', 'value' => config('portfolio.author.location')],
-            ['label' => 'Experience', 'value' => config('portfolio.author.years_of_experience').' years'],
-            ['label' => 'Looking for', 'value' => 'Senior platform or backend roles'],
+            ['label' => 'Based in', 'value' => $profile->location],
+            ['label' => 'Work preference', 'value' => $settings->workPreference()],
+            ['label' => 'Timezone', 'value' => $settings->timezone()],
+            ['label' => 'Response time', 'value' => $settings->responseSla()],
+            ['label' => 'Experience', 'value' => $profile->yearsOfExperience.' years'],
         ];
     }
 
     /**
-     * Memo for stackMap(); heights and rows are deterministic per config.
-     *
-     * @var array<int, array{title: string, tags: array<int, string>, x: int, y: int, width: int, height: int, tapX: int, wireY: int, wireD: string}>|null
-     */
-    private ?array $skillsBlocks = null;
-
-    /**
-     * Mind-map geometry for section 04's SVG, derived from the expertise
-     * config so the diagram can never drift from the cards. Mirrors the
-     * reference map: the platform root anchored mid-left, with the six
-     * domains flowing to its right in two stacked columns — each node a
-     * titled panel carrying the full tag list, exactly like the cards.
-     * Nodes are paired row by row (01+02, 03+04, 05+06) and each row
-     * parks on its tallest member; the wire `d` is precomputed in PHP
-     * because the drawing + the travelling pulse must follow the
-     * identical path.
-     *
-     * @return array<int, array{title: string, tags: array<int, string>, x: int, y: int, width: int, height: int, tapX: int, wireY: int, wireD: string}>
-     */
-    public function stackMap(): array
-    {
-        if ($this->skillsBlocks !== null) {
-            return $this->skillsBlocks;
-        }
-
-        $columns = [360, 740];
-        $topMargin = 16;
-        $rowGap = 26;
-        $headerZone = 62;
-        $lineHeight = 21;
-        $bottomPad = 17;
-
-        $blocks = [];
-        foreach ($this->profile()->expertise as $index => $item) {
-            $blockTags = array_values($item['tags']);
-
-            $blocks[$index] = [
-                'title' => $item['title'],
-                'tags' => $blockTags,
-                'column' => $index % 2,
-                'row' => intdiv($index, 2),
-                'height' => $headerZone + count($blockTags) * $lineHeight + $bottomPad,
-            ];
-        }
-
-        $rowY = [];
-        $cursor = $topMargin;
-        foreach (array_chunk($blocks, 2) as $pair) {
-            $rowY[$pair[0]['row']] ??= $cursor;
-            $cursor += max(...array_column($pair, 'height')) + $rowGap;
-        }
-
-        foreach ($blocks as $index => $block) {
-            $x = $columns[$block['column']];
-            $y = $rowY[$block['row']];
-            $wireY = $y + 22;
-
-            $blocks[$index] = [
-                'title' => $block['title'],
-                'tags' => $block['tags'],
-                'x' => $x,
-                'y' => $y,
-                'width' => 340,
-                'height' => $block['height'],
-                'tapX' => $x,
-                'wireY' => $wireY,
-                'wireD' => $block['column'] === 0
-                    ? sprintf('M 272 276 C 320 276, 300 %d, %d %d', $wireY, $x, $wireY)
-                    : sprintf('M 272 276 C 380 276, 640 %d, %d %d', $wireY, $x, $wireY),
-            ];
-        }
-
-        return $this->skillsBlocks = $blocks;
-    }
-
-    /**
-     * ViewBox height of the generated map: the lowest node's bottom edge
-     * plus the outer margin, so the canvas hugs the drawing whatever the
-     * expertise config holds.
-     */
-    public function stackHeight(): int
-    {
-        return (int) (max(...array_map(
-            fn (array $block): int => $block['y'] + $block['height'],
-            $this->stackMap(),
-        )) + 16);
-    }
-
-    /**
      * Recent published posts, to close the loop between the bio and the work.
-     *
-     * Six so the writing carousel fills the reference's 3x2 grid.
      *
      * @return Collection<int, Post>
      */
@@ -244,9 +173,11 @@ new #[Title('About')] class extends Component
     public function recentPosts(): Collection
     {
         return Post::query()
+            ->cardColumns()
             ->published()
             ->recent()
-            ->with(['category', 'tags'])
+            ->with(['category:id,name,slug', 'tags:id,name,slug'])
+            ->withCount(['comments' => fn ($query) => $query->approved()])
             ->limit(6)
             ->get();
     }
@@ -261,196 +192,105 @@ new #[Title('About')] class extends Component
     }
 }; ?>
 
+@php
+    $profile = $this->profile();
+    $settings = $this->settings();
+    $cv = $settings->cvAction();
+    $availabilityStatus = $settings->availabilityStatus();
+@endphp
+
 <div>
     {{-- ================================================================== --
-     | 00 — Section nav: the scrollspy rail pinned to the viewport's right
-     |      edge and vertically centred (the reference implementation's
-     |      idiom: icon + label rows, tinted pill on the active link,
-     |      hidden below xl). Each link carries a data-toc-target; app.js's
-     |      existing [data-toc] observer flips data-active / aria-current
-     |      as its section crosses the reading band, and the data-toc-reveal
-     |      hook slides the rail in only once the hero is scrolled past.
-     |      Plain anchors and no rail under JS-less rendering.
+     | 01 — Intro
      --}}
-    <nav
-        aria-label="On this page"
-        data-toc
-        data-toc-reveal
-        data-visible="false"
-        class="about-toc"
-    >
-        <ul class="space-y-1">
-            @foreach ([
-                ['id' => 'about-intro', 'label' => 'Intro', 'icon' => 'M3 11.5l9-8 9 8M5.5 10v9.5h13V10'],
-                ['id' => 'about-why', 'label' => 'Why me', 'icon' => 'M12 15a4.5 4.5 0 100-9 4.5 4.5 0 000 9zM8.5 13.5L7 21l5-2.5L17 21l-1.5-7.5'],
-                ['id' => 'about-principles', 'label' => 'How I work', 'icon' => 'M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0012 3z'],
-                ['id' => 'about-capabilities', 'label' => 'Capabilities', 'icon' => 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
-                ['id' => 'about-experience', 'label' => 'Experience', 'icon' => 'M3.5 8.5h17v11h-17zM9 8.5V6a2 2 0 012-2h2a2 2 0 012 2v2.5M3.5 13h17'],
-                ['id' => 'about-work', 'label' => 'Work', 'icon' => 'M3.75 17.5v-11a1.5 1.5 0 011.5-1.5h4l2 2.5h7a1.5 1.5 0 011.5 1.5v7.5a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5z'],
-                ['id' => 'about-writing', 'label' => 'Writing', 'icon' => 'M4.5 19.5l.8-3.3 10-10a2 2 0 012.9 2.9l-10 10-3.7.4zM13.5 6.5l2.9 2.9'],
-                ['id' => 'about-contact', 'label' => 'Contact', 'icon' => 'M3.5 6.5h17v11h-17zM3.5 7.5l8.5 6 8.5-6'],
-            ] as $item)
-                <li>
-                    <a
-                        href="#{{ $item['id'] }}"
-                        data-toc-target="{{ $item['id'] }}"
-                        data-active="false"
-                        class="about-toc-link"
-                    >
-                        <svg
-                            aria-hidden="true"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            viewBox="0 0 24 24"
-                            class="about-toc-link__icon size-4 shrink-0"
-                        >
-                            <path d="{{ $item['icon'] }}" />
-                        </svg>
-
-                        <span class="about-toc-link__label text-xs font-medium">
-                            {{ $item['label'] }}
-                        </span>
-                    </a>
-                </li>
-            @endforeach
-        </ul>
-    </nav>
-
-    {{-- ================================================================== --
-     | 01 — The short version (hero), modelled on mhabir.dev's opening
-     |      panel: status pill, stacked display name, terminal line, bio,
-     |      inline anchors, pill CTAs and a full-bleed low-poly portrait.
-     |      Renders no section marker — the first numbered marker below
-     |      opens the ribcage.
-     --}}
-    <section id="about-intro" class="relative scroll-mt-28 overflow-hidden border-b border-ink-200 dark:border-ink-800">
+    <section id="about-intro" class="relative scroll-mt-28 border-b border-ink-200 dark:border-ink-800" aria-labelledby="about-hero-heading">
         <div aria-hidden="true" class="pointer-events-none absolute inset-0 grid-field"></div>
 
-        {{-- The portraits are shot on a white studio field (≈45-47% of each
-             source is min(R,G,B) > 240). This filter maps whiteness to alpha:
-             the carrier runs alpha through `1 - min(R,G,B)`, then the alpha
-             table saturates it — any pixel whose lowest channel is below
-             ~0.62 stays fully opaque (skin, hair, clothing, shatter), and
-             only the near-white field fades out between 0.62 and 0.9. That
-             steep ramp is what stops the face going ghostly against the dark
-             grid while keeping a clean, AA-grade edge instead of a halo. --}}
-        <svg class="pointer-events-none absolute size-0" aria-hidden="true" focusable="false">
-            <defs>
-                <filter id="hero-portrait-knockout" color-interpolation-filters="sRGB">
-                    <feColorMatrix type="matrix" values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 1 0" result="rC" />
-                    <feColorMatrix type="matrix" values="0 1 0 0 0  0 1 0 0 0  0 1 0 0 0  0 0 0 1 0" result="gC" />
-                    <feColorMatrix type="matrix" values="0 0 1 0 0  0 0 1 0 0  0 0 1 0 0  0 0 0 1 0" result="bC" />
-                    <feBlend in="rC" in2="gC" mode="darken" result="rg" />
-                    <feBlend in="rg" in2="bC" mode="darken" result="mn" />
-                    <feColorMatrix in="mn" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -0.34 -0.34 -0.34 0 1" result="carrier" />
-                    <feComposite in="SourceGraphic" in2="carrier" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="cut" />
-                    <feComponentTransfer in="cut">
-                        <feFuncA type="table" tableValues="0 0.08 0.24 0.41 0.57 0.74 0.93 1 1 1 1 1 1 1 1 1" />
-                    </feComponentTransfer>
-                </filter>
-            </defs>
-        </svg>
+        <div class="shell relative py-16 sm:py-20 lg:py-24">
+            <div class="grid items-center gap-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
+                <div>
+                    <x-app.ui.section-marker
+                        :number="1"
+                        :label="$profile->location"
+                        accent
+                    />
 
-        <div class="relative w-full px-5 py-16 sm:px-8 lg:px-10 lg:py-24">
-            <div class="grid gap-10 md:grid-cols-[0.9fr_1fr] md:items-center">
-                {{-- Left: pill → stacked name → terminal line → bio → anchors → CTAs --}}
-                <div class="space-y-7">
-                    <span class="inline-flex items-center gap-2 rounded-full border border-signal-300/60 bg-signal-50 px-4 py-1.5 font-mono text-2xs font-medium uppercase tracking-widest text-signal-700 dark:border-signal-800/60 dark:bg-signal-950/40 dark:text-signal-400">
-                        <span class="h-1.5 w-1.5 rounded-full bg-signal-500 animate-pulse"></span>
-                        {{ config('portfolio.author.role') }} · {{ config('portfolio.author.location') }}
-                    </span>
+                    <h1
+                        id="about-hero-heading"
+                        class="mt-7 text-4xl font-semibold leading-[1.06] tracking-tightest text-ink-900 sm:text-5xl dark:text-ink-50"
+                    >
+                        {{ $profile->name }}
+                        <span class="mt-2.5 block text-xl font-normal leading-snug tracking-tight text-ink-600 sm:text-2xl dark:text-ink-400">
+                            {{ $profile->role }}
+                        </span>
+                    </h1>
 
-                    {{-- The name draws itself in: the reference hand-traces its
-                         letterforms; here Dancing Script is stroked like a
-                         signature outline, then the fill fades in. The real
-                         heading stays behind for the document outline. --}}
-                    <h1 id="about-hero-heading" class="sr-only">{{ $this->profile()->name }} — {{ config('portfolio.author.role') }}</h1>
-
-                    <div class="py-1 text-ink-900 dark:text-ink-50" role="img" aria-label="{{ $this->profile()->name }}">
-                        <svg class="hero-name-draw" viewBox="0 0 660 156" fill="none" aria-hidden="true" focusable="false">
-                            <text x="6" y="116" class="hero-name-draw__text">{{ $this->profile()->name }}</text>
-                        </svg>
-                    </div>
-
-                    {{-- Scramble-decode ticker, as on the reference: the whole
-                         phrase appears as noise and resolves left to right,
-                         one character per tick, holds, then the next phrase
-                         scrambles in. app.js drives it; no-JS shows the first
-                         phrase complete (the sr-only copy lists them for AT). --}}
-                    <div class="mt-6 min-h-[2.2rem]">
-                        <p class="font-mono text-sm text-ink-500 md:text-base dark:text-ink-400" aria-live="polite">
-                            <span class="text-signal-600 select-none dark:text-signal-400" aria-hidden="true">&gt;&nbsp;</span>
-                            <span class="sr-only">Shipping production Laravel with measurable impact, building APIs that don’t page you at 3am, solving one bug at a time, teaching Postgres, queues and caches to behave.</span>
-                            <span
-                                aria-hidden="true"
-                                data-cycle="Shipping production Laravel with measurable impact,Building APIs that don&#39;t page you at 3am,Solving one bug at a time,Teaching Postgres, queues and caches to behave"
-                                data-cycle-el
-                            >Shipping production Laravel with measurable impact</span>
-                            <span class="text-signal-600 animate-pulse select-none dark:text-signal-400" aria-hidden="true">_</span>
-                        </p>
-                    </div>
-
-                    <p class="mt-5 max-w-[58ch] text-base leading-relaxed text-ink-600 md:text-lg dark:text-ink-300">
-                        {{ $this->profile()->bio }}
+                    <p class="mt-6 max-w-2xl text-base leading-relaxed text-ink-700 sm:text-lg dark:text-ink-300">
+                        {{ $profile->bio }}
                     </p>
 
-                    <div class="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
-                        @foreach ([['Selected work', '#work-heading'], ['Writing', '#recent-heading'], ['Get in touch', '#contact-heading']] as [$anchorLabel, $anchorHref])
-                            <a href="{{ $anchorHref }}" class="text-signal-700 underline-offset-4 transition-colors hover:underline dark:text-signal-400">
-                                {{ $anchorLabel }}
+                    <nav aria-label="{{ __('Page sections') }}" class="mt-6 flex flex-wrap gap-x-5 gap-y-2 font-mono text-xs">
+                        <a href="#about-experience" class="focus-ring text-ink-600 underline-offset-4 transition-colors hover:text-signal-700 hover:underline dark:text-ink-400 dark:hover:text-signal-400">
+                            {{ __('Experience') }}
+                        </a>
+                        <a href="#about-work" class="focus-ring text-ink-600 underline-offset-4 transition-colors hover:text-signal-700 hover:underline dark:text-ink-400 dark:hover:text-signal-400">
+                            {{ __('Selected work') }}
+                        </a>
+                        @if ($this->recentPosts->isNotEmpty())
+                            <a href="#about-writing" class="focus-ring text-ink-600 underline-offset-4 transition-colors hover:text-signal-700 hover:underline dark:text-ink-400 dark:hover:text-signal-400">
+                                {{ __('Recent writing') }}
                             </a>
-                        @endforeach
-                    </div>
+                        @else
+                            <a href="{{ route('blog.index') }}" wire:navigate class="focus-ring text-ink-600 underline-offset-4 transition-colors hover:text-signal-700 hover:underline dark:text-ink-400 dark:hover:text-signal-400">
+                                {{ __('Writing') }}
+                            </a>
+                        @endif
+                        <a href="#about-contact" class="focus-ring text-ink-600 underline-offset-4 transition-colors hover:text-signal-700 hover:underline dark:text-ink-400 dark:hover:text-signal-400">
+                            {{ __('Get in touch') }}
+                        </a>
+                    </nav>
 
-                    {{-- Pill CTAs, straight off the reference: the primary emits
-                         two phase-offset expanding rings (pure CSS), and each
-                         pill sits in a magnetic wrapper that leans toward the
-                         pointer and springs back on leave (app.js). --}}
-                    <div class="mt-9 flex flex-wrap gap-3">
-                        <span class="inline-block will-change-transform" data-magnetic>
+                    <div class="mt-8 flex flex-wrap items-center gap-3">
+                        <a
+                            href="#about-work"
+                            class="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md bg-signal-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-signal-700 dark:bg-signal-500 dark:text-ink-950 dark:hover:bg-signal-400"
+                        >
+                            {{ __('Selected work') }}
+                            <span aria-hidden="true">&darr;</span>
+                        </a>
+
+                        @if ($cv['visible'])
                             <a
-                                href="#work-heading"
-                                class="btn-push relative inline-flex cursor-pointer items-center gap-2 rounded-full bg-signal-600 px-7 py-3.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-signal-500"
+                                href="{{ $cv['url'] }}"
+                                @if ($cv['external']) target="_blank" rel="noopener noreferrer" @elseif ($cv['mode'] === 'resume') wire:navigate @endif
+                                class="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md border border-ink-300 bg-white px-5 py-2.5 text-sm font-medium text-ink-800 transition-colors hover:border-ink-900 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-100 dark:hover:border-ink-400"
                             >
-                                <span class="pointer-events-none absolute inset-0" aria-hidden="true">
-                                    <span class="hero-cta-ring"></span>
-                                    <span class="hero-cta-ring hero-cta-ring--alt"></span>
-                                </span>
-                                View my work
-                                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                    <path d="M12 5v14m7-7-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" />
-                                </svg>
+                                <flux:icon name="{{ $cv['mode'] === 'uploaded' ? 'arrow-down-tray' : 'document-text' }}" class="size-4 text-signal-600 dark:text-signal-400" />
+                                {{ $cv['label'] }}
                             </a>
-                        </span>
-                        @if ($email = $this->profile()->link('email'))
-                            <span class="inline-block will-change-transform" data-magnetic>
-                                <a
-                                    href="{{ $email['url'] }}?subject={{ rawurlencode('CV request — '.$this->profile()->name) }}"
-                                    class="btn-push inline-flex items-center gap-2 rounded-full border border-ink-300 px-7 py-3.5 text-sm font-semibold text-ink-800 transition-colors hover:border-ink-900 dark:border-ink-700 dark:text-ink-100 dark:hover:border-ink-300"
-                                >
-                                    Download CV
-                                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m5-3 4 5 4-5M12 3v12" stroke-linecap="round" stroke-linejoin="round" />
-                                    </svg>
-                                </a>
-                            </span>
+                        @endif
+
+                        @if (! $cv['visible'] || $cv['mode'] !== 'resume')
+                            <a
+                                href="{{ route('resume') }}"
+                                wire:navigate
+                                class="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md border border-transparent px-4 py-2.5 font-mono text-xs font-medium text-ink-700 transition-colors hover:text-signal-700 dark:text-ink-300 dark:hover:text-signal-400"
+                            >
+                                {{ __('View Resume') }}
+                                <span aria-hidden="true">&rarr;</span>
+                            </a>
                         @endif
                     </div>
 
-                    {{-- Icon-only social row, as on the reference. The dead
-                         Dribbble stub from the old row is gone. --}}
-                    <div class="mt-8 flex items-center gap-1">
+                    <div class="mt-7 flex items-center gap-1">
                         @foreach (['github', 'linkedin', 'x'] as $network)
-                            @if ($link = $this->profile()->link($network))
+                            @if ($link = $profile->link($network))
                                 <a
                                     href="{{ $link['url'] }}"
                                     target="_blank"
                                     rel="noopener noreferrer me"
                                     aria-label="{{ $link['label'] }}"
-                                    class="rounded-md p-2.5 text-ink-500 transition-colors hover:text-signal-700 dark:text-ink-400 dark:hover:text-signal-400"
+                                    class="focus-ring rounded-md p-2.5 text-ink-500 transition-colors hover:bg-ink-100 hover:text-signal-700 dark:text-ink-400 dark:hover:bg-ink-900 dark:hover:text-signal-400"
                                 >
                                     <x-app.ui.social-icon :network="$network" class="size-[18px]" />
                                 </a>
@@ -459,453 +299,219 @@ new #[Title('About')] class extends Component
                     </div>
                 </div>
 
-                {{-- Right: low-poly portrait, full-bleed in its column. A different
-                     render per theme, so light and dark each keep their own
-                     composition; the negative margins let it run off the top,
-                     bottom and right edges of the hero the way the art does. --}}
-                <div
-                    class="hero-portrait self-stretch md:-my-16 md:-mr-8 lg:-my-24 lg:-mr-10"
-                    aria-hidden="true"
-                >
-                    <div class="hero-portrait__glow"></div>
-
-                    {{-- Both theme renders live in one positional stack; the
-                        theme-scoped display rules on the images themselves do
-                        the swapping. No color treatment anywhere: light keeps
-                        the SVG knockout; dark ships the background already
-                        removed in the asset (baked alpha WebP) so no filter
-                        can ghost the bright parts of the face. --}}
-                    <div class="hero-portrait__stack">
+                <figure class="mx-auto w-full max-w-md lg:max-w-none">
+                    <div
+                        data-depth-card
+                        class="overflow-hidden rounded-xl border border-ink-200 bg-ink-100/70 p-4 dark:border-ink-800 dark:bg-ink-900/70"
+                    >
                         <img
-                            class="hero-portrait__img hero-portrait__img--light"
-                            src="{{ asset('images/hero-portrait-light.jpg') }}"
-                            alt=""
-                            width="1536"
-                            height="1024"
-                            loading="eager"
-                            fetchpriority="high"
-                            decoding="async"
-                        />
-                        <img
-                            class="hero-portrait__img hero-portrait__img--dark"
                             src="{{ asset('images/darkmode.webp') }}"
-                            alt=""
+                            alt="{{ $profile->name }}"
                             width="1502"
                             height="1047"
                             loading="eager"
+                            fetchpriority="high"
                             decoding="async"
+                            class="aspect-[4/3] w-full rounded-lg object-contain"
                         />
                     </div>
-
-                    <span class="hero-portrait__orbit hero-portrait__orbit--a"></span>
-                    <span class="hero-portrait__orbit hero-portrait__orbit--b"></span>
-                </div>
+                    <figcaption class="mt-3 flex items-center justify-between gap-4 font-mono text-2xs text-ink-500 dark:text-ink-400">
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="size-1.5 rounded-full {{ $availabilityStatus->dotClass() }}" aria-hidden="true"></span>
+                            {{ $profile->availability }}
+                        </span>
+                        <span class="tabular-nums">{{ $profile->yearsOfExperience }} yrs</span>
+                    </figcaption>
+                </figure>
             </div>
         </div>
     </section>
 
-    {{-- ================================================================== --
-     | 01b — Expertise ticker + stat band, the two panels that open
-     |      mhabir.dev's page right after its hero: the capability marquee
-     |      scrolling the six expertise domains, then the four-column stat
-     |      band fed from config. Un-numbered — they read as part of the
-     |      opening panel, so the ribcage's next marker is still 02.
-     --}}
-    <x-app.ui.expertise-marquee :items="$this->profile()->topExpertise()" />
-
-    <x-app.ui.stat-band :stats="$this->profile()->stats" />
+    <x-app.ui.stat-band :stats="$profile->stats" />
 
     {{-- ================================================================== --
-     | 02 — Why hire me : the pitch, right after the bio. Claims before
-     |      credentials — rendered through the shared value-claims component.
-     |      The wrapper owns the band's closing hairline (the component's root
-     |      is a `shell` container; every seam on this page is full-bleed).
+     | 02 — Why hire me
      --}}
     <div id="about-why" class="scroll-mt-28 border-b border-ink-200 dark:border-ink-800">
         <x-app.ui.why-hire-me
             :number="2"
             :reasons="$this->reasons()"
-            :ctaHref="($email = $this->profile()->link('email')) ? $email['url'] : null"
+            ctaHref="#about-contact"
         />
     </div>
 
     {{-- ================================================================== --
-     | 03 — How I work : framed portrait on the left, the about-me details
-     |      (at-a-glance facts) and the operating principles on the right.
-     |      The left panel echoes the hero — same two theme renders, same
-     |      knockout mechanism — but framed as a bordered card instead of
-     |      bleeding off the page.
+     | 03 — How I work
      --}}
-    <section id="about-principles" class="relative scroll-mt-28 overflow-hidden py-20 sm:py-24" aria-labelledby="principles-heading">
-        <div aria-hidden="true" class="pointer-events-none absolute inset-0 grid-field"></div>
-
-        <div class="shell relative">
+    <section id="about-principles" class="scroll-mt-28 border-b border-ink-200 py-20 sm:py-24 dark:border-ink-800" aria-labelledby="principles-heading">
+        <div class="shell">
             <x-app.ui.section-marker :number="3" label="How I work" />
 
-            <div class="mt-10 grid items-stretch gap-12 lg:grid-cols-[minmax(0,6fr)_minmax(0,7fr)] lg:gap-16">
-                {{-- Left: the portrait, framed. Own natural height — an aspect-locked
-                     frame (4/5 beside the details, 16/10 when stacked below lg)
-                     instead of stretching to the full column: the landscape
-                     render can feed a portrait-ratio window, not a tower.
-                     Centered in the grid row — the right column runs much taller,
-                     and a top-anchored frame leaves a dead gap under the art.
-                     Hidden on phones (below md) where the stacked frame pushed
-                     the content too far down --}}
-                <div data-reveal class="about-how relative hidden self-center md:block">
-                    <div class="about-how__glow"></div>
-
-                    <div class="relative min-h-96 overflow-hidden rounded-2xl border border-ink-200 bg-white/60 shadow-soft-2 dark:border-ink-800 dark:bg-ink-950/60 sm:min-h-[26rem] md:aspect-[16/10] md:min-h-0 lg:aspect-[4/5]">
-                        <div aria-hidden="true" class="pointer-events-none absolute inset-0 grid-field"></div>
-
-                        {{-- Both theme renders live in one positional stack, same
-                            mechanism as the hero: CSS on <html class="dark">
-                            decides which one shows. Light reuses the shared
-                            `#hero-portrait-knockout` filter declared in the
-                            hero section; dark ships the baked-alpha WebP and
-                            takes no filter at all. --}}
-                        <div class="absolute inset-0">
-                            <img
-                                class="about-how__img about-how__img--light"
-                                src="{{ asset('images/hero-portrait-light.jpg') }}"
-                                alt=""
-                                width="1536"
-                                height="1024"
-                                loading="lazy"
-                                decoding="async"
-                            />
-                            <img
-                                class="about-how__img about-how__img--dark"
-                                src="{{ asset('images/darkmode.webp') }}"
-                                alt=""
-                                width="1502"
-                                height="1047"
-                                loading="lazy"
-                                decoding="async"
-                            />
-                        </div>
-
-                        <span class="hero-portrait__orbit hero-portrait__orbit--a"></span>
-                        <span class="hero-portrait__orbit hero-portrait__orbit--b"></span>
-                    </div>
-
-                    {{-- Floating stat chips straddling the frame's bottom edge. --}}
-                    <div class="absolute -bottom-5 left-5 flex flex-wrap gap-3">
-                        <span class="inline-flex items-center gap-2 rounded-full border border-ink-200 bg-white px-4 py-2 text-xs font-medium shadow-lift dark:border-ink-700 dark:bg-ink-900">
-                            <span class="h-1.5 w-1.5 rounded-full bg-signal-500 animate-pulse"></span>
-                            <span class="tabular-nums text-ink-900 dark:text-ink-50">150+</span>
-                            <span class="text-ink-500 dark:text-ink-400">projects shipped</span>
-                        </span>
-                        <span class="inline-flex items-center gap-2 rounded-full border border-ink-200 bg-white px-4 py-2 text-xs font-medium shadow-lift dark:border-ink-700 dark:bg-ink-900">
-                            <span class="h-1.5 w-1.5 rounded-full bg-signal-500 animate-pulse"></span>
-                            <span class="tabular-nums text-ink-900 dark:text-ink-50">8+</span>
-                            <span class="text-ink-500 dark:text-ink-400">years online</span>
-                        </span>
-                    </div>
-                </div>
-
-                {{-- Right: heading, about-me lead, at-a-glance facts, principles. --}}
-                <div data-reveal>
-                    <h2 id="principles-heading" class="max-w-2xl text-3xl font-semibold tracking-tightest text-ink-900 dark:text-ink-50">
-                        The things I keep coming back to
+            <div class="mt-10 grid items-start gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
+                <div class="lg:sticky lg:top-24">
+                    <h2 id="principles-heading" class="text-3xl font-semibold tracking-tightest text-ink-900 dark:text-ink-50">
+                        {{ __('The defaults I keep coming back to') }}
                     </h2>
 
-                    <p class="mt-4 max-w-2xl text-base leading-relaxed text-ink-500 dark:text-ink-400">
-                        I am a {{ strtolower(config('portfolio.author.role')) }}. These are the six defaults learned the expensive way — when a decision is hard, they are what break the tie.
+                    <p class="mt-4 text-base leading-relaxed text-ink-600 dark:text-ink-400">
+                        {{ __('Six engineering habits learned the expensive way — when a trade-off is close, these are what break the tie.') }}
                     </p>
 
-                    <dl class="mt-7 grid gap-x-8 gap-y-4 rounded-xl border border-ink-200 bg-white/50 p-5 sm:grid-cols-2 dark:border-ink-800 dark:bg-ink-950/50">
+                    <dl class="mt-8 grid gap-x-6 gap-y-4 rounded-xl border border-ink-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-1 dark:border-ink-800 dark:bg-ink-900/60">
                         @foreach ($this->focus() as $fact)
                             <div class="flex flex-col gap-0.5">
-                                <dt class="font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-500">
+                                <dt class="font-mono text-2xs uppercase tracking-widest text-ink-500 dark:text-ink-400">
                                     {{ $fact['label'] }}
                                 </dt>
-                                <dd class="text-sm font-medium text-ink-800 dark:text-ink-200">
+                                <dd class="text-sm font-medium text-ink-900 dark:text-ink-100">
                                     {{ $fact['value'] }}
                                 </dd>
                             </div>
                         @endforeach
                     </dl>
-
-                    <ol class="mt-8 grid gap-px overflow-hidden rounded-lg border border-ink-200 bg-ink-200 sm:grid-cols-2 dark:border-ink-800 dark:bg-ink-800">
-                        @foreach ($this->principles() as $index => $principle)
-                            <li
-                                data-reveal
-                                style="transition-delay: {{ min($index * 60, 240) }}ms"
-                                class="group bg-white p-6 transition-colors hover:bg-ink-50/80 dark:bg-ink-950 dark:hover:bg-ink-900/60"
-                            >
-                                <span class="font-mono text-2xs tabular-nums text-signal-600 dark:text-signal-400">
-                                    {{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}
-                                </span>
-                                <h3 class="mt-3 text-base font-semibold tracking-tight text-ink-900 transition-colors group-hover:text-signal-700 dark:text-ink-50 dark:group-hover:text-signal-400">
-                                    {{ $principle['title'] }}
-                                </h3>
-                                <p class="mt-2.5 text-sm leading-relaxed text-ink-500 dark:text-ink-400">
-                                    {{ $principle['body'] }}
-                                </p>
-                            </li>
-                        @endforeach
-                    </ol>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    {{-- ================================================================== --
-     | 04 — Capabilities : the reference #skills panel — doubled stroke
-     |      ordinal over a wavy rule, then the capability tiles in a
-     |      four-column grid above the production stack map: a generated
-     |      SVG conductor diagram (root mid-left, two columns of rich
-     |      nodes repeating the cards' copy) on md+ and the same
-     |      relationships as a rail on mobile, both generated from the
-     |      expertise config so map and page can never drift.
-     |
-     |      This section is the page's one full-bleed panel: no `shell` —
-     |      content runs the full viewport width on the hero's edge padding
-     |      (px-5/sm:px-8/lg:px-10). The map panel caps and centres itself
-     |      so the `w-full` SVG cannot balloon on wide monitors.
-     --}}
-    <section id="about-capabilities" class="scroll-mt-28 border-b border-ink-200 py-20 dark:border-ink-800 md:py-28" aria-labelledby="expertise-heading">
-        <div class="w-full px-5 sm:px-8 lg:px-10">
-            <div class="mb-12 md:mb-16" data-reveal>
-                <div class="flex flex-wrap items-center gap-4 md:gap-6">
-                    <span class="sec-ordinal relative inline-block shrink-0 select-none">
-                        <span class="exp-ordinal-stroke block text-5xl font-extrabold leading-none md:text-6xl">04</span>
-                        <span aria-hidden="true" class="absolute inset-0 block text-5xl font-extrabold leading-none text-signal-600 md:text-6xl dark:text-signal-400">04</span>
-                    </span>
-
-                    <div class="inline-block">
-                        <h2 id="expertise-heading" class="sec-heading text-4xl font-bold leading-none tracking-[-0.025em] text-ink-900 md:text-5xl dark:text-ink-50">
-                            Capabilities
-                        </h2>
-
-                        <svg aria-hidden="true" class="sec-rule mt-4 block h-[10px] w-[190px] overflow-visible text-signal-600 md:w-[230px] dark:text-signal-400" viewBox="0 0 230 10" fill="none">
-                            <path d="M3 7C55 2.5 120 9.5 165 5.5S215 4 227 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" pathLength="100" />
-                        </svg>
-                    </div>
                 </div>
 
-                <p class="sec-lead mt-5 max-w-2xl text-base leading-relaxed text-ink-500 md:text-lg dark:text-ink-400">
-                    Where the years went — production depth across the Laravel platform and the tooling that surrounds it.
-                </p>
-            </div>
-
-            {{-- Capability stage: a clickable card per domain in a four-
-                column grid, the generated mind map running full-width
-                below it. Clicking a card lights the matching branch;
-                the 3D tilt, spotlight and circuit draw are carried by
-                about-effects.css + initSkillsMap(). --}}
-            <div class="skills-stage mt-12 grid gap-8 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-center" data-skills-stage>
-                <ul class="cap-scroll grid list-none gap-4 overscroll-contain p-0 md:grid-cols-2 lg:grid-cols-1 lg:max-h-[61rem] lg:overflow-y-auto lg:pe-3" data-reveal>
-                    @foreach ($this->profile()->expertise as $index => $item)
-                        <li>
-                            <button
-                                type="button"
-                                data-domain="{{ $index }}"
-                                aria-pressed="false"
-                                class="cap-card group relative block h-full w-full cursor-pointer overflow-hidden rounded-xl border border-ink-200/80 bg-white/70 p-6 text-left transition-[border-color,background-color,box-shadow] duration-300 hover:border-signal-400/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-500 dark:border-ink-800 dark:bg-ink-950/60 dark:hover:border-signal-500/70"
-                            >
-                                <span aria-hidden="true" class="cap-card__spot"></span>
-
-                                <span class="relative grid h-full grid-cols-[5rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 lg:grid-cols-[auto_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-stretch lg:gap-x-4 lg:gap-y-0">
-                                    <span aria-hidden="true" class="cap-card__tile lg:row-span-3">
-                                        <flux:icon
-                                            :name="$item['icon']"
-                                            class="cap-card__icon"
-                                            variant="solid"
-                                        />
-                                    </span>
-
-                                    {{-- Mobile: the head holds only the logo — the title drops
-                                         to its own full-width row beneath the tile, per the
-                                         reference's stacked figure. Desktop keeps title +
-                                         number beside the tile via lg:col-start-2. --}}
-                                    <span class="col-span-full min-w-0 pt-0.5 lg:col-start-2 lg:self-start">
-                                        <span class="flex items-baseline justify-between gap-x-3 min-w-0">
-                                            <span class="min-w-0 text-lg font-bold leading-snug tracking-tight text-ink-900 sm:truncate dark:text-ink-50">{{ $item['title'] }}</span>
-                                            <span class="font-mono text-2xs font-semibold tracking-widest text-signal-700 dark:text-signal-400">0{{ $index + 1 }}</span>
-                                        </span>
-                                    </span>
-
-                                    <span class="col-span-full text-sm leading-relaxed text-ink-500 lg:col-start-2 lg:mt-2 dark:text-ink-400">{{ $item['description'] }}</span>
-
-                                        <span class="col-span-full flex flex-wrap items-center justify-between gap-3 lg:col-start-2 lg:self-end lg:pt-4">
-                                            <span class="flex flex-wrap gap-1.5">
-                                                @foreach ($item['tags'] as $tag)
-                                                    <span class="rounded border border-ink-200 bg-ink-100/70 px-2 py-1 font-mono text-[11px] uppercase tracking-wide text-ink-500 dark:border-ink-700/80 dark:bg-ink-900/70 dark:text-ink-400">{{ $tag }}</span>
-                                                @endforeach
-                                            </span>
-
-                                            <span class="cap-card__trace whitespace-nowrap font-mono text-2xs tracking-widest">trace branch →</span>
-                                        </span>
-                                </span>
-                            </button>
+                <ol class="grid gap-px overflow-hidden rounded-lg border border-ink-200 bg-ink-200 sm:grid-cols-2 dark:border-ink-800 dark:bg-ink-800">
+                    @foreach ($this->principles() as $index => $principle)
+                        <li
+                            data-reveal
+                            class="group bg-white p-6 transition-colors hover:bg-ink-50 dark:bg-ink-950 dark:hover:bg-ink-900/60"
+                        >
+                            <span class="font-mono text-2xs tabular-nums text-signal-700 dark:text-signal-400">
+                                {{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}
+                            </span>
+                            <h3 class="mt-3 text-base font-semibold tracking-tight text-ink-900 transition-colors group-hover:text-signal-700 dark:text-ink-50 dark:group-hover:text-signal-400">
+                                {{ $principle['title'] }}
+                            </h3>
+                            <p class="mt-2.5 text-sm leading-relaxed text-ink-600 dark:text-ink-400">
+                                {{ $principle['body'] }}
+                            </p>
                         </li>
                     @endforeach
-                </ul>
-
-                {{-- Mind map: the platform root wired to each domain, nodes
-                    flowing in two columns to its right, each carrying the
-                    full tag copy from the cards. Geometry is precomputed
-                    in stackMap(); pulse + wire share wireD. Capped and
-                    centred, horizontally scrollable below ~920px like
-                    the reference's overflow panel. --}}
-                <div class="relative hidden lg:block">
-                    <p class="mb-4 flex items-center gap-3 font-mono text-2xs uppercase tracking-widest text-ink-400 dark:text-ink-500">
-                        <span class="h-px w-8 bg-ink-300 dark:bg-ink-700"></span>
-                        Click a capability to trace its branch
-                    </p>
-
-                    <div class="map-scroll overflow-x-auto">
-                        <svg viewBox="0 0 1120 {{ $this->stackHeight() }}" style="min-width: 920px" class="skills-map w-full" fill="none" role="img" aria-label="Mind map: the Laravel platform root connected to each capability domain">
-                            <g class="skills-root">
-                                <rect x="40" y="228" width="232" height="96" rx="16" class="skills-root__frame" stroke-width="2" />
-                                <circle cx="252" cy="248" r="4" class="skills-root__dot" />
-                                <text x="64" y="272" class="skills-root__title">Laravel platform</text>
-                                <text x="64" y="298" class="skills-root__meta">{{ count($this->profile()->expertise) }} domains · production</text>
-                            </g>
-
-                            @foreach ($this->stackMap() as $block)
-                                <path
-                                    class="skills-wire"
-                                    data-domain="{{ $loop->index }}"
-                                    d="{{ $block['wireD'] }}"
-                                    pathLength="100"
-                                    style="--wire-delay: {{ $loop->index * 0.12 }}s"
-                                />
-
-                                <g class="skills-node" data-domain="{{ $loop->index }}" style="--node-delay: {{ 0.25 + $loop->index * 0.12 }}s">
-                                    <rect x="{{ $block['x'] }}" y="{{ $block['y'] }}" width="{{ $block['width'] }}" height="{{ $block['height'] }}" rx="12" class="skills-node__frame" stroke-width="1.5" />
-                                    <rect x="{{ $block['x'] }}" y="{{ $block['y'] }}" width="{{ $block['width'] }}" height="44" rx="12" class="skills-node__strip" />
-                                    <rect x="{{ $block['x'] }}" y="{{ $block['y'] + 22 }}" width="{{ $block['width'] }}" height="22" class="skills-node__strip" />
-                                    <text x="{{ $block['x'] + 18 }}" y="{{ $block['y'] + 29 }}" class="skills-node__title">{{ $block['title'] }}</text>
-                                    @foreach ($block['tags'] as $tagIndex => $tag)
-                                        <text x="{{ $block['x'] + 18 }}" y="{{ $block['y'] + 62 + $tagIndex * 21 }}" class="skills-node__tag">{{ $tag }}</text>
-                                    @endforeach
-                                </g>
-
-                                <circle class="skills-node__tap" cx="{{ $block['tapX'] }}" cy="{{ $block['wireY'] }}" r="3.5" style="--node-delay: {{ 0.25 + $loop->index * 0.12 }}s" />
-
-                                <circle class="skills-pulse" r="2.5" style="--node-delay: {{ 0.25 + $loop->index * 0.12 }}s">
-                                    <animateMotion dur="5s" begin="-{{ $loop->index * 0.8 }}s" repeatCount="indefinite" path="{{ $block['wireD'] }}" />
-                                </circle>
-                            @endforeach
-                        </svg>
-                    </div>
-                </div>
+                </ol>
             </div>
         </div>
     </section>
 
     {{-- ================================================================== --
-     | 05 — Experience : the career timeline, modelled on mhabir.dev's
-     |      #experience panel — a giant stroke-outline ordinal with its
-     |      accent-fill overlay and a wavy rule, "Experience" in display
-     |      type with "My professional journey" as the muted lead, then
-     |      hairline-topped employer blocks: ghost stroked watermark,
-     |      COMPANY eyebrow + display name row with an accent date pill,
-     |      a left rail (line, terminal dot, ring taps) carrying each
-     |      role's highlights with dash bullets and accent stack chips.
-     |      Data comes from config('portfolio.author.experience') so the
-     |      history is edited in one place.
+     | 04 — Capabilities
      --}}
-    <section id="about-experience" class="scroll-mt-28 border-b border-ink-200 py-20 dark:border-ink-800" aria-labelledby="experience-heading">
+    <section id="about-capabilities" class="scroll-mt-28 border-b border-ink-200 py-20 sm:py-24 dark:border-ink-800" aria-labelledby="expertise-heading">
         <div class="shell">
-            {{-- Reference header: outlined+filled giant ordinal, wavy rule
-                under the display heading, and a muted lead paragraph. --}}
-            <div class="mb-12 md:mb-16" data-reveal>
-                <div class="flex flex-wrap items-center gap-4 md:gap-6">
-                    <span class="sec-ordinal relative inline-block shrink-0 select-none">
-                        <span class="exp-ordinal-stroke block text-5xl font-extrabold leading-none md:text-6xl">05</span>
-                        <span aria-hidden="true" class="absolute inset-0 block text-5xl font-extrabold leading-none text-signal-600 md:text-6xl dark:text-signal-400">05</span>
-                    </span>
+            <x-app.ui.section-marker :number="4" label="Capabilities" />
 
-                    <div class="inline-block">
-                        <h2 id="experience-heading" class="sec-heading text-4xl font-extrabold leading-none tracking-tight text-ink-900 md:text-5xl dark:text-ink-50">
-                            Experience
-                        </h2>
-
-                        <svg aria-hidden="true" class="sec-rule mt-4 block h-[10px] w-[190px] overflow-visible text-signal-600 md:w-[230px] dark:text-signal-400" viewBox="0 0 230 10" fill="none">
-                            <path
-                                d="M2 6.5C24 2.5 40 8.5 62 6c22-2.5 42-2.5 64-0 22 2.5 42 2.5 64-0.5 22-3 26-3 38-0.5"
-                                stroke="currentColor"
-                                stroke-width="1.5"
-                                stroke-linecap="round"
-                                pathLength="100"
-                                opacity="0.65"
-                            />
-                        </svg>
-                    </div>
-                </div>
-
-                <p class="sec-lead mt-4 max-w-2xl text-base leading-relaxed text-ink-500 md:text-lg dark:text-ink-400">
-                    My professional journey
+            <div class="mt-6 max-w-2xl">
+                <h2 id="expertise-heading" class="text-3xl font-semibold tracking-tightest text-ink-900 sm:text-4xl dark:text-ink-50">
+                    {{ __('Where the years went') }}
+                </h2>
+                <p class="mt-4 text-base leading-relaxed text-ink-600 dark:text-ink-400">
+                    {{ __('Production depth across the Laravel platform, relational databases, and the observability tooling that keeps systems legible.') }}
                 </p>
             </div>
 
-            <div class="mt-12">
-                @foreach ($this->profile()->experience as $employer)
-                    <article
+            <ul class="mt-12 grid list-none gap-px overflow-hidden rounded-lg border border-ink-200 bg-ink-200 p-0 sm:grid-cols-2 lg:grid-cols-3 dark:border-ink-800 dark:bg-ink-800">
+                @foreach ($profile->expertise as $index => $item)
+                    <li
                         data-reveal
-                        style="transition-delay: {{ min($loop->index * 90, 180) }}ms"
-                        class="relative overflow-hidden border-t border-ink-200 py-10 dark:border-ink-800 md:py-12"
+                        class="flex flex-col bg-white p-6 dark:bg-ink-950"
                     >
-                        {{-- Ghost watermark, as on the reference: the company name
-                            repeated out to the edges in huge type — outline-only
-                            foreground strokes at 5% opacity. --}}
-                        <span
-                            aria-hidden="true"
-                            class="exp-ghost-stroke pointer-events-none absolute -top-1 left-0 select-none whitespace-nowrap font-extrabold uppercase leading-none text-[13vw] md:text-[7vw]"
-                        >
-                            {{ $employer['company'] }} · {{ $employer['company'] }} · {{ $employer['company'] }}
-                        </span>
-
-                        {{-- Company row — label + display name against the date pill. --}}
-                        <div class="relative mb-9 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <p class="mb-1.5 font-mono text-sm uppercase tracking-wide text-ink-400 dark:text-ink-500">
-                                    Company
-                                </p>
-                                <h3 class="text-3xl font-extrabold leading-none tracking-tight text-signal-700 dark:text-signal-400 md:text-[2.6rem]">
-                                    {{ $employer['company'] }}
-                                </h3>
-                            </div>
-
-                            <span class="inline-flex items-center rounded-full border border-signal-700/50 bg-signal-500/10 px-4 py-2 font-mono text-sm uppercase tracking-wide text-signal-700 dark:border-signal-400/50 dark:text-signal-400">
-                                {{ $employer['period'] }}
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="grid size-9 place-items-center rounded-md border border-ink-200 bg-ink-50 text-signal-700 dark:border-ink-800 dark:bg-ink-900 dark:text-signal-400">
+                                <flux:icon :name="$item['icon']" class="size-4" variant="outline" />
+                            </span>
+                            <span class="font-mono text-2xs tabular-nums text-ink-500 dark:text-ink-400">
+                                {{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}
                             </span>
                         </div>
 
-                        {{-- Role rail — vertical line with a terminal dot, and a
-                            ring tap for each role, exactly on the reference's grid. --}}
-                        <div class="relative pl-6 md:pl-8">
-                            <span aria-hidden="true" class="absolute bottom-2 left-[5px] top-2 w-px bg-ink-200 dark:bg-ink-800"></span>
-                            <span aria-hidden="true" class="absolute left-[2px] top-[4px] size-[7px] rounded-full bg-signal-500"></span>
+                        <h3 class="mt-5 text-base font-semibold tracking-tight text-ink-900 dark:text-ink-50">
+                            {{ $item['title'] }}
+                        </h3>
 
+                        <p class="mt-2.5 text-sm leading-relaxed text-ink-600 dark:text-ink-400">
+                            {{ $item['description'] }}
+                        </p>
+
+                        <ul class="mt-auto flex flex-wrap gap-1.5 pt-5">
+                            @foreach ($item['tags'] as $tag)
+                                <li class="rounded border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-2xs text-ink-600 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-400">
+                                    {{ $tag }}
+                                </li>
+                            @endforeach
+                        </ul>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    </section>
+
+    {{-- ================================================================== --
+     | 05 — Experience
+     --}}
+    <section id="about-experience" class="scroll-mt-28 border-b border-ink-200 py-20 sm:py-24 dark:border-ink-800" aria-labelledby="experience-heading">
+        <div class="shell">
+            <x-app.ui.section-marker :number="5" label="Experience" />
+
+            <div class="mt-6 flex flex-wrap items-end justify-between gap-4">
+                <div class="max-w-2xl">
+                    <h2 id="experience-heading" class="text-3xl font-semibold tracking-tightest text-ink-900 sm:text-4xl dark:text-ink-50">
+                        {{ __('Career timeline') }}
+                    </h2>
+                    <p class="mt-4 text-base leading-relaxed text-ink-600 dark:text-ink-400">
+                        {{ __(':years years building and operating production backend systems, newest employer first.', ['years' => $profile->yearsOfExperience]) }}
+                    </p>
+                </div>
+
+                <a
+                    href="{{ route('resume') }}"
+                    wire:navigate
+                    class="focus-ring inline-flex items-center gap-1.5 font-mono text-xs font-medium text-signal-700 transition-colors hover:text-signal-600 dark:text-signal-400 dark:hover:text-signal-300"
+                >
+                    {{ __('Printable resume') }}
+                    <span aria-hidden="true">&rarr;</span>
+                </a>
+            </div>
+
+            <div class="mt-12 divide-y divide-ink-200 border-y border-ink-200 dark:divide-ink-800 dark:border-ink-800">
+                @foreach ($profile->experience as $employer)
+                    <article
+                        data-reveal
+                        class="grid gap-8 py-10 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] lg:gap-12"
+                    >
+                        <div>
+                            <h3 class="text-xl font-semibold tracking-tight text-ink-900 dark:text-ink-50">
+                                {{ $employer['company'] }}
+                            </h3>
+                            <p class="mt-2 inline-flex rounded border border-ink-200 bg-ink-50 px-2.5 py-1 font-mono text-2xs uppercase tracking-wider text-ink-600 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-400">
+                                {{ $employer['period'] }}
+                            </p>
+                        </div>
+
+                        <div class="space-y-8">
                             @foreach ($employer['roles'] as $role)
-                                <div class="relative">
-                                    <span
-                                        aria-hidden="true"
-                                        class="absolute -left-6 top-[7px] size-[11px] rounded-full border-2 border-signal-500 bg-white md:-left-8 dark:bg-ink-950"
-                                    ></span>
-
-                                    <div class="flex flex-wrap items-baseline gap-x-4">
-                                        <h4 class="text-xl font-bold tracking-tight text-ink-900 md:text-2xl dark:text-ink-50">
+                                <div>
+                                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                                        <h4 class="text-base font-semibold tracking-tight text-ink-900 sm:text-lg dark:text-ink-50">
                                             {{ $role['title'] }}
                                         </h4>
-                                        <span class="font-mono text-sm tracking-wide text-ink-500 dark:text-ink-400">
+                                        <span class="font-mono text-xs text-ink-500 dark:text-ink-400">
                                             {{ $role['period'] }}
                                         </span>
                                     </div>
 
-                                    <ul class="mt-4 max-w-[82ch] space-y-2">
+                                    <ul class="mt-4 space-y-4">
                                         @foreach ($role['highlights'] as $highlight)
-                                            <li class="relative pl-5 text-sm leading-relaxed text-ink-700 before:absolute before:left-0 before:top-[0.62em] before:h-px before:w-2.5 before:bg-signal-600 md:text-[15px] dark:text-ink-300 dark:before:bg-signal-400">
-                                                {{ $highlight['text'] }}
-                                            </li>
-                                            <li class="flex flex-wrap gap-2 pt-1">
-                                                @foreach ($highlight['stack'] as $tech)
-                                                    <span class="inline-block rounded-md border border-signal-700/30 bg-signal-500/[0.08] px-2.5 py-1 font-mono text-xs text-signal-700 transition-colors hover:border-signal-700/60 hover:bg-signal-500/[0.14] md:text-[15px] dark:border-signal-400/30 dark:text-signal-400 dark:hover:border-signal-400/60">{{ $tech }}</span>
-                                                @endforeach
+                                            <li class="border-l-2 border-ink-200 pl-4 dark:border-ink-800">
+                                                <p class="text-sm leading-relaxed text-ink-700 dark:text-ink-300">
+                                                    {{ $highlight['text'] }}
+                                                </p>
+                                                <div class="mt-2 flex flex-wrap gap-1.5">
+                                                    @foreach ($highlight['stack'] as $tech)
+                                                        <span class="rounded border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-2xs text-ink-600 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-400">
+                                                            {{ $tech }}
+                                                        </span>
+                                                    @endforeach
+                                                </div>
                                             </li>
                                         @endforeach
                                     </ul>
@@ -919,92 +525,72 @@ new #[Title('About')] class extends Component
     </section>
 
     {{-- ================================================================== --
-     | 06 — Selected work : the reference #projects panel — shared header
-     |      idiom, then the asymmetric bento (7+5, then 6+6) of bordered
-     |      cards: mono P·NN marker, outlined View pill, summary, stack
-     |      chips, ghost product watermark. Each outline draws itself in
-     |      on reveal (staggered --frame-delay).
+     | 06 — Selected work
      --}}
-    <section id="about-work" class="scroll-mt-28 border-b border-ink-200 py-20 dark:border-ink-800 md:py-28" aria-labelledby="work-heading">
+    <section id="about-work" class="scroll-mt-28 border-b border-ink-200 py-20 sm:py-24 dark:border-ink-800" aria-labelledby="work-heading">
         <div class="shell">
-            <div class="mb-12 md:mb-16" data-reveal>
-                <div class="flex flex-wrap items-center gap-4 md:gap-6">
-                    <span class="sec-ordinal relative inline-block shrink-0 select-none">
-                        <span class="exp-ordinal-stroke block text-5xl font-extrabold leading-none md:text-6xl">06</span>
-                        <span aria-hidden="true" class="absolute inset-0 block text-5xl font-extrabold leading-none text-signal-600 md:text-6xl dark:text-signal-400">06</span>
-                    </span>
+            <x-app.ui.section-marker :number="6" label="Selected work" />
 
-                    <div class="inline-block">
-                        <h2 id="work-heading" class="sec-heading scroll-mt-28 text-4xl font-bold leading-none tracking-[-0.025em] text-ink-900 md:text-5xl dark:text-ink-50">
-                            Selected work
-                        </h2>
-
-                        <svg aria-hidden="true" class="sec-rule mt-4 block h-[10px] w-[190px] overflow-visible text-signal-600 md:w-[230px] dark:text-signal-400" viewBox="0 0 230 10" fill="none">
-                            <path d="M3 7C55 2.5 120 9.5 165 5.5S215 4 227 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" pathLength="100" />
-                        </svg>
-                    </div>
-                </div>
-
-                <p class="sec-lead mt-5 max-w-2xl text-base leading-relaxed text-ink-500 md:text-lg dark:text-ink-400">
-                    Some things I've built
+            <div class="mt-6 max-w-2xl">
+                <h2 id="work-heading" class="text-3xl font-semibold tracking-tightest text-ink-900 sm:text-4xl dark:text-ink-50">
+                    {{ __('Systems shipped') }}
+                </h2>
+                <p class="mt-4 text-base leading-relaxed text-ink-600 dark:text-ink-400">
+                    {{ __('Outcome first, mechanism second. Representative projects from production teams.') }}
                 </p>
             </div>
 
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:gap-5">
-                @foreach ($this->profile()->projects as $index => $project)
-                    @php($span = ['lg:col-span-7', 'lg:col-span-5', 'lg:col-span-6', 'lg:col-span-6'][$index % 4])
+            <div class="mt-12 grid gap-5 md:grid-cols-2">
+                @foreach ($profile->projects as $index => $project)
                     <article
                         data-reveal
-                        style="--frame-delay: {{ $index * 160 }}ms"
-                        class="group relative flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-white p-6 transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-lift lg:p-7 dark:border-ink-800 dark:bg-ink-950 {{ $span }}"
+                        data-depth-card
+                        class="flex flex-col rounded-lg border border-ink-200 bg-white p-6 lg:p-8 dark:border-ink-800 dark:bg-ink-950"
                     >
-                        <svg class="draw-frame pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-                            <rect x="1" y="1" rx="10" width="calc(100% - 2px)" height="calc(100% - 2px)" pathLength="100" />
-                        </svg>
-                        <span aria-hidden="true" class="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100" style="background: radial-gradient(90% 70% at 50% 108%, color-mix(in srgb, var(--color-signal-500) 12%, transparent), transparent 70%);"></span>
-
-                        <div class="relative flex items-start justify-between gap-3">
-                            <p class="pt-1 font-mono text-2xs uppercase tracking-widest text-signal-700 dark:text-signal-400">
-                                P·{{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }} — {{ $project['role'] }}
+                        <div class="flex items-start justify-between gap-3">
+                            <p class="font-mono text-2xs uppercase tracking-widest text-signal-700 dark:text-signal-400">
+                                {{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }} &middot; {{ $project['role'] }}
                             </p>
 
-                            @if (! empty($project['url']))
+                            @if (filled($project['url']))
                                 <a
                                     href="{{ $project['url'] }}"
                                     target="_blank"
                                     rel="noopener noreferrer nofollow"
-                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink-300 px-3.5 py-1.5 font-mono text-2xs uppercase tracking-wide text-ink-700 transition-colors hover:border-signal-500 hover:text-signal-700 dark:border-ink-700 dark:text-ink-200 dark:hover:border-signal-400 dark:hover:text-signal-400"
+                                    class="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-ink-300 px-2.5 py-1 font-mono text-2xs uppercase tracking-wide text-ink-700 transition-colors hover:border-signal-600 hover:text-signal-700 dark:border-ink-700 dark:text-ink-200 dark:hover:border-signal-400 dark:hover:text-signal-400"
                                 >
-                                    View
-                                    <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                                    {{ __('View') }}
+                                    <span aria-hidden="true">&#8599;</span>
                                 </a>
                             @endif
                         </div>
 
-                        <h3 class="relative mt-4 text-xl font-bold tracking-tight text-ink-900 transition-colors group-hover:text-signal-700 md:text-2xl dark:text-ink-50 dark:group-hover:text-signal-400">
-                            {{ $project['name'] }}
-                        </h3>
-
-                        <p class="relative mt-3 max-w-[62ch] text-sm leading-relaxed text-ink-500 md:text-[15px] dark:text-ink-400">
-                            {{ $project['summary'] }} 
-                        </p>
-
-                        <div class="relative mt-5 flex flex-wrap gap-2">
-                            @foreach ($project['stack'] as $tech)
-                                <span class="rounded-md border border-ink-200 bg-ink-100/70 px-2.5 py-1 font-mono text-xs text-ink-600 dark:border-ink-700/80 dark:bg-ink-900/70 dark:text-ink-400">{{ $tech }}</span>
-                            @endforeach
+                        <div class="mt-3 flex flex-wrap items-baseline justify-between gap-2">
+                            <h3 class="text-xl font-semibold tracking-tight text-ink-900 dark:text-ink-50">
+                                {{ $project['name'] }}
+                            </h3>
+                            @if (! empty($project['metric']))
+                                <span class="rounded border border-signal-300/70 bg-signal-50/70 px-2 py-0.5 font-mono text-2xs font-semibold text-signal-800 dark:border-signal-800/70 dark:bg-signal-950/50 dark:text-signal-300">
+                                    {{ $project['metric'] }}
+                                </span>
+                            @endif
                         </div>
 
-                        <p class="relative mt-5 text-sm leading-relaxed text-ink-700 md:text-[15px] dark:text-ink-300">
+                        <p class="mt-3 text-sm leading-relaxed text-ink-600 dark:text-ink-400">
+                            {{ $project['summary'] }}
+                        </p>
+
+                        <p class="mt-4 border-l-2 border-signal-600 pl-3.5 text-sm leading-relaxed text-ink-800 dark:border-signal-500 dark:text-ink-200">
                             {{ $project['outcome'] }}
                         </p>
 
-                        {{-- Ghost watermark, clipped by the card the way the
-                            reference runs its product name off the edge. --}}
-                        <span
-                            aria-hidden="true"
-                            class="exp-ghost-stroke pointer-events-none absolute -bottom-2 right-0 select-none whitespace-nowrap text-6xl font-black uppercase leading-none"
-                        >{{ $project['name'] }}</span>
+                        <ul class="mt-auto flex flex-wrap gap-1.5 pt-6">
+                            @foreach ($project['stack'] as $tech)
+                                <li class="rounded border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-2xs text-ink-600 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-400">
+                                    {{ $tech }}
+                                </li>
+                            @endforeach
+                        </ul>
                     </article>
                 @endforeach
             </div>
@@ -1012,116 +598,36 @@ new #[Title('About')] class extends Component
     </section>
 
     {{-- ================================================================== --
-     | 07 — Recent writing : the reference #blog panel — shared header
-     |      idiom plus post counter (02/06) and prev/next stepper on the
-     |      right, then a scroll-snap carousel of post cards that
-     |      app.js paginates and re-counts as it moves. Hidden entirely
-     |      when there is nothing published.
+     | 07 — Recent writing
      --}}
     @if ($this->recentPosts->isNotEmpty())
-        <section id="about-writing" class="scroll-mt-28 py-20 md:py-28" aria-labelledby="recent-heading">
+        <section id="about-writing" class="scroll-mt-28 border-b border-ink-200 py-20 sm:py-24 dark:border-ink-800" aria-labelledby="recent-heading">
             <div class="shell">
-                <div class="mb-12 flex flex-wrap items-start justify-between gap-8 md:mb-16" data-reveal>
-                    <div>
-                        <div class="flex flex-wrap items-center gap-4 md:gap-6">
-                            <span class="sec-ordinal relative inline-block shrink-0 select-none">
-                                <span class="exp-ordinal-stroke block text-5xl font-extrabold leading-none md:text-6xl">07</span>
-                                <span aria-hidden="true" class="absolute inset-0 block text-5xl font-extrabold leading-none text-signal-600 md:text-6xl dark:text-signal-400">07</span>
-                            </span>
+                <x-app.ui.section-marker :number="7" label="Recent writing" />
 
-                            <div class="inline-block">
-                                <h2 id="recent-heading" class="sec-heading text-4xl font-bold leading-none tracking-[-0.025em] text-ink-900 md:text-5xl dark:text-ink-50">
-                                    Recent writing
-                                </h2>
-
-                                <svg aria-hidden="true" class="sec-rule mt-4 block h-[10px] w-[190px] overflow-visible text-signal-600 md:w-[230px] dark:text-signal-400" viewBox="0 0 230 10" fill="none">
-                                    <path d="M3 7C55 2.5 120 9.5 165 5.5S215 4 227 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" pathLength="100" />
-                                </svg>
-                            </div>
-                        </div>
-
-                        <p class="sec-lead mt-5 max-w-2xl text-base leading-relaxed text-ink-500 md:text-lg dark:text-ink-400">
-                            Proof the thinking happens in public
+                <div class="mt-6 flex flex-wrap items-end justify-between gap-4">
+                    <div class="max-w-2xl">
+                        <h2 id="recent-heading" class="text-3xl font-semibold tracking-tightest text-ink-900 sm:text-4xl dark:text-ink-50">
+                            {{ __('Thinking in public') }}
+                        </h2>
+                        <p class="mt-3 text-base leading-relaxed text-ink-600 dark:text-ink-400">
+                            {{ __('Notes on database queries, queues, architecture decisions, and keeping systems understandable.') }}
                         </p>
                     </div>
 
-                    <div class="sec-lead flex items-center gap-3 pt-2">
-                        <p class="font-mono text-sm tabular-nums text-ink-500 dark:text-ink-400">
-                            <span data-carousel-counter>01</span>
-                            <span aria-hidden="true" class="text-ink-300 dark:text-ink-700">/</span>
-                            <span>{{ sprintf('%02d', $this->recentPosts->count()) }}</span>
-                        </p>
-
-                        <div class="flex gap-2">
-                            <button
-                                type="button"
-                                data-carousel-prev
-                                aria-label="Previous post"
-                                class="grid size-11 place-items-center rounded-full border border-ink-200 bg-white text-ink-600 transition-colors hover:border-signal-500 hover:text-signal-700 disabled:pointer-events-none disabled:opacity-35 md:size-12 dark:border-ink-800 dark:bg-ink-950 dark:text-ink-300 dark:hover:border-signal-400 dark:hover:text-signal-400"
-                            >
-                                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                            </button>
-                            <button
-                                type="button"
-                                data-carousel-next
-                                aria-label="Next post"
-                                class="grid size-11 place-items-center rounded-full border border-ink-200 bg-white text-ink-600 transition-colors hover:border-signal-500 hover:text-signal-700 disabled:pointer-events-none disabled:opacity-35 md:size-12 dark:border-ink-800 dark:bg-ink-950 dark:text-ink-300 dark:hover:border-signal-400 dark:hover:text-signal-400"
-                            >
-                                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                            </button>
-                        </div>
-                    </div>
+                    <a
+                        href="{{ route('blog.index') }}"
+                        wire:navigate
+                        class="focus-ring inline-flex items-center gap-1.5 font-mono text-xs font-medium text-signal-700 transition-colors hover:text-signal-600 dark:text-signal-400 dark:hover:text-signal-300"
+                    >
+                        {{ __('All :count posts', ['count' => $this->metrics->publishedPosts]) }}
+                        <span aria-hidden="true">&rarr;</span>
+                    </a>
                 </div>
 
-                <div
-                    data-carousel-viewport
-                    class="writing-scroll -mx-5 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth px-5 pb-4 sm:-mx-8 sm:px-8 lg:-mx-10 lg:px-10"
-                >
-                    @foreach ($this->recentPosts as $index => $post)
-                        <article
-                            data-reveal
-                            style="--frame-delay: {{ min($index * 120, 480) }}ms; transition-delay: {{ min($index * 60, 240) }}ms"
-                            class="group relative flex w-[84%] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-ink-200 bg-white p-6 transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-lift sm:w-[47%] lg:w-[31.6%] dark:border-ink-800 dark:bg-ink-950"
-                        >
-                            <svg class="draw-frame pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-                                <rect x="1" y="1" rx="10" width="calc(100% - 2px)" height="calc(100% - 2px)" pathLength="100" />
-                            </svg>
-
-                            <div class="relative flex items-center justify-between gap-3">
-                                @if ($post->category)
-                                    <span class="rounded-full border border-signal-700/40 bg-signal-500/10 px-3 py-1 font-mono text-2xs uppercase tracking-wide text-signal-700 dark:border-signal-400/40 dark:text-signal-400">
-                                        {{ $post->category->name }}
-                                    </span>
-                                @endif
-                                <time datetime="{{ $post->published_at->toDateString() }}" class="ml-auto flex items-center gap-1.5 font-mono text-2xs text-ink-400 dark:text-ink-500">
-                                    <flux:icon icon="calendar" class="size-3" />
-                                    {{ $post->published_at->isoFormat('ll') }}
-                                </time>
-                            </div>
-
-                            <h3 class="relative mt-4 text-lg font-bold leading-snug tracking-tight text-ink-900 transition-colors group-hover:text-signal-700 dark:text-ink-50 dark:group-hover:text-signal-400">
-                                {{ $post->title }}
-                            </h3>
-
-                            <p class="relative mt-2.5 line-clamp-3 text-sm leading-relaxed text-ink-500 dark:text-ink-400">
-                                {{ $post->excerpt }}
-                            </p>
-
-                            <ul class="relative mt-4 flex flex-wrap gap-1.5">
-                                @foreach ($post->tags as $tag)
-                                    <li class="rounded-xs border border-ink-200 px-2 py-0.5 font-mono text-2xs text-ink-500 dark:border-ink-700 dark:text-ink-400">{{ $tag->name }}</li>
-                                @endforeach
-                            </ul>
-
-                            <a
-                                href="{{ route('blog.show', $post) }}"
-                                wire:navigate
-                                class="relative mt-auto inline-flex items-center gap-2 pt-6 font-mono text-2xs font-medium uppercase tracking-widest text-signal-700 transition-colors hover:text-signal-600 dark:text-signal-400 dark:hover:text-signal-300"
-                            >
-                                Read post
-                                <span aria-hidden="true" class="transition-transform group-hover:translate-x-1">→</span>
-                            </a>
-                        </article>
+                <div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    @foreach ($this->recentPosts as $post)
+                        <x-app.ui.post.card :post="$post" />
                     @endforeach
                 </div>
             </div>
@@ -1131,43 +637,59 @@ new #[Title('About')] class extends Component
     {{-- ================================================================== --
      | 08 — Contact
      --}}
-    <section id="about-contact" class="scroll-mt-28 border-t border-ink-200 py-20 dark:border-ink-800" aria-labelledby="contact-heading">
-        <div class="shell max-w-3xl">
-            <x-app.ui.section-marker :number="8" label="Get in touch" />
-            <h2 id="contact-heading" class="mt-5 text-3xl font-semibold tracking-tightest text-ink-900 dark:text-ink-50">
-                {{ $this->profile()->availability }}
-            </h2>
+    <section id="about-contact" class="scroll-mt-28 py-20 sm:py-24" aria-labelledby="contact-heading">
+        <div class="shell">
+            <div class="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
+                <div>
+                    <x-app.ui.section-marker :number="8" label="Get in touch" />
 
-            <p class="mt-4 text-base leading-relaxed text-ink-500 dark:text-ink-400">
-                The fastest way to reach me is email. I read everything and reply to most things, though not always quickly.
-            </p>
+                    <h2 id="contact-heading" class="mt-6 text-3xl font-semibold tracking-tightest text-ink-900 dark:text-ink-50">
+                        {{ $profile->availability }}
+                    </h2>
 
-            <div class="mt-8 flex flex-wrap gap-3">
-                @if ($email = $this->profile()->link('email'))
-                    <flux:button variant="primary" :href="$email['url']" icon="envelope">
-                        {{ str_replace('mailto:', '', $email['url']) }}
-                    </flux:button>
-                @endif
+                    <p class="mt-4 text-base leading-relaxed text-ink-600 dark:text-ink-400">
+                        {{ __('Use the inquiry form for hiring, advisory, or speaking requests, or email directly. Typical response time: :sla.', ['sla' => $settings->responseSla()]) }}
+                    </p>
 
-                @foreach (['github', 'linkedin', 'x'] as $network)
-                    @if ($link = $this->profile()->link($network))
-                        <flux:button
-                            variant="ghost"
-                            :href="$link['url']"
-                            target="_blank"
-                            rel="noopener noreferrer me"
-                        >
-                            {{ $link['label'] }}
-                        </flux:button>
-                    @endif
-                @endforeach
+                    <div class="mt-8 flex flex-wrap items-center gap-3">
+                        @if ($email = $profile->link('email'))
+                            <a
+                                href="{{ $email['url'] }}"
+                                class="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md bg-signal-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-signal-700 dark:bg-signal-500 dark:text-ink-950 dark:hover:bg-signal-400"
+                            >
+                                {{ str_replace('mailto:', '', $email['url']) }}
+                            </a>
+                        @endif
+
+                        @if ($cv['visible'])
+                            <a
+                                href="{{ $cv['url'] }}"
+                                @if ($cv['external']) target="_blank" rel="noopener noreferrer" @elseif ($cv['mode'] === 'resume') wire:navigate @endif
+                                class="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md border border-ink-300 bg-white px-4 py-2 text-sm font-medium text-ink-800 transition-colors hover:border-ink-900 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-100 dark:hover:border-ink-400"
+                            >
+                                {{ $cv['label'] }}
+                            </a>
+                        @endif
+
+                        @foreach (['github', 'linkedin', 'x'] as $network)
+                            @if ($link = $profile->link($network))
+                                <a
+                                    href="{{ $link['url'] }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer me"
+                                    class="focus-ring inline-flex min-h-11 items-center rounded-md border border-ink-300 bg-white px-4 py-2 text-sm font-medium text-ink-800 transition-colors hover:border-ink-900 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-100 dark:hover:border-ink-400"
+                                >
+                                    {{ $link['label'] }}
+                                </a>
+                            @endif
+                        @endforeach
+                    </div>
+                </div>
+
+                <div>
+                    <livewire:contact-form />
+                </div>
             </div>
         </div>
     </section>
-
-    {{-- ================================================================== --
-     | Floor band — mhabir.dev's outlined CTA marquee, drifting between the
-     | Contact section and the footer. Pure decoration: aria-hidden, no JS.
-     --}}
-    <x-app.ui.cta-marquee />
 </div>

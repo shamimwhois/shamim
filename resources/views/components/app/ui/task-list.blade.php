@@ -34,10 +34,10 @@
 <section class="sui-card" aria-label="{{ $title }}">
     <div class="flex flex-wrap items-start justify-between gap-4 p-5 pb-3 sm:p-6 sm:pb-3">
         <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-ink-900">{{ $title }}</h3>
+            <h2 class="text-sm font-semibold text-sui-ink">{{ $title }}</h2>
 
             @if ($description)
-                <p class="mt-1 text-xs leading-normal text-ink-500">{{ $description }}</p>
+                <p class="mt-1 text-xs leading-normal text-sui-muted">{{ $description }}</p>
             @endif
         </div>
 
@@ -50,11 +50,11 @@
 
     @if ($tasks === [])
         <div class="sui-empty">
-            <div class="mx-auto grid size-10 place-items-center rounded-md border border-emerald-200 bg-sui-success-soft text-sui-success">
+            <div class="mx-auto grid size-10 place-items-center rounded-md border border-sui-success/25 bg-sui-success-soft text-sui-success">
                 <flux:icon name="check" class="size-5" />
             </div>
-            <p class="mt-3 text-sm font-medium text-ink-700">{{ __('Nothing waiting.') }}</p>
-            <p class="mt-1 text-xs leading-normal text-ink-500">{{ __('Every task on this list is done.') }}</p>
+            <p class="mt-3 text-sm font-medium text-sui-ink">{{ __('Nothing waiting.') }}</p>
+            <p class="mt-1 text-xs leading-normal text-sui-muted">{{ __('Every task on this list is done.') }}</p>
         </div>
     @else
         <ul class="divide-y divide-sui-hairline border-t border-sui-hairline">
@@ -70,7 +70,7 @@
                         class="sui-focus sui-row-lg flex items-center gap-3.5 transition duration-150 ease-soft hover:bg-sui-hover"
                     >
                         <span @class([
-                            'grid size-10 shrink-0 place-items-center rounded-md shadow-soft-1',
+                            'grid size-10 shrink-0 place-items-center rounded-md border border-sui-hairline',
                             'bg-sui-attention-wash text-sui-attention' => ($task['tone'] ?? null) === 'attention',
                             "bg-sui-pastel-{$tone}-wash text-sui-pastel-{$tone}-ink" => ($task['tone'] ?? null) !== 'attention',
                         ])>
@@ -78,18 +78,18 @@
                         </span>
 
                         <span class="min-w-0 flex-1">
-                            <span class="block truncate text-sm font-medium text-ink-900">
+                            <span class="block truncate text-sm font-medium text-sui-ink">
                                 {{ $task['label'] }}
                             </span>
 
                             @if (! empty($task['meta']))
-                                <span class="mt-0.5 block truncate text-xs text-ink-500">
+                                <span class="mt-0.5 block truncate text-xs text-sui-muted">
                                     {{ $task['meta'] }}
                                 </span>
                             @endif
                         </span>
 
-                        <flux:icon name="chevron-right" class="size-4 shrink-0 text-ink-400" />
+                        <flux:icon name="chevron-right" class="size-4 shrink-0 text-sui-muted" />
                     </a>
                 </li>
             @endforeach

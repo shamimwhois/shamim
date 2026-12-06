@@ -24,7 +24,7 @@
      * per leaf, and no sections or group headers because neither survives being
      * reduced to an icon.
      */
-    $label = __('Selling workspace');
+    $label = __('Seller Studio');
 @endphp
 
 @if ($variant === 'icons')

@@ -52,9 +52,9 @@ $regions = function (): array {
  * shared navigation — the one piece of role identity the chrome contributes.
  */
 $workspaces = [
-    'app (user)' => ['route' => 'dashboard.index',   'role' => 'user',   'label' => 'Author workspace',  'badge' => null],
-    'seller' => ['route' => 'seller.dashboard',  'role' => 'seller', 'label' => 'Selling workspace', 'badge' => 'sui-role-seller'],
-    'admin' => ['route' => 'admin.dashboard',   'role' => 'admin',  'label' => 'Administration',    'badge' => 'sui-role-admin'],
+    'app (user)' => ['route' => 'dashboard.index',   'role' => 'user',   'label' => 'Workspace',     'badge' => null],
+    'seller' => ['route' => 'seller.dashboard',  'role' => 'seller', 'label' => 'Seller Studio', 'badge' => 'sui-role-seller'],
+    'admin' => ['route' => 'admin.dashboard',   'role' => 'admin',  'label' => 'Admin Console', 'badge' => 'sui-role-admin'],
 ];
 
 test('every workspace layout fills every region of the shared shell', function () use ($regions, $workspaces) {
@@ -96,7 +96,7 @@ test('each workspace layout supplies its own role chrome', function () use ($wor
             // The account block renders the identity and the way out.
             ->assertSee(__('View site'), false)
             ->assertSee(__('Settings'), false)
-            ->assertSee(__('Log out'), false);
+            ->assertSee(__('Sign out'), false);
 
         // The pinned footer is identity and way out — not the plan card it
         // used to carry. The plan still exists (the seller dashboard shows

@@ -56,14 +56,14 @@
 
 {{-- Account identity. --}}
 <div class="flex items-center gap-3 rounded-md px-2.5 py-2" aria-label="{{ $label }}">
-    <div class="grid size-8 shrink-0 place-items-center rounded-md bg-sui-accent-soft text-xs font-semibold text-sui-accent-ink">
+    <div aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-md bg-sui-accent-soft text-xs font-semibold text-sui-accent-ink">
         {{ Str::of($user->name)->substr(0, 1)->upper() }}
     </div>
     <div class="min-w-0 flex-1" x-show="! collapsed">
-        <p class="truncate text-sm font-medium text-ink-900">
+        <p class="truncate text-sm font-medium text-sui-ink">
             {{ $user->name }}
         </p>
-        <p class="truncate text-xs text-ink-500">
+        <p class="truncate text-xs text-sui-muted">
             {{ $user->email }}
         </p>
     </div>
@@ -79,11 +79,11 @@
         @csrf
         <button
             type="submit"
-            class="sui-focus flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm font-medium text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
+            class="sui-focus flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
         >
             <flux:icon name="arrow-right-start-on-rectangle" class="size-4 shrink-0" />
-            <span x-show="! collapsed">{{ __('Log out') }}</span>
-            <span x-show="collapsed" class="sr-only">{{ __('Log out') }}</span>
+            <span x-show="! collapsed">{{ __('Sign out') }}</span>
+            <span x-show="collapsed" class="sr-only">{{ __('Sign out') }}</span>
         </button>
     </form>
 </div>

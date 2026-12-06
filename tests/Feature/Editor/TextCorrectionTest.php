@@ -103,10 +103,10 @@ test('it finds the first occurrence when a phrase appears more than once', funct
     expect($correction->start)->toBe(2);
 });
 
-test('it handles multi-byte text correctly', function () {
-    // "café" contains a two-byte character, so byte offsets and character
-    // offsets diverge. The DTO works in bytes, matching substr(), which is
-    // what the editor splices with — the two must agree.
+test('it handles multi-byte text using UTF-16 code-unit offsets', function () {
+    // JavaScript strings index by UTF-16 code units, not UTF-8 bytes.
+    // "café" is 5 UTF-8 bytes (é = 2 bytes) but 4 UTF-16 code units, so
+    // "chaud" begins at UTF-16 offset 12 rather than UTF-8 byte offset 13.
     $text = 'Le café est chaud.';
 
     $correction = TextCorrection::fromArray([
@@ -119,11 +119,26 @@ test('it handles multi-byte text correctly', function () {
     ], $text);
 
     expect($correction)->not->toBeNull()
-        ->and($correction->start)->toBe(strpos($text, 'chaud'))
-        ->and(substr($text, $correction->start, $correction->end - $correction->start))->toBe('chaud');
+        ->and($correction->start)->toBe(12)
+        ->and($correction->end)->toBe(17);
+
+    // Surrogate-pair emoji (🚀) occupies 2 UTF-16 code units in JavaScript.
+    $emojiText = 'Ship 🚀 fast now';
+    $emojiCorrection = TextCorrection::fromArray([
+        'original' => 'fast',
+        'replacement' => 'safely',
+        'type' => 'style',
+        'explanation' => 'Clearer.',
+        'start' => 999,
+        'end' => 1003,
+    ], $emojiText);
+
+    expect($emojiCorrection)->not->toBeNull()
+        ->and($emojiCorrection->start)->toBe(8)
+        ->and($emojiCorrection->end)->toBe(12);
 });
 
-test('it places an accented original correctly', function () {
+test('it places an accented original correctly in UTF-16 code units', function () {
     $text = 'Le café est chaud.';
 
     $correction = TextCorrection::fromArray([
@@ -136,7 +151,8 @@ test('it places an accented original correctly', function () {
     ], $text);
 
     expect($correction)->not->toBeNull()
-        ->and(substr($text, $correction->start, $correction->end - $correction->start))->toBe('café');
+        ->and($correction->start)->toBe(3)
+        ->and($correction->end)->toBe(7);
 });
 
 /*

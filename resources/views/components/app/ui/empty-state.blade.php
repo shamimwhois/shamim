@@ -20,16 +20,16 @@
 @endphp
 
 <div {{ $attributes->merge(['class' => 'sui-empty rounded-xl border border-dashed border-sui-border bg-sui-well']) }}>
-    <div class="grid size-11 place-items-center rounded-md border border-sui-hairline bg-sui-surface text-ink-400 dark:text-ink-500">
+    <div class="mx-auto grid size-11 place-items-center rounded-md border border-sui-hairline bg-sui-surface text-sui-muted">
         <flux:icon :name="$icon" class="size-5" />
     </div>
 
-    <p class="mt-4 text-base font-semibold tracking-tight text-ink-900 dark:text-ink-50">
+    <p class="mt-4 text-base font-semibold tracking-tight text-sui-ink">
         {{ $title }}
     </p>
 
     @if ($description)
-        <p class="mt-1.5 max-w-sm text-sm leading-normal text-ink-500 dark:text-ink-400">
+        <p class="mx-auto mt-1.5 max-w-sm text-sm leading-normal text-sui-muted">
             {{ $description }}
         </p>
     @endif

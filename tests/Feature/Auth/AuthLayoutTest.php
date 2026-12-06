@@ -81,7 +81,7 @@ test('the login screen states the account capabilities it unlocks', function () 
     // The editorial panel is lg-only in the markup but always present in the
     // DOM, so its content is assertable regardless of viewport.
     $response->assertOk()
-        ->assertSee('Role-scoped dashboard', escape: false);
+        ->assertSee('Role-scoped consoles', escape: false);
 });
 
 test('the two factor challenge renders both input modes in one form', function () {

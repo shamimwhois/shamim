@@ -9,4 +9,4 @@
      */
 @endphp
 
-<x-app.ui.nav-crumb :label="__('Administration')" />
+<x-app.ui.nav-crumb :label="__('Admin Console')" />

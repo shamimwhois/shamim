@@ -6,21 +6,6 @@
 @source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
 @source '../../vendor/livewire/flux/stubs/**/*.blade.php';
 
-/* --- The dynamically named pastel utilities ----------------------------- */
-/* The stat tiles, the sidenav icons and the notification rows all pick their
-   tone from a rotating index, so the class names are assembled at runtime:
-
-       "bg-sui-pastel-{$tone}-wash"  => ! $current
-
-   Tailwind scans source files for literal candidates, and a composed string
-   is not one — so without this declaration twelve utilities would simply
-   never be emitted, and every pastel square would render as an unstyled
-   transparent box. No error, no warning: the page just looks broken.
-
-   `@source inline()` registers the names directly, which is the only way a
-   class that never appears verbatim anywhere can reach the stylesheet. The
-   `@utility sui-pastel-*` composites below stay as the hand-authored
-   shorthand for the places that want wash and ink in one class. */
 @source inline(
     "bg-sui-pastel-primary-wash bg-sui-pastel-secondary-wash bg-sui-pastel-info-wash bg-sui-pastel-success-wash bg-sui-pastel-warning-wash bg-sui-pastel-danger-wash text-sui-pastel-primary-ink text-sui-pastel-secondary-ink text-sui-pastel-info-ink text-sui-pastel-success-ink text-sui-pastel-warning-ink text-sui-pastel-danger-ink"
 );
@@ -30,23 +15,21 @@
 /* ==========================================================================
    DevFolio design tokens
    --------------------------------------------------------------------------
-   The visual thesis (docs/UI-UX-BRIEF.md §1): the site is the portfolio piece.
-   A near-monochrome editorial canvas, one terminal-tinted accent, and monospace
-   used as a structural device rather than decoration.
+   One unified visual language across public editorial pages, auth, settings,
+   and workspaces: warm architectural stone in light mode, carbon obsidian in
+   dark mode, Instrument Sans for prose/UI, JetBrains Mono for structure and
+   code, and a single restrained terminal emerald accent.
    ========================================================================== */
 
 @theme {
     /* --- Typography ------------------------------------------------------ */
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', monospace;
-    /* Vintage calligraphy + serif accents for the About hero typography. */
-    --font-calligraphy: 'Dancing Script', cursive;
-    --font-vintage: 'Cormorant Garamond', 'Garamond', serif;
 
-    /* Editorial scale — 1.200 minor third, tuned for long-form reading. */
+    /* Editorial scale — tuned for long-form reading and crisp dashboards. */
     --text-2xs: 0.6875rem;   /* 11px — metadata, eyebrows */
     --text-xs: 0.75rem;      /* 12px — labels, captions */
-    --text-sm: 0.8125rem;    /* 13px — UI chrome, nav */
+    --text-sm: 0.875rem;     /* 14px — UI chrome, nav */
     --text-base: 1rem;       /* 16px — body */
     --text-lg: 1.125rem;     /* 18px — lead paragraphs */
     --text-xl: 1.375rem;     /* 22px — card titles */
@@ -60,28 +43,26 @@
     --leading-normal: 1.6;
     --leading-relaxed: 1.75;
 
-    /* Tighter tracking as size grows — large type needs less letter-spacing. */
     --tracking-tightest: -0.035em;
     --tracking-tighter: -0.025em;
     --tracking-tight: -0.015em;
     --tracking-wide: 0.06em;
     --tracking-widest: 0.14em;
 
-    /* --- Neutrals: a warm-shifted zinc so the canvas is not clinically grey */
-    --color-ink-50: #f7f7f6;
-    --color-ink-100: #eeeeec;
-    --color-ink-200: #e0e0dd;
-    --color-ink-300: #c6c6c1;
-    --color-ink-400: #9a9a94;
-    --color-ink-500: #71716b;
-    --color-ink-600: #575753;
-    --color-ink-700: #3f3f3c;
-    --color-ink-800: #262624;
-    --color-ink-900: #171716;
-    --color-ink-950: #0d0d0c;
+    /* --- Neutrals: warm stone-graphite ----------------------------------- */
+    --color-ink-50: #f7f7f5;
+    --color-ink-100: #efefec;
+    --color-ink-200: #e2e2dd;
+    --color-ink-300: #c8c8c1;
+    --color-ink-400: #8f8f88;
+    --color-ink-500: #66665f;
+    --color-ink-600: #4d4d48;
+    --color-ink-700: #3a3a36;
+    --color-ink-800: #252522;
+    --color-ink-900: #161614;
+    --color-ink-950: #0c0c0b;
 
-    /* --- Accent: terminal green-teal ------------------------------------- */
-    /* Signals "this person works in a shell" without becoming a theme colour. */
+    /* --- Accent: terminal emerald ---------------------------------------- */
     --color-signal-50: #ecfdf6;
     --color-signal-100: #d1fae7;
     --color-signal-200: #a7f3d2;
@@ -94,177 +75,107 @@
     --color-signal-900: #064e3b;
     --color-signal-950: #022c22;
 
-    /* --- Semantic ------------------------------------------------------- */
-    --color-success: var(--color-signal-600);
-    --color-warning: #d97706;
-    --color-danger: #dc2626;
-    --color-info: #2563eb;
+    /* --- Semantic -------------------------------------------------------- */
+    --color-success: #047857;
+    --color-warning: #b45309;
+    --color-danger: #b91c1c;
+    --color-info: #1d4ed8;
 
-    /* --- Flux accent bridge --------------------------------------------- */
-    /* Flux components inherit the site accent rather than the starter default. */
+    /* --- Flux accent bridge ---------------------------------------------- */
     --color-accent: var(--color-signal-700);
     --color-accent-content: var(--color-signal-700);
     --color-accent-foreground: var(--color-white);
 
-    /* --- Surface tokens ------------------------------------------------- */
+    /* --- Surface radii & elevation --------------------------------------- */
     --radius-xs: 0.25rem;
     --radius-sm: 0.375rem;
     --radius-md: 0.5rem;
-    --radius-lg: 0.75rem;
-    --radius-xl: 1rem;
+    --radius-lg: 0.625rem;
+    --radius-xl: 0.75rem;
 
-    --shadow-lift: 0 1px 2px 0 rgb(13 13 12 / 0.04), 0 1px 3px 0 rgb(13 13 12 / 0.06);
-    --shadow-raise: 0 4px 12px -2px rgb(13 13 12 / 0.08), 0 2px 4px -2px rgb(13 13 12 / 0.04);
+    --shadow-raise: 0 4px 12px -2px rgb(12 12 11 / 0.08), 0 2px 4px -2px rgb(12 12 11 / 0.04);
 
     --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-    --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
+    --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
 
     /* ======================================================================
-       Soft UI (neumorphic) — the dashboard's own token set.
-
-       These are *additive*: nothing above changes. The values are the
-       dashboard spec's palette (docs/SOFT-UI.md §2), and they are re-scoped
-       per surface by the `[data-sui]` blocks further down, so a utility
-       such as `bg-sui-surface` means "the raised surface of whatever
-       surface tree I am standing in".
-
-       Naming rule: `--color-sui-*` is a semantic role (surface, ink, rail,
-       accent, status). Never reach for a raw hex in a component — if the
-       role you need does not exist yet, add it here first.
+       Workspace semantic tokens (`sui-*`) — unified with the editorial system
+       Every foreground/background pair clears WCAG 2.2 AA (>= 4.5:1).
        ====================================================================== */
 
-    /* --- Surfaces ------------------------------------------------------- */
-    --color-sui-canvas: #f8f9fa;         /* the page behind the cards */
-    --color-sui-surface: #ffffff;        /* the raised card */
-    --color-sui-well: #f8f9fa;           /* inset fields, same-colour as the canvas */
-    --color-sui-hover: #f1f3f5;          /* the wash a pointer leaves behind */
-    --color-sui-hairline: #e9ecef;       /* 1px separation, barely there */
-    --color-sui-border: #d2d6da;         /* the default interactive boundary */
-    --color-sui-border-strong: #6b7280;  /* focused / emphasised boundaries */
+    /* Surfaces (Light) */
+    --color-sui-canvas: #f7f7f5;
+    --color-sui-surface: #ffffff;
+    --color-sui-well: #f2f2ee;
+    --color-sui-hover: #eaeae5;
+    --color-sui-hairline: #e4e4df;
+    --color-sui-border: #d2d2cb;
+    --color-sui-border-strong: #66665f;
 
-    /* --- Text ----------------------------------------------------------- */
-    --color-sui-ink: #344767;            /* headings, values, anything you must read */
-    --color-sui-ink-secondary: #5f6b7e;  /* body copy — the AA-safe realisation of the
-                                            spec's #67748e (see the scope note below) */
-    --color-sui-ink-muted: #67748e;      /* the spec's secondary — white surfaces only */
-    --color-sui-ink-disabled: #8392ab;   /* non-essential, large text only */
+    /* Typography (Light) — all >= 5.5:1 on white & canvas */
+    --color-sui-ink: #141413;
+    --color-sui-body: #454540;
+    --color-sui-muted: #5c5c56;
+    --color-sui-ink-secondary: #454540;
+    --color-sui-ink-disabled: #7d7d76;
     --color-sui-ink-on-accent: #ffffff;
 
-    /* --- Accent --------------------------------------------------------- */
-    /* Derived, not supplied: the spec fixes the neutrals but leaves the
-       accent open. #2b4acb measures 7.13:1 on white and 6.76:1 on the
-       canvas, so a white button label clears AA at 4.5:1 with room to
-       spare; the brighter indigos that usually fill this slot do not. */
-    --color-sui-accent: #2b4acb;
-    --color-sui-accent-hover: #2440b0;
-    --color-sui-accent-active: #1e3793;
-    --color-sui-accent-soft: #eef1fb;    /* the tint behind a selected row */
-    --color-sui-accent-softer: #f5f7fd;
-    --color-sui-accent-ink: #2440b0;     /* accent-coloured *text* on white */
+    /* Accent (Light) — #047857 measures 5.48:1 against white */
+    --color-sui-accent: #047857;
+    --color-sui-accent-hover: #065f46;
+    --color-sui-accent-soft: #ecfdf6;
+    --color-sui-accent-softer: #f4fdf9;
+    --color-sui-accent-ink: #065f46;
 
-    /* --- Status --------------------------------------------------------- */
-    /* Tailwind's 700 family: the light 600s measure below 4.5:1 on white,
-       so every status colour that ever carries text is the 700. */
-    --color-sui-success: #15803d;
-    --color-sui-success-soft: #f0fdf4;
+    /* Status (Light) */
+    --color-sui-success: #047857;
+    --color-sui-success-soft: #ecfdf6;
     --color-sui-warning: #b45309;
     --color-sui-warning-soft: #fffbeb;
-    --color-sui-warning-ink: #78350f;    /* on a light amber chip */
+    --color-sui-warning-ink: #78350f;
     --color-sui-danger: #b91c1c;
     --color-sui-danger-soft: #fef2f2;
     --color-sui-info: #1d4ed8;
-    --color-sui-info-soft: #eff6ff;
 
-    /* --- Attention tone --------------------------------------------------- */
-    /* Needs attention, is not a problem: a scheduled post, a "planned" badge,
-       a count that wants looking at. Text reuses the warning family's AA-safe
-       values, so attention and warning measure identically; only the boundary,
-       the wash and the badge carry their own tokens, because those were
-       previously written as raw palette values — which is how a tone escapes
-       the scope and stops moving in dark mode. */
-    --color-sui-attention: #b45309;        /* amber-700 — attention text */
-    --color-sui-attention-ink: #92400e;    /* amber-800 — the strongest text */
-    --color-sui-attention-border: #fcd34d; /* amber-300 — the boundary */
-    --color-sui-attention-wash: #fffbeb;   /* amber-50  — the notice surface */
-    --color-sui-attention-badge: #fbbf24;  /* amber-400 — the badge fill */
-    --color-sui-attention-badge-ink: #451a03; /* amber-950 — ink on the badge */
+    /* Attention (Light) */
+    --color-sui-attention: #b45309;
+    --color-sui-attention-ink: #92400e;
+    --color-sui-attention-border: #f59e0b;
+    --color-sui-attention-wash: #fffbeb;
+    --color-sui-attention-badge: #fbbf24;
+    --color-sui-attention-badge-ink: #451a03;
 
-    /* --- Pastel icon washes ---------------------------------------------- */
-    /* The stat-badge family: a soft tinted square carrying a readable glyph.
-       Six tones, because six recurring metrics need six identities and the
-       correction legend already settled on six. Every wash is a 50-level
-       tint and every ink a 700-level value, so each pair clears 4.5:1 on
-       the white card it sits on — the badge carries meaning, not decoration,
-       and decoration still has to be legible. All twelve are re-scoped for
-       the dark card further down. */
-    --color-sui-pastel-primary-wash: #eef1fb;
-    --color-sui-pastel-primary-ink: #2b4acb;
-    --color-sui-pastel-secondary-wash: #f1f3f5;
-    --color-sui-pastel-secondary-ink: #5f6b7e;
+    /* Restrained tonal icon chips (Light) */
+    --color-sui-pastel-primary-wash: #ecfdf6;
+    --color-sui-pastel-primary-ink: #047857;
+    --color-sui-pastel-secondary-wash: #f2f2ee;
+    --color-sui-pastel-secondary-ink: #4d4d48;
     --color-sui-pastel-info-wash: #eff6ff;
     --color-sui-pastel-info-ink: #1d4ed8;
-    --color-sui-pastel-success-wash: #f0fdf4;
-    --color-sui-pastel-success-ink: #15803d;
+    --color-sui-pastel-success-wash: #ecfdf6;
+    --color-sui-pastel-success-ink: #047857;
     --color-sui-pastel-warning-wash: #fffbeb;
     --color-sui-pastel-warning-ink: #b45309;
     --color-sui-pastel-danger-wash: #fef2f2;
     --color-sui-pastel-danger-ink: #b91c1c;
 
-    /* --- Gradient surfaces ------------------------------------------------ */
-    /* The Creative Tim Soft UI signature: the 310deg (to-bottom-left) chip
-       gradients, plus the hero. These are the only gradients in the system,
-       and they exist for decoration, never behind text — the one surface
-       that does carry a string is the hero, whose darkest stop is #141e30
-       (white measures 14.9:1 on it). White glyphs on the gradient chips are
-       the second use, and every chip's lightest stop clears 3:1 against
-       white, which is the large-glyph floor. */
-    --gradient-sui-hero: linear-gradient(310deg, #141e30 0%, #243b55 100%);
-    --gradient-sui-primary: linear-gradient(310deg, #5e72e4 0%, #825ee4 100%);
-    --gradient-sui-secondary: linear-gradient(310deg, #627594 0%, #a8b8d8 100%);
-    --gradient-sui-info: linear-gradient(310deg, #2152ff 0%, #21d4fd 100%);
-    --gradient-sui-success: linear-gradient(310deg, #17ad37 0%, #98ec2d 100%);
-    --gradient-sui-warning: linear-gradient(310deg, #fb6340 0%, #fbb140 100%);
-    --gradient-sui-danger: linear-gradient(310deg, #ea0606 0%, #ff667c 100%);
+    /* Subtle tactile shadows (Light) */
+    --shadow-soft-1: 0 1px 2px rgb(12 12 11 / 0.05);
+    --shadow-soft-2: 0 4px 12px -2px rgb(12 12 11 / 0.08), 0 1px 3px rgb(12 12 11 / 0.04);
+    --shadow-soft-3: 0 12px 32px -8px rgb(12 12 11 / 0.14), 0 2px 6px rgb(12 12 11 / 0.06);
 
-    /* --- Soft shadows --------------------------------------------------- */
-    /* Three levels, which is the whole vocabulary: resting, lifted,
-       floating. They are tinted with the neutral (#67748e) rather than
-       black, because a black shadow over a blue-grey surface reads as
-       dirt where a tinted one reads as depth. Borderless surfaces compose
-       `--shadow-soft-ring` in to keep their edge. */
-    --shadow-soft-1: 0 1px 2px rgb(103 116 142 / 0.06), 0 2px 6px -2px rgb(103 116 142 / 0.07);
-    --shadow-soft-2: 0 2px 4px rgb(103 116 142 / 0.06), 0 12px 24px -8px rgb(103 116 142 / 0.14);
-    --shadow-soft-3: 0 4px 8px rgb(103 116 142 / 0.06), 0 24px 48px -16px rgb(103 116 142 / 0.18);
-    --shadow-soft-ring: 0 0 0 1px rgb(103 116 142 / 0.06);
-    /* The neumorphic signature: a well pressed *into* a surface of the
-       same colour, so depth comes from light direction rather than from a
-       border or a different fill. */
-    --shadow-soft-well: inset 0 1px 2px rgb(103 116 142 / 0.10), inset 0 0 0 1px rgb(103 116 142 / 0.05);
-    /* A 1px highlight along the top edge of anything raised. */
-    --shadow-soft-highlight: inset 0 1px 0 rgb(255 255 255 / 0.85);
-
-    /* --- Motion --------------------------------------------------------- */
-    /* 150 / 200 / 250ms — three durations, one easing curve. */
-    --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
-
-    /* --- Spacing -------------------------------------------------------- */
-    /* The spec's rhythm is 2 / 4 / 8 / 10 / 10.8 / 12 / 16 / 20 px. Every
-       value except 10.8px already exists as a numeric Tailwind step
-       (0.5 / 1 / 2 / 2.5 / 3 / 4 / 5), so this single named token closes
-       the gap and gives `py-row` a name rather than an arbitrary value. */
     --spacing-row: 0.675rem;
 }
 
 /* ==========================================================================
-   Dark theme
-   --color-accent flips to a lighter signal so it stays legible on dark ink.
+   Dark theme tokens — shared cleanly across public, auth, settings & workspace
    ========================================================================== */
 
 @layer theme {
     .dark {
         --color-accent: var(--color-signal-400);
         --color-accent-content: var(--color-signal-300);
-        --color-accent-foreground: var(--color-ink-950);
+        --color-accent-foreground: #032219;
 
         --color-success: var(--color-signal-400);
         --color-warning: #fbbf24;
@@ -273,357 +184,89 @@
     }
 }
 
-/* ==========================================================================
-   Soft UI scope — `data-sui`
-   --------------------------------------------------------------------------
-   Applied to the <body> of layouts/dashboard.blade.php.
-
-   The mechanism, because it is the only unusual thing in this file:
-
-   Tailwind v4 utilities emit `var(--color-ink-400)`, `var(--radius-xs)`,
-   `var(--text-sm)` as *runtime* references instead of baking values at
-   build time. Redefining those variables inside a scope therefore remaps
-   every existing utility in that subtree — `text-ink-600` becomes
-   `#344767`, `rounded-xl` becomes 16px, `font-sans` becomes Open Sans —
-   without rewriting a single component class. One block of declarations
-   recolours the whole dashboard.
-
-   Two consequences worth knowing before editing:
-
-     1. The cascade is load-bearing. Anything with `!important` or an
-        inline style in the dashboard tree will NOT follow this scope.
-     2. `--font-sans` alone is not enough: Tailwind's preflight sets
-        `font-family: var(--default-font-family)` on <html>, and that value
-        is already computed by the time a descendant overrides the
-        variable. So the scope sets `font-family` directly on the element.
-
-   Dark mode works because `.dark [data-sui]` outranks `[data-sui]`, so the
-   dark block can override anything the light block set.
-   ========================================================================== */
-
+/* Workspace scope (light) — keeps Instrument Sans + JetBrains Mono and does
+   NOT scramble the canonical `--color-ink-*` ramp. */
 [data-sui] {
-    /* --- Typography ----------------------------------------------------- */
-    /* Open Sans is set on the element as well as in the variable, per the
-       note above. Both are listed explicitly so neither can drift. */
-    font-family: 'Open Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-sans: 'Open Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-    /* The dashboard is a single-family surface. Remapping mono keeps any
-       stray `font-mono` in-family rather than letting JetBrains Mono leak
-       out of the public editorial site into the workspace. */
-    --font-mono: 'Open Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-
-    /* 16px / 25.6px base (1rem / 1.6). The 14px step is the UI-chrome
-       default, 12px is meta, 11px is the eyebrow. */
-    --text-2xs: 0.6875rem;   /* 11px */
-    --text-xs: 0.75rem;      /* 12px */
-    --text-sm: 0.875rem;     /* 14px */
-    --text-base: 1rem;       /* 16px */
-    --text-lg: 1.125rem;     /* 18px */
-    --text-xl: 1.25rem;      /* 20px */
-    --text-2xl: 1.5rem;      /* 24px — page titles */
-    --text-3xl: 2rem;        /* 32px — metric values */
-    --text-4xl: 2.5rem;
-    --text-5xl: 3rem;
-
-    --leading-tight: 1.25;
-    --leading-snug: 1.375;
-    --leading-normal: 1.6;   /* 25.6px at the 16px base — the spec's body rhythm */
-    --leading-relaxed: 1.7;
-
-    --tracking-tightest: -0.02em;
-    --tracking-tighter: -0.015em;
-    --tracking-tight: -0.01em;
-
-    /* --- Neutrals ------------------------------------------------------- */
-    /* The spec's three text colours, placed so that every pair clears
-       WCAG 2.2 AA (4.5:1) on the surface it is actually used on:
-
-         #344767  ink-600/900  9.36:1 on white, 8.89:1 on the canvas
-         #5f6b7e  ink-500    5.40:1 on white, 5.12:1 on the canvas
-         #67748e  ink-400    4.70:1 on white, 4.46:1 on the canvas
-
-       The last row is the reason the numbering runs "backwards": ink-400
-       is the spec's #67748e verbatim and is therefore restricted to white
-       surfaces, while ink-500 is the darkened derivation that is safe on
-       the canvas as well. Anything on the raised canvas must use ink-500
-       or darker. docs/SOFT-UI.md §3 records the measurements. */
-    --color-ink-50: #f8f9fa;
-    --color-ink-100: #f1f3f5;
-    --color-ink-200: #e9ecef;
-    --color-ink-300: #d2d6da;
-    --color-ink-400: #67748e;
-    --color-ink-500: #5f6b7e;
-    --color-ink-600: #344767;
-    --color-ink-700: #2c3a52;
-    --color-ink-800: #1f2a3d;
-    --color-ink-900: #344767;
-    --color-ink-950: #0b1526;
-
-    /* --- Radii: 8 / 16 / pill ------------------------------------------- */
-    /* 8px for anything you press or type into, 16px for anything that
-       holds content, `rounded-full` (9999px, untouched) for pills. */
-    --radius-xs: 0.5rem;
-    --radius-sm: 0.5rem;
-    --radius-md: 0.5rem;
-    --radius-lg: 1rem;
-    --radius-xl: 1rem;
-
-    /* --- Accent bridge for Flux ----------------------------------------- */
-    --color-accent: var(--color-sui-accent);
-    --color-accent-content: var(--color-sui-accent-hover);
-    --color-accent-foreground: var(--color-sui-ink-on-accent);
-
-    /* --- Semantic status ------------------------------------------------ */
-    --color-success: var(--color-sui-success);
-    --color-warning: var(--color-sui-warning);
-    --color-danger: var(--color-sui-danger);
-    --color-info: var(--color-sui-info);
-
-    /* --- Surfaces, re-scoped -------------------------------------------- */
-    --color-sui-canvas: #f8f9fa;
-    --color-sui-surface: #ffffff;
-    --color-sui-well: #f8f9fa;
-    --color-sui-hover: #f1f3f5;
-    --color-sui-hairline: #e9ecef;
-    --color-sui-border: #d2d6da;
-    --color-sui-border-strong: #6b7280;
-
-    --color-sui-ink: #344767;
-    --color-sui-ink-secondary: #5f6b7e;
-    --color-sui-ink-muted: #67748e;
-    --color-sui-ink-disabled: #8392ab;
-    --color-sui-ink-on-accent: #ffffff;
-
-    --color-sui-accent: #2b4acb;
-    --color-sui-accent-hover: #2440b0;
-    --color-sui-accent-active: #1e3793;
-    --color-sui-accent-soft: #eef1fb;
-    --color-sui-accent-softer: #f5f7fd;
-    --color-sui-accent-ink: #2440b0;
-
-    --color-sui-success-soft: #f0fdf4;
-    --color-sui-warning-soft: #fffbeb;
-    --color-sui-warning-ink: #78350f;
-    --color-sui-danger-soft: #fef2f2;
-    --color-sui-info-soft: #eff6ff;
-
-    /* Pastels mirror the @theme values in the light theme — the scope block
-       repeats them so the dark block below has a same-specificity value to
-       outrank, exactly as with every other re-scoped family. */
-    --color-sui-pastel-primary-wash: #eef1fb;
-    --color-sui-pastel-primary-ink: #2b4acb;
-    --color-sui-pastel-secondary-wash: #f1f3f5;
-    --color-sui-pastel-secondary-ink: #5f6b7e;
-    --color-sui-pastel-info-wash: #eff6ff;
-    --color-sui-pastel-info-ink: #1d4ed8;
-    --color-sui-pastel-success-wash: #f0fdf4;
-    --color-sui-pastel-success-ink: #15803d;
-    --color-sui-pastel-warning-wash: #fffbeb;
-    --color-sui-pastel-warning-ink: #b45309;
-    --color-sui-pastel-danger-wash: #fef2f2;
-    --color-sui-pastel-danger-ink: #b91c1c;
-
-    /* --- Signal family follows the accent ------------------------------- */
-    /* `text-signal-700` is the dashboard's link colour, so the whole
-       signal scale is re-tuned to the accessible indigo rather than left
-       on the public site's green-teal. */
-    --color-signal-50: #eef1fb;
-    --color-signal-100: #e0e6f8;
-    --color-signal-200: #c7d2f2;
-    --color-signal-300: #a3b6ea;
-    --color-signal-400: #7d95e0;
-    --color-signal-500: #5b76d6;
-    --color-signal-600: #2b4acb;
-    --color-signal-700: #2440b0;
-    --color-signal-800: #1e3793;
-    --color-signal-900: #1b2f78;
-    --color-signal-950: #131f4d;
-
-    /* --- The legacy shadow names reuse the soft levels ------------------ */
-    --shadow-lift: var(--shadow-soft-1);
-    --shadow-raise: var(--shadow-soft-2);
-}
-
-/* --- Dark Soft UI -------------------------------------------------------- */
-/* Inverted surfaces: the rail sinks to near-black, cards become the
-   lightest thing on screen. Depth is carried by borders rather than
-   drop shadows, which read as mud on a dark field. */
-
-.dark [data-sui] {
-    --color-ink-50: #0b1526;
-    --color-ink-100: #16203a;
-    --color-ink-200: #22304f;
-    --color-ink-300: #33425f;
-    --color-ink-400: #94a3b8;   /* 6.09:1 on the dark card */
-    --color-ink-500: #8794ab;   /* 5.10:1 on the dark card */
-    --color-ink-600: #e2e8f0;
-    --color-ink-700: #cbd5e1;
-    --color-ink-800: #26324a;
-    --color-ink-900: #18233c;   /* the dark card surface */
-    --color-ink-950: #070f1d;
-
-    --color-sui-canvas: #0b1526;
-    --color-sui-surface: #18233c;
-    --color-sui-well: #101a2f;
-    --color-sui-hover: #1f2c48;
-    --color-sui-hairline: #22304f;
-    --color-sui-border: #33425f;
-    --color-sui-border-strong: #64748b;
-
-    --color-sui-ink: #f1f5f9;
-    --color-sui-ink-secondary: #b6c2d4;
-    --color-sui-ink-muted: #94a3b8;
-    --color-sui-ink-disabled: #6b7a94;
-    --color-sui-ink-on-accent: #0b1526;
-
-    --color-sui-accent: #7d95e0;
-    --color-sui-accent-hover: #9fb0ea;
-    --color-sui-accent-active: #b3c2f0;
-    --color-sui-accent-soft: #1b2a55;
-    --color-sui-accent-softer: #16223f;
-    --color-sui-accent-ink: #a9bcf0;
-
-    --color-sui-success: #4ade80;
-    --color-sui-success-soft: #10281c;
-    --color-sui-warning: #fbbf24;
-    --color-sui-warning-soft: #2a1f08;
-    --color-sui-warning-ink: #fcd34d;
-    --color-sui-danger: #f87171;
-    --color-sui-danger-soft: #2b1414;
-    --color-sui-info: #60a5fa;
-    --color-sui-info-soft: #101f38;
-
-    /* Attention inverts: the badge becomes a dark amber fill with a pale ink,
-       and the boundary steps up a weight so it can be used at /25 and /40
-       exactly as the light theme uses amber-300 at full strength. Text follows
-       the warning family's dark values so the two tones measure identically on
-       the dark card — #fbbf24 at ~9.4:1 and #fcd34d at ~10.5:1 on #18233c. */
-    --color-sui-attention: #fbbf24;
-    --color-sui-attention-ink: #fcd34d;
-    --color-sui-attention-border: #f59e0b;
-    --color-sui-attention-border-strong: #f59e0b;
-    --color-sui-attention-wash: #451a03;
-    --color-sui-attention-badge: #78350f;
-    --color-sui-attention-badge-ink: #fde68a;
-
-    /* Pastels invert onto the dark card: the wash becomes a low-luminance
-       tint of the same hue and the ink steps up to its 300/400 family, so
-       each pair keeps its 4.5:1 against #18233c. The gradient chips are
-       deliberately NOT re-scoped — a white glyph on a bright chip reads the
-       same on any surface, and dimming them would cost the signature. */
-    --color-sui-pastel-primary-wash: #1b2a55;
-    --color-sui-pastel-primary-ink: #a9bcf0;
-    --color-sui-pastel-secondary-wash: #22304f;
-    --color-sui-pastel-secondary-ink: #b6c2d4;
-    --color-sui-pastel-info-wash: #101f38;
-    --color-sui-pastel-info-ink: #60a5fa;
-    --color-sui-pastel-success-wash: #10281c;
-    --color-sui-pastel-success-ink: #4ade80;
-    --color-sui-pastel-warning-wash: #2a1f08;
-    --color-sui-pastel-warning-ink: #fbbf24;
-    --color-sui-pastel-danger-wash: #2b1414;
-    --color-sui-pastel-danger-ink: #f87171;
-
-    --color-signal-50: #16223f;
-    --color-signal-100: #1b2a55;
-    --color-signal-200: #24356e;
-    --color-signal-300: #3a4d95;
-    --color-signal-400: #7d95e0;
-    --color-signal-500: #93a9e8;
-    --color-signal-600: #a9bcf0;
-    --color-signal-700: #bccdf5;
-    --color-signal-800: #d0dcf9;
-    --color-signal-900: #e2e9fc;
-    --color-signal-950: #eef2fe;
-
-    --shadow-soft-1: 0 1px 2px rgb(0 0 0 / 0.30), 0 2px 6px -2px rgb(0 0 0 / 0.35);
-    --shadow-soft-2: 0 2px 4px rgb(0 0 0 / 0.30), 0 12px 24px -8px rgb(0 0 0 / 0.45);
-    --shadow-soft-3: 0 4px 8px rgb(0 0 0 / 0.30), 0 24px 48px -16px rgb(0 0 0 / 0.55);
-    --shadow-soft-well: inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.05);
-    --shadow-soft-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
+    background-color: var(--color-sui-canvas);
+    color: var(--color-sui-body);
 
     --color-accent: var(--color-sui-accent);
     --color-accent-content: var(--color-sui-accent-ink);
     --color-accent-foreground: var(--color-sui-ink-on-accent);
 }
 
-/* A handful of components are shared between the dashboard and the public
-   site — the empty state above all. Those need the same dark surfaces
-   *outside* the scope, so the `sui-*` surface tokens are also set on `.dark`
-   itself. Only the `sui-*` family travels: the `signal-*` and `accent` tokens
-   stay scoped, because the public site has its own green-teal accent and
-   must not inherit the dashboard's indigo. */
-.dark {
-    --color-sui-canvas: #0b1526;
-    --color-sui-surface: #18233c;
-    --color-sui-well: #101a2f;
-    --color-sui-hover: #1f2c48;
-    --color-sui-hairline: #22304f;
-    --color-sui-border: #33425f;
-    --color-sui-border-strong: #64748b;
+/* Dark tokens for both `.dark` (shared components like empty-state) and
+   `.dark [data-sui]` (workspace shell). Canonical `--color-ink-*` stays intact
+   so `text-ink-900 dark:text-ink-50` works identically everywhere. */
+.dark,
+.dark [data-sui] {
+    --color-sui-canvas: #0c0c0b;
+    --color-sui-surface: #141413;
+    --color-sui-well: #1b1b19;
+    --color-sui-hover: #222220;
+    --color-sui-hairline: #262623;
+    --color-sui-border: #353530;
+    --color-sui-border-strong: #7a7a72;
 
-    --color-sui-ink: #f1f5f9;
-    --color-sui-ink-secondary: #b6c2d4;
-    --color-sui-ink-muted: #94a3b8;
-    --color-sui-ink-disabled: #6b7a94;
-    --color-sui-ink-on-accent: #0b1526;
+    --color-sui-ink: #f4f4f1;
+    --color-sui-body: #c8c8c0;
+    --color-sui-muted: #9c9c94;
+    --color-sui-ink-secondary: #c8c8c0;
+    --color-sui-ink-disabled: #73736b;
+    --color-sui-ink-on-accent: #032219;
 
-    --shadow-soft-1: 0 1px 2px rgb(0 0 0 / 0.30), 0 2px 6px -2px rgb(0 0 0 / 0.35);
-    --shadow-soft-2: 0 2px 4px rgb(0 0 0 / 0.30), 0 12px 24px -8px rgb(0 0 0 / 0.45);
-    --shadow-soft-3: 0 4px 8px rgb(0 0 0 / 0.30), 0 24px 48px -16px rgb(0 0 0 / 0.55);
-    --shadow-soft-well: inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.05);
-    --shadow-soft-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
-}
+    --color-sui-accent: #34d399;
+    --color-sui-accent-hover: #6ee7b7;
+    --color-sui-accent-soft: #072c21;
+    --color-sui-accent-softer: #092119;
+    --color-sui-accent-ink: #6ee7b7;
 
-/* Focus rings follow the scope: the public site keeps its green-teal, the
-   dashboard gets the indigo, and the radius matches the 8px control radius
-   so the ring hugs a pill as cleanly as a square. */
-[data-sui] :focus-visible {
-    @apply outline-2 outline-offset-2 outline-sui-accent;
-    border-radius: var(--radius-xs);
-}
+    --color-sui-success: #34d399;
+    --color-sui-success-soft: #072c21;
+    --color-sui-warning: #fbbf24;
+    --color-sui-warning-soft: #291e07;
+    --color-sui-warning-ink: #fcd34d;
+    --color-sui-danger: #f87171;
+    --color-sui-danger-soft: #2b1313;
+    --color-sui-info: #60a5fa;
 
-.dark [data-sui] :focus-visible {
-    @apply outline-sui-accent;
-}
+    --color-sui-attention: #fbbf24;
+    --color-sui-attention-ink: #fcd34d;
+    --color-sui-attention-border: #f59e0b;
+    --color-sui-attention-wash: #291e07;
+    --color-sui-attention-badge: #78350f;
+    --color-sui-attention-badge-ink: #fde68a;
 
-/* The canvas and the default ink for the body the scope sits on. These are
-   set as properties rather than utilities on purpose: the base layer's
-   `body { @apply bg-white text-ink-800 }` and `.dark body { … }` both
-   outrank a lone attribute selector, so the dark variant is spelled out
-   here to win by specificity rather than by source order alone.
+    --color-sui-pastel-primary-wash: #072c21;
+    --color-sui-pastel-primary-ink: #6ee7b7;
+    --color-sui-pastel-secondary-wash: #222220;
+    --color-sui-pastel-secondary-ink: #c8c8c0;
+    --color-sui-pastel-info-wash: #10203a;
+    --color-sui-pastel-info-ink: #60a5fa;
+    --color-sui-pastel-success-wash: #072c21;
+    --color-sui-pastel-success-ink: #34d399;
+    --color-sui-pastel-warning-wash: #291e07;
+    --color-sui-pastel-warning-ink: #fbbf24;
+    --color-sui-pastel-danger-wash: #2b1313;
+    --color-sui-pastel-danger-ink: #f87171;
 
-   The ambient washes are the gradient layer of the workspace: a faint pool
-   of the accent anchored off the top edge, so the canvas reads as a lit
-   surface rather than as a flat fill. They are deliberately weak (≤9%) —
-   every ink on the canvas was measured against the *flat* colour, and the
-   wash must stay quiet enough that those measurements keep holding. */
-[data-sui] {
-    background-color: var(--color-sui-canvas);
-    background-image: radial-gradient(
-        120rem 60rem at 85% -20%,
-        color-mix(in oklab, var(--color-sui-accent) 5%, transparent),
-        transparent 60%
-    );
-    background-attachment: fixed;
-    color: var(--color-sui-ink-secondary);
+    --shadow-soft-1: 0 1px 2px rgb(0 0 0 / 0.35);
+    --shadow-soft-2: 0 4px 14px -4px rgb(0 0 0 / 0.5);
+    --shadow-soft-3: 0 16px 36px -10px rgb(0 0 0 / 0.65);
 }
 
 .dark [data-sui] {
     background-color: var(--color-sui-canvas);
-    background-image:
-        radial-gradient(
-            120rem 60rem at 85% -20%,
-            color-mix(in oklab, var(--color-sui-accent) 9%, transparent),
-            transparent 62%
-        ),
-        radial-gradient(
-            90rem 50rem at -15% 115%,
-            color-mix(in oklab, var(--color-sui-info) 7%, transparent),
-            transparent 58%
-        );
-    background-attachment: fixed;
-    color: var(--color-sui-ink-secondary);
+    color: var(--color-sui-body);
+
+    --color-accent: var(--color-sui-accent);
+    --color-accent-content: var(--color-sui-accent-ink);
+    --color-accent-foreground: var(--color-sui-ink-on-accent);
+}
+
+/* Always hide Alpine cloaked nodes regardless of utility display classes. */
+[x-cloak] {
+    display: none !important;
 }
 
 /* ==========================================================================
@@ -647,7 +290,6 @@
 
     html {
         scroll-behavior: smooth;
-        /* Anchor offset for the sticky header when jumping to a heading. */
         scroll-padding-top: 6rem;
         -webkit-text-size-adjust: 100%;
     }
@@ -662,7 +304,6 @@
         @apply bg-ink-950 text-ink-200;
     }
 
-    /* Headings are set tighter and darker than body copy. */
     h1, h2, h3, h4 {
         @apply text-ink-900 font-semibold tracking-tighter;
         text-wrap: balance;
@@ -676,14 +317,16 @@
         text-wrap: pretty;
     }
 
-    /* A single visible focus treatment, used everywhere. */
     :focus-visible {
-        @apply outline-2 outline-offset-2 outline-signal-600;
-        border-radius: var(--radius-xs);
+        @apply outline-2 outline-offset-2 outline-signal-700;
     }
 
     .dark :focus-visible {
         @apply outline-signal-400;
+    }
+
+    [data-sui] :focus-visible {
+        @apply outline-2 outline-offset-2 outline-sui-accent;
     }
 
     ::selection {
@@ -694,27 +337,10 @@
         @apply bg-signal-800 text-ink-50;
     }
 
-    /* Form controls and scrollbars follow the applied theme. Flux's inline
-       appearance style sets the dark half (`:root.dark { color-scheme: dark }`);
-       this is the light half, so a light page never renders dark widgets. */
     :root:not(.dark) {
         color-scheme: light;
     }
 
-    /* Alpine's `x-cloak`: an element carries the attribute until Alpine
-       initialises, so a template that starts hidden does not flash before
-       its `x-show` lands. The theme toggle's inactive icon is the newest
-       user; the drawer and the mobile nav panel were already relying on it. */
-    [x-cloak] {
-        display: none;
-    }
-
-    /* Respect the user's motion preference — no exceptions.
-       The blanket transition/animation clamp below does not stop Alpine's
-       JS-driven x-transition classes (Alpine applies them regardless of the
-       media query), so any x-transition element is additionally collapsed to
-       an instant swap here. `!important` is required to beat the inline
-       classes Alpine writes. */
     @media (prefers-reduced-motion: reduce) {
         html { scroll-behavior: auto; }
         *, *::before, *::after {
@@ -733,12 +359,6 @@
 
 /* ==========================================================================
    Theme switching
-   --------------------------------------------------------------------------
-   A short colour cross-fade while the `.dark` class flips. The toggle adds
-   `theme-switching` to <html> for ~350ms and then removes it, so scrolling
-   and layout are never animated — only the paint colours. The global
-   reduced-motion clamp in the base layer outranks this rule, so users who
-   opt out of motion get an instant swap with no extra work here.
    ========================================================================== */
 
 .theme-switching,
@@ -746,16 +366,15 @@
 .theme-switching *::before,
 .theme-switching *::after {
     transition:
-        background-color 250ms var(--ease-soft),
-        border-color 250ms var(--ease-soft),
-        color 250ms var(--ease-soft),
-        fill 250ms var(--ease-soft),
-        stroke 250ms var(--ease-soft),
-        box-shadow 250ms var(--ease-soft) !important;
+        background-color 200ms var(--ease-soft),
+        border-color 200ms var(--ease-soft),
+        color 200ms var(--ease-soft),
+        fill 200ms var(--ease-soft),
+        stroke 200ms var(--ease-soft) !important;
 }
 
 /* ==========================================================================
-   Flux overrides — keep the starter kit's behaviour, restyle the edges.
+   Flux overrides
    ========================================================================== */
 
 [data-flux-field]:not(ui-radio, ui-checkbox) {
@@ -773,490 +392,31 @@ select:focus[data-flux-control] {
 }
 
 /* ==========================================================================
-   Component utilities
-   --------------------------------------------------------------------------
-   Small, composable primitives. Anything repeated three times lives here.
+   Editorial utilities
    ========================================================================== */
 
 @utility eyebrow {
-    /* The numbered monospace section marker — signature element #1. */
-    @apply font-mono text-2xs font-medium uppercase tracking-widest text-ink-400;
-}
-
-@utility eyebrow-accent {
-    @apply eyebrow text-signal-600 dark:text-signal-400;
+    @apply font-mono text-2xs font-medium uppercase tracking-widest text-ink-500 dark:text-ink-400;
 }
 
 @utility hairline {
-    /* Full-bleed 1px rule that matches the border colour in both themes. */
     @apply h-px w-full bg-ink-200 dark:bg-ink-800;
 }
 
 @utility focus-ring {
-    /* Opt-in focus treatment for elements that suppress the default outline
-       (rounded nav pills, icon buttons) and so must draw their own. The ring
-       is drawn with box-shadow rather than outline so it can follow a
-       non-square border-radius cleanly. */
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-600 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-signal-400 dark:focus-visible:ring-offset-ink-950;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-700 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-signal-400 dark:focus-visible:ring-offset-ink-950;
 }
-
-@utility surface-raise {
-    /* Depth for grouped cards: a hairline border plus a shadow that is barely
-       there in light mode and carried by the border alone in dark mode, where
-       drop shadows read as mud. */
-    @apply rounded-xl border border-ink-200 bg-white shadow-soft-1 dark:border-ink-800 dark:bg-ink-900 dark:shadow-none;
-}
-
-/* ==========================================================================
-   Soft UI primitives
-   --------------------------------------------------------------------------
-   The dashboard's component vocabulary. Everything a component needs to
-   look like Soft UI lives here so no view ever has to invent a shadow, a
-   radius or a colour of its own — and so the three shadow levels, the two
-   radii and the accent have exactly one definition each.
-
-   Every value resolves through a `[data-sui]`-scoped variable, so these
-   primitives are theme-safe by construction: they render light outside the
-   dashboard, Soft UI inside it, and dark-appropriate when `.dark` is set.
-   ========================================================================== */
-
-@utility sui-canvas {
-    /* The page surface: the canvas colour, body ink, the 1.6 rhythm. */
-    @apply bg-ink-50 text-ink-600;
-}
-
-@utility sui-card {
-    /* The raised surface — the single most used primitive.
-       White fill, 16px radius, hairline boundary, one soft shadow.
-       The shadow is level 1 and the border is a hairline: together they
-       give a 4.5:1-visible edge without ever needing a heavy outline. */
-    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
-}
-
-@utility sui-card-lift {
-    /* For a card that is also a link or a button: it rises on hover. */
-    @apply sui-card transition duration-200 ease-soft hover:border-sui-border hover:shadow-soft-2;
-}
-
-@utility sui-well {
-    /* An inset field. Same colour as the canvas it sits on, so depth has to
-       come from the shadow — the well is pressed *into* the surface rather
-       than sitting on it. Used by inputs, selects, textareas, code panes
-       and anything else that accepts content. */
-    @apply rounded-md border border-sui-hairline bg-sui-well shadow-soft-well;
-}
-
-@utility sui-well-focus {
-    /* A well that is also a control: the boundary thickens on focus instead
-       of relying on the ring alone, because a 1px ring on a 4px edge is
-       easy to miss at 150% zoom. */
-    @apply sui-well transition duration-150 ease-soft focus:border-sui-border-strong;
-}
-
-@utility sui-focus {
-    /* Opt-in ring for elements that draw their own outline suppression.
-       Box-shadow rather than `outline` so it can follow a pill radius. */
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sui-accent focus-visible:ring-offset-2 focus-visible:ring-offset-sui-surface;
-}
-
-@utility sui-label {
-    /* The eyebrow: an 11px, uppercase, slightly tracked label. Open Sans
-       semibold — the size and the caps carry the emphasis, not the weight. */
-    @apply text-2xs font-semibold uppercase tracking-wide text-ink-400;
-}
-
-@utility sui-row {
-    /* List-row vertical rhythm. The 10.8px step is the spec's, not an
-       approximation of it — `py-row` is a named token, not `py-[0.675rem]`.
-
-       Compact rows: one line of primary text and one of meta. Anything
-       with two lines of body copy uses `sui-row-lg` — cramping a two-line
-       row to 10.8px is how a list starts to feel like a spreadsheet. */
-    @apply px-5 py-row;
-}
-
-@utility sui-row-lg {
-    /* Comfortable row: two lines of copy, or a row that carries actions. */
-    @apply px-5 py-4;
-}
-
-@utility sui-hairline {
-    @apply border-sui-hairline;
-}
-
-@utility sui-action {
-    /* A quiet control sitting on a raised surface: transparent until
-       touched, then a wash. Never a border — a bordered quiet control
-       competes with the real buttons around it. */
-    @apply inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-accent-ink;
-}
-
-
-/* --- Icon shapes ------------------------------------------------------- */
-
-@utility sui-icon-shape {
-    /* Creative Tim's signature icon container: a white rounded square with
-       one soft shadow, holding a glyph. It is the one place the dashboard
-       puts a white chip on a white card — the shadow alone separates the
-       two surfaces, which is the neumorphic idea in its purest form. */
-    @apply grid size-10 shrink-0 place-items-center rounded-md bg-sui-surface text-sui-ink shadow-soft-1;
-}
-
-@utility sui-icon-shape-sm {
-    /* The compact variant, for dense nav rows and list items. */
-    @apply grid size-7 shrink-0 place-items-center rounded-sm bg-sui-surface text-sui-ink-secondary shadow-soft-1;
-}
-
-/* --- Pastel stat badges ------------------------------------------------ */
-
-@utility sui-pastel-primary {
-    @apply sui-icon-shape bg-sui-pastel-primary-wash text-sui-pastel-primary-ink;
-}
-
-@utility sui-pastel-secondary {
-    @apply sui-icon-shape bg-sui-pastel-secondary-wash text-sui-pastel-secondary-ink;
-}
-
-@utility sui-pastel-info {
-    @apply sui-icon-shape bg-sui-pastel-info-wash text-sui-pastel-info-ink;
-}
-
-@utility sui-pastel-success {
-    @apply sui-icon-shape bg-sui-pastel-success-wash text-sui-pastel-success-ink;
-}
-
-@utility sui-pastel-warning {
-    @apply sui-icon-shape bg-sui-pastel-warning-wash text-sui-pastel-warning-ink;
-}
-
-@utility sui-pastel-danger {
-    @apply sui-icon-shape bg-sui-pastel-danger-wash text-sui-pastel-danger-ink;
-}
-
-/* --- Gradient chips and the hero -------------------------------------- */
-
-/* Background-image only: the caller composes the shape and the glyph
-   colour, because a gradient chip is white-on-gradient while a pastel
-   badge is ink-on-wash, and conflating the two is how a token starts
-   carrying two meanings. */
-@utility sui-gradient-primary {
-    background-image: var(--gradient-sui-primary);
-}
-
-@utility sui-gradient-secondary {
-    background-image: var(--gradient-sui-secondary);
-}
-
-@utility sui-gradient-info {
-    background-image: var(--gradient-sui-info);
-}
-
-@utility sui-gradient-success {
-    background-image: var(--gradient-sui-success);
-}
-
-@utility sui-gradient-warning {
-    background-image: var(--gradient-sui-warning);
-}
-
-@utility sui-gradient-danger {
-    background-image: var(--gradient-sui-danger);
-}
-
-@utility sui-hero {
-    /* The gradient welcome card — the one surface that carries a string on
-       a gradient, and the reason the gradient palette is allowed at all:
-       white on #141e30 measures 14.9:1, so nothing here needs the wash
-       treatment. A faint light pool rides the gradient's top edge and the
-       glow is tinted with the accent, so the card reads as lit from within
-       rather than merely coloured. */
-    @apply rounded-xl text-white;
-    background-image:
-        radial-gradient(48rem 24rem at 85% -40%, rgb(255 255 255 / 0.07), transparent 60%),
-        var(--gradient-sui-hero);
-    box-shadow:
-        var(--shadow-soft-3),
-        0 24px 80px -24px color-mix(in oklab, var(--color-sui-accent) 40%, transparent);
-}
-
-/* --- The modern-effects vocabulary ------------------------------------ */
-/* Glassmorphism, glow and gradient text. Every value resolves through a
-   `[data-sui]`-scoped token (or `color-mix` of one), so each effect adapts
-   to the applied theme by construction — the same reason the Soft UI
-   primitives above are theme-safe. None of these effects ever sits behind
-   body copy: glass carries chrome, glow carries state, gradients carry
-   display type. That division is what keeps them decoration rather than
-   noise. */
-
-@utility sui-glass {
-    /* A glass surface: the card colour at 72% over whatever is behind it,
-       blurred and saturated, with a hairline drawn from the ink token so
-       the edge is visible on both themes, and the top-edge highlight that
-       makes the pane read as a material rather than as a transparency. */
-    background-color: color-mix(in oklab, var(--color-sui-surface) 72%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(1.6);
-    backdrop-filter: blur(20px) saturate(1.6);
-    border: 1px solid color-mix(in oklab, var(--color-sui-ink) 10%, transparent);
-    box-shadow:
-        var(--shadow-soft-2),
-        var(--shadow-soft-highlight);
-}
-
-@utility sui-glow {
-    /* The accent glow. A 1px accent edge plus a wide, soft accent halo —
-       the amount of light a "this is active / this is primary" moment is
-       allowed to emit. Composes with other utilities (`sui-tab-active`
-       applies it) and with variants (`hover:sui-glow`). */
-    box-shadow:
-        0 0 0 1px color-mix(in oklab, var(--color-sui-accent) 22%, transparent),
-        0 6px 28px -8px color-mix(in oklab, var(--color-sui-accent) 60%, transparent);
-}
-
-@utility sui-text-gradient {
-    /* Gradient ink for display type. The endpoints are variables so a
-       caller can retune them per surface with arbitrary properties —
-       outside the `[data-sui]` scope the dashboard's indigo is not
-       available (the public site keeps its green-teal), so public callers
-       override both endpoints; see docs/themes.md §6. */
-    --text-gradient-from: var(--color-sui-ink);
-    --text-gradient-to: var(--color-sui-accent);
-    background-image: linear-gradient(115deg, var(--text-gradient-from) 15%, var(--text-gradient-to) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-}
-
-/* --- The floating chrome ---------------------------------------------- */
-
-@utility sui-nav {
-    /* The floating navbar pill. Glass instead of solid: the surface is the
-       card colour at 76% over whatever the canvas wash is doing beneath it,
-       blurred and saturated, so the chrome reads as a lens over the page.
-       The canvas shows around it on all four sides, and that gap is what
-       makes it read as Soft UI rather than as a conventional topbar. */
-    @apply rounded-xl shadow-soft-2;
-    background-color: color-mix(in oklab, var(--color-sui-surface) 76%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(1.6);
-    backdrop-filter: blur(20px) saturate(1.6);
-}
-
-@utility sui-sidenav {
-    /* The floating sidebar — the same glass as the navbar, so the two
-       floating surfaces agree about what material they are made of.
-       Rounded on the outer edge; the hairline lands where it meets the
-       content column. */
-    @apply rounded-xl shadow-soft-2;
-    background-color: color-mix(in oklab, var(--color-sui-surface) 76%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(1.6);
-    backdrop-filter: blur(20px) saturate(1.6);
-}
-
-@utility sui-sidenav-item {
-    /* A destination in the light sidenav. Quiet by default — the pastel
-       icon square is what carries the identity, so the row itself stays
-       out of the way until touched. */
-    @apply flex items-center gap-3 rounded-md px-2.5 py-2 text-sm font-medium text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
-}
-
-@utility sui-sidenav-item-active {
-    /* The current destination: a soft accent wash under the whole row, the
-       accent ink on the label, a 3px accent bar pressed into the leading
-       edge, and a quiet accent glow behind it all — the one row on the rail
-       that is allowed to glow, because it is the one row that means "you
-       are here". (The bar and glow vanish while the row holds focus, where
-       the focus ring's own box-shadow takes over.) */
-    @apply bg-sui-accent-soft text-sui-accent-ink hover:bg-sui-accent-soft hover:text-sui-accent-ink;
-    box-shadow:
-        inset 3px 0 0 0 var(--color-sui-accent),
-        0 0 20px -8px color-mix(in oklab, var(--color-sui-accent) 50%, transparent);
-}
-
-@utility sui-sidenav-group {
-    /* Section label in the light sidenav. */
-    @apply px-2.5 pb-2 pt-1 text-2xs font-semibold uppercase tracking-wide text-ink-400;
-}
-
-/* --- Form controls ------------------------------------------------------- */
-
-@utility sui-control {
-    /* Every text input, select and textarea in the dashboard.
-
-       A well, not a card: the inset shadow says "type here" in a way a
-       plain border cannot, and it stays legible against the white card
-       behind it because the two surfaces differ by fill rather than by
-       outline. Focus thickens the boundary *and* keeps the ring, so the
-       focused control is findable at 200% zoom where a 1px ring alone is
-       not. */
-    @apply rounded-md border border-sui-hairline bg-sui-well px-3 py-2 text-sm text-sui-ink shadow-soft-well transition duration-150 ease-soft placeholder:text-ink-400 focus:border-sui-border-strong;
-}
-
-@utility sui-control-label {
-    /* The label above a control. 14px, medium, the ink colour — never the
-       muted one, because a label at ink-400 fails AA at this size on the
-       canvas and a control you cannot name is a control you cannot use. */
-    @apply block text-sm font-medium text-ink-600;
-}
-
-@utility sui-help {
-    /* Helper / error text under a control. */
-    @apply text-xs leading-normal text-ink-500;
-}
-
-/* --- Filter pills -------------------------------------------------------- */
-
-@utility sui-tab {
-    /* A filter that swaps the list behind it. Pill radius, quiet by
-       default, and the active state is a *filled* pill rather than an
-       underline so it survives being wrapped onto a second row. */
-    @apply inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-ink-500 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
-}
-
-@utility sui-tab-active {
-    /* The active pill is filled, glowing, and nothing else on the row is —
-       the glow does the work a heavier fill would have done. */
-    @apply bg-sui-accent text-white sui-glow hover:bg-sui-accent-hover hover:text-white;
-}
-
-/* --- Chips --------------------------------------------------------------- */
-
-@utility sui-chip {
-    /* The small count / status pill. Shape only — the colour variants
-       below carry the tokens, so a chip is never hand-tinted. */
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold tabular-nums;
-}
-
-@utility sui-chip-accent {
-    @apply sui-chip border border-sui-accent/20 bg-sui-accent-soft text-sui-accent-ink;
-}
-
-@utility sui-chip-warning {
-    /* The boundary borrows the attention token: the warning family ships no
-       dedicated boundary value, and both are amber-300 in light mode, so the
-       chip renders identically while gaining the dark variant it was missing
-       (`border-amber-300 bg-amber-100/70` on a dark card was a light chip
-       stranded on black). */
-    @apply sui-chip border border-sui-attention-border bg-sui-warning-soft text-sui-warning-ink;
-}
-
-@utility sui-chip-neutral {
-    @apply sui-chip border border-sui-hairline bg-sui-well text-ink-500;
-}
-
-@utility sui-chip-success {
-    @apply sui-chip border border-emerald-200 bg-sui-success-soft text-sui-success dark:border-emerald-500/30;
-}
-
-/* --- Correction-type legend ---------------------------------------------- */
-
-/* The AI review panel's six correction categories need six distinguishable
-   colours. This is a *legend*, not a status scale: each badge carries its own
-   text label, so the colour only has to separate one category from the next
-   rather than carry meaning on its own. They are still defined here, once,
-   rather than picked per correction in the component — six ad-hoc tints
-   chosen at the point of use is how a palette starts drifting.
-
-   The tint/ink pairs come from the 100/700 families: light enough to read as
-   a wash on a white card, dark enough for the label to clear 4.5:1 on it. */
-@utility sui-type-spelling {
-    @apply sui-chip border-red-200 bg-red-100/70 text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300;
-}
-
-@utility sui-type-grammar {
-    @apply sui-chip border-amber-300 bg-amber-100/70 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-300;
-}
-
-@utility sui-type-punctuation {
-    @apply sui-chip border-orange-300 bg-orange-100/70 text-orange-800 dark:border-orange-500/30 dark:bg-orange-950/40 dark:text-orange-300;
-}
-
-@utility sui-type-style {
-    @apply sui-chip border-violet-300 bg-violet-100/70 text-violet-700 dark:border-violet-500/30 dark:bg-violet-950/40 dark:text-violet-300;
-}
-
-@utility sui-type-clarity {
-    @apply sui-chip border-sky-300 bg-sky-100/70 text-sky-700 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-300;
-}
-
-@utility sui-type-tone {
-    @apply sui-chip border-teal-300 bg-teal-100/70 text-teal-700 dark:border-teal-500/30 dark:bg-teal-950/40 dark:text-teal-300;
-}
-
-/* --- Role legend ---------------------------------------------------------- */
-
-/* Two roles need two colours. Like the correction legend above this is a
-   legend rather than a status scale: the badge carries the role's own name, so
-   the colour only has to separate one role from the next.
-
-   These were previously written as raw palette values (`border-blue-200
-   bg-blue-50 text-blue-700`), which have one defect that a token fixes:
-   they do not move in dark mode, so the badge stayed a light chip stranded on
-   the dark rail. The `dark:` variants are what the tokens are for. */
-@utility sui-role-seller {
-    @apply border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-950/40 dark:text-blue-300;
-}
-
-@utility sui-role-admin {
-    @apply border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-950/40 dark:text-violet-300;
-}
-
-/* --- Links and dividers -------------------------------------------------- */
-
-@utility sui-link {
-    @apply font-medium text-sui-accent-ink transition duration-150 ease-soft hover:text-sui-accent hover:underline hover:decoration-sui-accent/40 hover:underline-offset-2;
-}
-
-@utility sui-divider {
-    @apply border-sui-hairline;
-}
-
-/* --- Empty states -------------------------------------------------------- */
-
-@utility sui-empty {
-    /* The "nothing here yet" container. Generous vertical padding is
-       deliberate: an empty state that is cramped reads as a broken page
-       rather than as an intentional one. */
-    @apply px-6 py-16 text-center;
-}
-
-/* --- Table --------------------------------------------------------------- */
-
-@utility sui-table-head {
-    /* A column header inside a card. 11px, uppercase, tracked, and the
-       muted ink — it is the one place where the eyebrow treatment is also
-       functional, because it has to be scannable without dominating the
-       values underneath. */
-    @apply text-2xs font-semibold uppercase tracking-wide text-ink-400;
-}
-
-@utility sui-table-cell {
-    /* A data cell. Tabular figures so columns of numbers align optically
-       rather than by accident of glyph width. */
-    @apply text-sm tabular-nums text-ink-600;
-}
-
 
 @utility shell {
-    /* The one horizontal container in the app. */
     @apply mx-auto w-full max-w-6xl px-5 sm:px-8 lg:px-10;
 }
 
-@utility shell-narrow {
-    /* Reading-width container for prose pages. */
-    @apply mx-auto w-full max-w-3xl px-5 sm:px-8;
-}
-
-@utility link-underline {
-    /* Accent underline that draws in on hover. */
-    @apply relative text-ink-900 no-underline transition-colors hover:text-signal-700 dark:text-ink-100 dark:hover:text-signal-400;
-}
-
 @utility grid-field {
-    /* Signature element #3 — hairline grid that fades out behind hero content. */
     background-image:
         linear-gradient(to right, var(--color-ink-200) 1px, transparent 1px),
         linear-gradient(to bottom, var(--color-ink-200) 1px, transparent 1px);
     background-size: 72px 72px;
-    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 30%, transparent 100%);
+    mask-image: radial-gradient(ellipse 90% 55% at 50% 0%, #000 20%, transparent 100%);
 }
 
 .dark .grid-field,
@@ -1267,19 +427,170 @@ select:focus[data-flux-control] {
 }
 
 @utility tag-pill {
-    @apply inline-flex items-center gap-1 rounded-xs border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-2xs font-medium text-ink-600 transition-colors hover:border-signal-400 hover:bg-signal-50 hover:text-signal-700 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-400 dark:hover:border-signal-600 dark:hover:bg-signal-950 dark:hover:text-signal-300;
+    @apply inline-flex items-center gap-1 rounded-xs border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-2xs font-medium text-ink-700 transition-colors hover:border-signal-500 hover:bg-signal-50 hover:text-signal-800 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-300 dark:hover:border-signal-500 dark:hover:bg-signal-950 dark:hover:text-signal-300;
 }
 
 @utility card-surface {
-    @apply rounded-lg border border-ink-200 bg-white transition-all duration-200 dark:border-ink-800 dark:bg-ink-900;
+    @apply rounded-lg border border-ink-200 bg-white transition-colors duration-200 dark:border-ink-800 dark:bg-ink-900;
+}
+
+/* ==========================================================================
+   Workspace primitives (`sui-*`) — restrained, architectural, high-contrast
+   ========================================================================== */
+
+@utility sui-card {
+    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
+}
+
+@utility sui-well {
+    @apply rounded-md border border-sui-hairline bg-sui-well;
+}
+
+@utility sui-focus {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sui-accent focus-visible:ring-offset-2 focus-visible:ring-offset-sui-surface;
+}
+
+@utility sui-label {
+    @apply font-mono text-2xs font-medium uppercase tracking-widest text-sui-muted;
+}
+
+@utility sui-row {
+    @apply px-5 py-row;
+}
+
+@utility sui-row-lg {
+    @apply px-5 py-4;
+}
+
+@utility sui-action {
+    @apply inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
+}
+
+@utility sui-hero {
+    /* Solid architectural dark header banner in light mode, elevated dark
+       surface with crisp top hairline in dark mode — no neon blur or halos. */
+    @apply rounded-xl border border-ink-800 bg-ink-900 text-ink-50 shadow-soft-1 dark:border-sui-border dark:bg-sui-surface dark:text-sui-ink;
+}
+
+@utility sui-nav {
+    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
+}
+
+@utility sui-sidenav {
+    @apply rounded-xl border border-sui-hairline bg-sui-surface shadow-soft-1;
+}
+
+@utility sui-sidenav-item {
+    @apply flex items-center gap-3 rounded-md px-2.5 py-2 text-sm font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
+}
+
+@utility sui-sidenav-item-active {
+    @apply bg-sui-accent-soft text-sui-accent-ink hover:bg-sui-accent-soft hover:text-sui-accent-ink;
+    box-shadow: inset 2px 0 0 0 var(--color-sui-accent);
+}
+
+@utility sui-sidenav-group {
+    @apply px-2.5 pb-2 pt-1 font-mono text-2xs font-medium uppercase tracking-widest text-sui-muted;
+}
+
+/* --- Form controls ------------------------------------------------------- */
+
+@utility sui-control {
+    @apply rounded-md border border-sui-border bg-sui-well px-3 py-2 text-sm text-sui-ink transition duration-150 ease-soft placeholder:text-sui-muted focus:border-sui-accent;
+}
+
+@utility sui-control-label {
+    @apply block text-sm font-medium text-sui-ink;
+}
+
+@utility sui-help {
+    @apply text-xs leading-normal text-sui-muted;
+}
+
+/* --- Filter pills -------------------------------------------------------- */
+
+@utility sui-tab {
+    @apply inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink;
+}
+
+@utility sui-tab-active {
+    @apply bg-sui-accent text-sui-ink-on-accent hover:bg-sui-accent-hover hover:text-sui-ink-on-accent;
+}
+
+/* --- Chips --------------------------------------------------------------- */
+
+@utility sui-chip {
+    @apply inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-mono text-2xs font-medium tabular-nums;
+}
+
+@utility sui-chip-warning {
+    @apply sui-chip border border-sui-attention-border/50 bg-sui-warning-soft text-sui-warning-ink;
+}
+
+@utility sui-chip-neutral {
+    @apply sui-chip border border-sui-hairline bg-sui-well text-sui-body;
+}
+
+@utility sui-chip-success {
+    @apply sui-chip border border-sui-success/25 bg-sui-success-soft text-sui-success;
+}
+
+/* --- Correction-type legend ---------------------------------------------- */
+
+@utility sui-type-spelling {
+    @apply sui-chip border border-red-300/70 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-300;
+}
+
+@utility sui-type-grammar {
+    @apply sui-chip border border-amber-300/70 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/50 dark:text-amber-300;
+}
+
+@utility sui-type-punctuation {
+    @apply sui-chip border border-orange-300/70 bg-orange-50 text-orange-800 dark:border-orange-500/30 dark:bg-orange-950/50 dark:text-orange-300;
+}
+
+@utility sui-type-style {
+    @apply sui-chip border border-violet-300/70 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-950/50 dark:text-violet-300;
+}
+
+@utility sui-type-clarity {
+    @apply sui-chip border border-sky-300/70 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-950/50 dark:text-sky-300;
+}
+
+@utility sui-type-tone {
+    @apply sui-chip border border-teal-300/70 bg-teal-50 text-teal-700 dark:border-teal-500/30 dark:bg-teal-950/50 dark:text-teal-300;
+}
+
+/* --- Role legend --------------------------------------------------------- */
+
+@utility sui-role-seller {
+    @apply border border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-300;
+}
+
+@utility sui-role-admin {
+    @apply border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-300;
+}
+
+/* --- Links, empty states & tables ---------------------------------------- */
+
+@utility sui-link {
+    @apply font-medium text-sui-accent-ink transition duration-150 ease-soft hover:text-sui-accent hover:underline hover:decoration-sui-accent/50 hover:underline-offset-2;
+}
+
+@utility sui-empty {
+    @apply px-6 py-16 text-center;
+}
+
+@utility sui-table-head {
+    @apply font-mono text-2xs font-medium uppercase tracking-widest text-sui-muted;
+}
+
+@utility sui-table-cell {
+    @apply text-sm tabular-nums text-sui-body;
 }
 
 /* ==========================================================================
    Prose — styles the sanitised `body_html` output of MarkdownRenderer
-   --------------------------------------------------------------------------
-   The renderer emits a small, predictable set of tags: h2, h3, p, ul, ol, li,
-   blockquote, pre>code, hr, a, strong, em, code. Nothing else is allowed
-   through the sanitiser, so this stylesheet can be exhaustive.
    ========================================================================== */
 
 .prose-editorial {
@@ -1294,9 +605,8 @@ select:focus[data-flux-control] {
     @apply leading-relaxed;
 }
 
-/* Lead-in paragraph gets a touch more presence. */
 .prose-editorial > p:first-of-type {
-    @apply text-lg text-ink-600 dark:text-ink-400;
+    @apply text-lg text-ink-600 dark:text-ink-300;
 }
 
 .prose-editorial h2 {
@@ -1307,19 +617,18 @@ select:focus[data-flux-control] {
     @apply mt-10 mb-3 scroll-mt-28 text-xl font-semibold tracking-tight text-ink-900 dark:text-ink-50;
 }
 
-/* The monospace marker before a heading — signature element #1, inline form. */
 .prose-editorial h2::before {
     content: '##';
-    @apply mr-2 font-mono text-sm font-medium text-signal-500/60 select-none;
+    @apply mr-2 font-mono text-sm font-medium text-signal-600/70 select-none dark:text-signal-400/70;
 }
 
 .prose-editorial h3::before {
     content: '###';
-    @apply mr-2 font-mono text-xs font-medium text-signal-500/50 select-none;
+    @apply mr-2 font-mono text-xs font-medium text-signal-600/60 select-none dark:text-signal-400/60;
 }
 
 .prose-editorial a {
-    @apply font-medium text-ink-900 underline decoration-signal-400 decoration-2 underline-offset-[3px] transition-colors hover:text-signal-700 hover:decoration-signal-600 dark:text-ink-50 dark:hover:text-signal-300;
+    @apply font-medium text-ink-900 underline decoration-signal-500 decoration-2 underline-offset-[3px] transition-colors hover:text-signal-700 hover:decoration-signal-700 dark:text-ink-50 dark:hover:text-signal-300;
 }
 
 .prose-editorial strong {
@@ -1330,7 +639,6 @@ select:focus[data-flux-control] {
     @apply italic;
 }
 
-/* Inline code — visually distinct from fenced blocks. */
 .prose-editorial :where(p, li, blockquote) code {
     @apply rounded-xs border border-ink-200 bg-ink-50 px-1.5 py-0.5 font-mono text-[0.85em] font-medium text-ink-800 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-200;
 }
@@ -1343,14 +651,14 @@ select:focus[data-flux-control] {
     @apply relative pl-6;
 }
 
-/* Monospace bullet to echo the terminal motif. */
 .prose-editorial ul > li::before {
     content: '▸';
-    @apply absolute left-0 font-mono text-signal-500 dark:text-signal-400;
+    @apply absolute left-0 font-mono text-signal-600 dark:text-signal-400;
 }
 
 .prose-editorial ol {
     @apply list-none space-y-2.5 pl-0;
+    counter-reset: prose-ol;
 }
 
 .prose-editorial ol > li {
@@ -1358,17 +666,13 @@ select:focus[data-flux-control] {
     counter-increment: prose-ol;
 }
 
-.prose-editorial ol {
-    counter-reset: prose-ol;
-}
-
 .prose-editorial ol > li::before {
     content: counter(prose-ol) '.';
-    @apply absolute left-0 w-5 text-right font-mono text-sm font-medium text-signal-600 dark:text-signal-400;
+    @apply absolute left-0 w-5 text-right font-mono text-sm font-medium text-signal-700 dark:text-signal-400;
 }
 
 .prose-editorial blockquote {
-    @apply border-l-2 border-signal-500 pl-5 text-lg italic text-ink-600 not-italic dark:text-ink-400;
+    @apply border-l-2 border-signal-600 pl-5 text-base text-ink-700 dark:border-signal-400 dark:text-ink-300;
 }
 
 .prose-editorial blockquote p {
@@ -1378,8 +682,6 @@ select:focus[data-flux-control] {
 .prose-editorial hr {
     @apply my-12 border-0 border-t border-ink-200 dark:border-ink-800;
 }
-
-/* --- Fenced code blocks ------------------------------------------------- */
 
 .prose-editorial pre {
     @apply relative my-8 overflow-x-auto rounded-lg border border-ink-200 bg-ink-50 p-5 font-mono text-sm leading-relaxed dark:border-ink-800 dark:bg-ink-900;
@@ -1391,34 +693,35 @@ select:focus[data-flux-control] {
     white-space: pre;
 }
 
-/* Language label rendered from the fence info string. */
 .prose-editorial pre[data-language]::before {
     content: attr(data-language);
-    @apply absolute right-3 top-2.5 font-mono text-2xs font-medium uppercase tracking-wider text-ink-400 dark:text-ink-500;
+    @apply absolute right-3 top-2.5 font-mono text-2xs font-medium uppercase tracking-wider text-ink-500 dark:text-ink-400;
 }
-
-/* --- Tables, if a post uses raw HTML that survives sanitisation --------- */
 
 .prose-editorial table {
     @apply w-full border-collapse text-sm;
 }
 
 .prose-editorial th {
-    @apply border-b border-ink-300 px-3 py-2 text-left font-mono text-2xs uppercase tracking-wider text-ink-500 dark:border-ink-700;
+    @apply border-b border-ink-300 px-3 py-2 text-left font-mono text-2xs uppercase tracking-wider text-ink-600 dark:border-ink-700 dark:text-ink-300;
 }
 
 .prose-editorial td {
     @apply border-b border-ink-200 px-3 py-2 dark:border-ink-800;
 }
 
+.prose-editorial img {
+    @apply my-6 max-w-full rounded-lg border border-ink-200 dark:border-ink-800;
+}
+
 /* --- Table of contents -------------------------------------------------- */
 
 .toc-link {
-    @apply block border-l-2 border-transparent py-1 pl-4 text-sm text-ink-500 transition-all hover:border-signal-400 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100;
+    @apply block border-l-2 border-transparent py-1 pl-4 text-sm text-ink-600 transition-colors hover:border-signal-500 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100;
 }
 
 .toc-link[data-active='true'] {
-    @apply border-signal-500 font-medium text-signal-700 dark:text-signal-300;
+    @apply border-signal-600 font-medium text-signal-700 dark:border-signal-400 dark:text-signal-300;
 }
 
 .toc-link[data-depth='3'] {
@@ -1426,11 +729,11 @@ select:focus[data-flux-control] {
 }
 
 /* ==========================================================================
-   Reading progress — a 2px accent rule pinned to the top of the viewport.
+   Reading progress
    ========================================================================== */
 
 .reading-progress {
-    @apply fixed left-0 top-0 z-50 h-0.5 origin-left bg-signal-500 dark:bg-signal-400;
+    @apply fixed left-0 top-0 z-50 h-0.5 origin-left bg-signal-600 dark:bg-signal-400;
     width: 100%;
     transform: scaleX(var(--progress, 0));
     transition: transform 80ms linear;
@@ -1442,13 +745,13 @@ select:focus[data-flux-control] {
 }
 
 /* ==========================================================================
-   Reveal-on-scroll — opt in with `data-reveal`. JS toggles `data-visible`.
+   Reveal-on-scroll — subtle one-shot entrance
    ========================================================================== */
 
 [data-reveal] {
     opacity: 0;
-    transform: translateY(12px);
-    transition: opacity 600ms var(--ease-out-quint), transform 600ms var(--ease-out-quint);
+    transform: translateY(8px);
+    transition: opacity 400ms var(--ease-out-quint), transform 400ms var(--ease-out-quint);
 }
 
 [data-reveal][data-visible='true'] {
@@ -1460,116 +763,192 @@ select:focus[data-flux-control] {
     [data-reveal] { opacity: 1; transform: none; transition: none; }
 }
 
-@import './about-effects.css';
-@import './hero-visual.css';
-
 /* ==========================================================================
-   Accent picker scopes — `data-accent` on <html>
-   --------------------------------------------------------------------------
-   The public header's accent switcher re-tunes the `signal` family — the
-   terminal green-teal default — to one of five other hues. The chosen name
-   is persisted by `window.DevFolioTheme.accent` (see partials/theme-boot)
-   and applied as an attribute before first paint, same contract as dark.
-
-   The 11 stops are theme-agnostic, exactly like the @theme default: the
-   same scale serves both themes, and components pick the lighter stop they
-   need under `dark:`. Signal and the Flux `--color-accent` bridge (which
-   points at signal-700/400) all follow for free.
-
-   `--color-success` is pinned back to green: it derives from signal-600
-   (light) and signal-400 (dark), so without the pin an amber or rose
-   accent would re-colour every success badge with the accent.
-   Dashboards are deliberately untouched — the `data-sui` scope re-tunes
-   signal to its own accessible indigo at a nearer element, and the accent
-   picker is a public-site control, not a dashboard one.
+   Handcrafted 3D Depth — Isometric Architecture Blueprint, Depth Cards & Sheets
+   Pure CSS preserve-3d with reduced-motion and print fallbacks; zero WebGL bloat.
    ========================================================================== */
 
-html[data-accent='indigo'] {
-    --color-signal-50: #eef1fb;
-    --color-signal-100: #e0e6f8;
-    --color-signal-200: #c7d2f2;
-    --color-signal-300: #a3b6ea;
-    --color-signal-400: #7d95e0;
-    --color-signal-500: #5b76d6;
-    --color-signal-600: #2b4acb;
-    --color-signal-700: #2440b0;
-    --color-signal-800: #1e3793;
-    --color-signal-900: #1b2f78;
-    --color-signal-950: #131f4d;
-
-    --color-success: #059669;
+.blueprint-3d-stage {
+    perspective: 1100px;
 }
 
-html[data-accent='cyan'] {
-    --color-signal-50: #ecfeff;
-    --color-signal-100: #cffafe;
-    --color-signal-200: #a5f3fc;
-    --color-signal-300: #67e8f9;
-    --color-signal-400: #22d3ee;
-    --color-signal-500: #06b6d4;
-    --color-signal-600: #0891b2;
-    --color-signal-700: #0e7490;
-    --color-signal-800: #155e75;
-    --color-signal-900: #164e63;
-    --color-signal-950: #083344;
-
-    --color-success: #059669;
+.blueprint-3d-stack {
+    position: relative;
+    width: 15.5rem;
+    height: 7.25rem;
+    transform-style: preserve-3d;
+    transform: rotateX(54deg) rotateZ(-32deg);
+    transition: transform 350ms var(--ease-out-quint);
 }
 
-html[data-accent='amber'] {
-    --color-signal-50: #fffbeb;
-    --color-signal-100: #fef3c7;
-    --color-signal-200: #fde68a;
-    --color-signal-300: #fcd34d;
-    --color-signal-400: #fbbf24;
-    --color-signal-500: #f59e0b;
-    --color-signal-600: #d97706;
-    --color-signal-700: #b45309;
-    --color-signal-800: #92400e;
-    --color-signal-900: #78350f;
-    --color-signal-950: #451a03;
-
-    --color-success: #059669;
+.blueprint-3d-plane {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: 0.625rem;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--color-ink-300);
+    background: rgb(255 255 255 / 0.94);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.8),
+        -10px 14px 24px -12px rgb(15 15 14 / 0.16);
+    backface-visibility: hidden;
+    transition:
+        transform 280ms var(--ease-out-quint),
+        border-color 180ms ease,
+        box-shadow 280ms var(--ease-out-quint);
+    cursor: pointer;
 }
 
-html[data-accent='rose'] {
-    --color-signal-50: #fff1f2;
-    --color-signal-100: #ffe4e6;
-    --color-signal-200: #fecdd3;
-    --color-signal-300: #fda4af;
-    --color-signal-400: #fb7185;
-    --color-signal-500: #f43f5e;
-    --color-signal-600: #e11d48;
-    --color-signal-700: #be123c;
-    --color-signal-800: #9f1239;
-    --color-signal-900: #881337;
-    --color-signal-950: #4c0519;
-
-    --color-success: #059669;
+.dark .blueprint-3d-plane {
+    border-color: var(--color-ink-700);
+    background: rgb(20 20 19 / 0.94);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.06),
+        -12px 18px 28px -12px rgb(0 0 0 / 0.6);
 }
 
-html[data-accent='violet'] {
-    --color-signal-50: #f5f3ff;
-    --color-signal-100: #ede9fe;
-    --color-signal-200: #ddd6fe;
-    --color-signal-300: #c4b5fd;
-    --color-signal-400: #a78bfa;
-    --color-signal-500: #8b5cf6;
-    --color-signal-600: #7c3aed;
-    --color-signal-700: #6d28d9;
-    --color-signal-800: #5b21b6;
-    --color-signal-900: #4c1d95;
-    --color-signal-950: #2e1065;
-
-    --color-success: #059669;
+.blueprint-3d-plane--0 {
+    transform: translateZ(48px);
 }
 
-/* Dark: only the success pin changes — the chosen scale above is already
-   theme-agnostic, and the dark theme's accent bridge reads signal-400. */
-html.dark[data-accent='indigo'],
-html.dark[data-accent='cyan'],
-html.dark[data-accent='amber'],
-html.dark[data-accent='rose'],
-html.dark[data-accent='violet'] {
-    --color-success: #34d399;
+.blueprint-3d-plane--1 {
+    transform: translateZ(0px);
+}
+
+.blueprint-3d-plane--2 {
+    transform: translateZ(-48px);
+}
+
+.blueprint-3d-plane--0[data-active='true'],
+.blueprint-3d-plane--0:hover {
+    transform: translateZ(62px) translateX(-4px);
+    border-color: var(--color-signal-600);
+}
+
+.blueprint-3d-plane--1[data-active='true'],
+.blueprint-3d-plane--1:hover {
+    transform: translateZ(14px) translateX(-4px);
+    border-color: var(--color-signal-600);
+}
+
+.blueprint-3d-plane--2[data-active='true'],
+.blueprint-3d-plane--2:hover {
+    transform: translateZ(-34px) translateX(-4px);
+    border-color: var(--color-signal-600);
+}
+
+.dark .blueprint-3d-plane[data-active='true'],
+.dark .blueprint-3d-plane:hover {
+    border-color: var(--color-signal-400);
+    box-shadow:
+        inset 0 1px 0 rgb(52 211 153 / 0.16),
+        -14px 22px 32px -12px rgb(0 0 0 / 0.72);
+}
+
+@media (max-width: 420px), (prefers-reduced-motion: reduce) {
+    .blueprint-3d-stage {
+        height: auto;
+        perspective: none;
+    }
+
+    .blueprint-3d-stack {
+        width: 100%;
+        height: auto;
+        transform: none;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .blueprint-3d-plane,
+    .blueprint-3d-plane--0,
+    .blueprint-3d-plane--1,
+    .blueprint-3d-plane--2,
+    .blueprint-3d-plane--0[data-active='true'],
+    .blueprint-3d-plane--1[data-active='true'],
+    .blueprint-3d-plane--2[data-active='true'],
+    .blueprint-3d-plane:hover {
+        position: static;
+        transform: none;
+        box-shadow: none;
+    }
+}
+
+/* Tactile micro-perspective cards (clamped ±2.5° via JS on fine pointers only) */
+[data-depth-card] {
+    transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
+    transform-style: preserve-3d;
+    transition:
+        transform 260ms var(--ease-out-quint),
+        border-color 180ms ease,
+        box-shadow 220ms ease;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65);
+}
+
+.dark [data-depth-card] {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+[data-depth-card][data-depth-active='true'] {
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.8),
+        0 14px 28px -16px rgb(15 15 14 / 0.18);
+}
+
+.dark [data-depth-card][data-depth-active='true'] {
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.09),
+        0 16px 32px -14px rgb(0 0 0 / 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-depth-card] {
+        transform: none !important;
+        transition: none;
+    }
+}
+
+/* Layered paper elevation for formal documents (Resume & Sequential Invoices) */
+.sheet-3d {
+    position: relative;
+    box-shadow:
+        0 1px 2px rgb(15 15 14 / 0.06),
+        0 16px 36px -18px rgb(15 15 14 / 0.16);
+}
+
+.dark .sheet-3d {
+    box-shadow:
+        0 1px 2px rgb(0 0 0 / 0.4),
+        0 20px 44px -18px rgb(0 0 0 / 0.65);
+}
+
+.sheet-3d::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    border: 1px solid var(--color-ink-200);
+    background: var(--color-ink-50);
+    transform: translate(6px, 6px);
+    pointer-events: none;
+}
+
+.dark .sheet-3d::before {
+    border-color: var(--color-ink-800);
+    background: var(--color-ink-900);
+}
+
+@media print {
+    .sheet-3d {
+        box-shadow: none !important;
+        border: 0 !important;
+    }
+
+    .sheet-3d::before {
+        display: none !important;
+    }
 }

@@ -131,7 +131,7 @@ export const EditorAi = {
      * Refine a rough idea into an image prompt.
      */
     imagePrompt: (idea, context = '', style = 'auto') =>
-        request('image-prompt', { idea, context, style }),
+        request('imagePrompt', { idea, context, style }),
 
     /**
      * Generate, store, and return a finished image.

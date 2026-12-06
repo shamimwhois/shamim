@@ -8,6 +8,17 @@
      * always the same width, so the control does not shift between pages.
      */
     $window = 1;
+    $normalizeUrl = static function (?string $href): string {
+        if ($href === null || $href === '') {
+            return '';
+        }
+
+        if (str_starts_with($href, 'http://') || str_starts_with($href, 'https://') || str_starts_with($href, '/')) {
+            return $href;
+        }
+
+        return '/'.ltrim($href, '/');
+    };
 @endphp
 
 @if ($paginator->hasPages())
@@ -17,7 +28,7 @@
             <li>
                 <span
                     aria-disabled="true"
-                    class="grid size-8 cursor-not-allowed place-items-center rounded-md text-ink-400"
+                    class="grid size-8 cursor-not-allowed place-items-center rounded-md text-sui-muted opacity-50"
                 >
                     <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
@@ -28,10 +39,10 @@
         @else
             <li>
                 <a
-                    href="{{ $paginator->previousPageUrl() }}"
+                    href="{{ $normalizeUrl($paginator->previousPageUrl()) }}"
                     rel="prev"
                     wire:navigate
-                    class="grid size-8 place-items-center rounded-md text-ink-600 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
+                    class="grid size-8 place-items-center rounded-md text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
                 >
                     <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
@@ -45,7 +56,7 @@
         @foreach ($elements as $element)
             @if (is_string($element))
                 <li>
-                    <span class="grid size-8 place-items-center text-xs text-ink-400" aria-hidden="true">
+                    <span class="grid size-8 place-items-center font-mono text-xs text-sui-muted" aria-hidden="true">
                         {{ $element }}
                     </span>
                 </li>
@@ -57,7 +68,7 @@
                         <li>
                             <span
                                 aria-current="page"
-                                class="grid size-8 place-items-center rounded-md bg-sui-accent text-xs font-semibold tabular-nums text-white shadow-soft-1"
+                                class="grid size-8 place-items-center rounded-md bg-sui-accent font-mono text-xs font-semibold tabular-nums text-sui-ink-on-accent"
                             >
                                 {{ $page }}
                                 <span class="sr-only">(current page)</span>
@@ -66,10 +77,10 @@
                     @else
                         <li>
                             <a
-                                href="{{ $url }}"
+                                href="{{ $normalizeUrl($url) }}"
                                 wire:navigate
                                 aria-label="Go to page {{ $page }}"
-                                class="grid size-8 place-items-center rounded-md text-xs font-medium tabular-nums text-ink-600 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
+                                class="grid size-8 place-items-center rounded-md font-mono text-xs font-medium tabular-nums text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
                             >
                                 {{ $page }}
                             </a>
@@ -83,10 +94,10 @@
         @if ($paginator->hasMorePages())
             <li>
                 <a
-                    href="{{ $paginator->nextPageUrl() }}"
+                    href="{{ $normalizeUrl($paginator->nextPageUrl()) }}"
                     rel="next"
                     wire:navigate
-                    class="grid size-8 place-items-center rounded-md text-ink-600 transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
+                    class="grid size-8 place-items-center rounded-md text-sui-body transition duration-150 ease-soft hover:bg-sui-hover hover:text-sui-ink"
                 >
                     <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
@@ -98,7 +109,7 @@
             <li>
                 <span
                     aria-disabled="true"
-                    class="grid size-8 cursor-not-allowed place-items-center rounded-md text-ink-400"
+                    class="grid size-8 cursor-not-allowed place-items-center rounded-md text-sui-muted opacity-50"
                 >
                     <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />

@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Actions\Posts\CreatePost;
 use App\Enums\PostStatus;
 use App\Models\Category;
+use App\Models\Post;
 use App\Models\Tag;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -27,7 +28,11 @@ class PostSeeder extends Seeder
     {
         $author = User::query()->orderBy('id')->firstOrFail();
 
-        foreach ($this->posts() as $index => $definition) {
+        foreach ($this->posts() as $definition) {
+            if (Post::withTrashed()->where('slug', $definition['slug'])->exists()) {
+                continue;
+            }
+
             $category = Category::query()->where('slug', $definition['category'])->first();
 
             $tagIds = Tag::query()
@@ -736,7 +741,7 @@ class PostSeeder extends Seeder
                 'title' => 'Sanitising Markdown Without Shipping a Sanitiser to the Browser',
                 'slug' => 'sanitising-markdown-without-shipping-a-sanitiser',
                 'excerpt' => 'Where you sanitise matters more than what you sanitise with. Render once on write, store the result, and keep the sanitiser off the hot path.',
-                'category' => 'security',
+                'category' => 'backend',
                 'tags' => ['security', 'xss', 'caching', 'performance'],
                 'status' => PostStatus::Published,
                 'age_days' => 61,
