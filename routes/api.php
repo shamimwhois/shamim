@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\MarketplaceController;
 use App\Http\Controllers\Api\V1\McpController;
 use App\Http\Controllers\Api\V1\PortfolioController;
 use App\Http\Controllers\Api\V1\SellerController;
+use App\Http\Controllers\Api\V1\TelegramMiniAppController;
 use App\Http\Controllers\Api\V1\WorkspaceOverviewController;
 use App\Http\Controllers\Editor\EditorAiController;
 use Illuminate\Support\Facades\Route;
@@ -84,6 +85,21 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
     Route::post('/mcp', McpController::class)
         ->middleware('throttle:api')
         ->name('api.v1.mcp');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Telegram Admin Mini App API (HMAC-SHA256 initData OR Admin Session)
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('telegram-mini-app')->middleware('telegram.miniapp')->group(function (): void {
+        Route::get('/bootstrap', [TelegramMiniAppController::class, 'bootstrap'])->name('api.v1.tma.bootstrap');
+        Route::post('/sync', [TelegramMiniAppController::class, 'sync'])->name('api.v1.tma.sync');
+        Route::post('/conversations/{conversation:public_id}/reply', [TelegramMiniAppController::class, 'reply'])->name('api.v1.tma.reply');
+        Route::patch('/conversations/{conversation:public_id}/status', [TelegramMiniAppController::class, 'updateStatus'])->name('api.v1.tma.status');
+        Route::put('/brain/entries/{entry}', [TelegramMiniAppController::class, 'moderateEntry'])->name('api.v1.tma.brain.moderate');
+        Route::post('/brain/train', [TelegramMiniAppController::class, 'trainBrain'])->name('api.v1.tma.brain.train');
+        Route::get('/attachments/{attachment:public_id}/download', [TelegramMiniAppController::class, 'downloadAttachment'])->name('api.v1.tma.attachments.download');
+    });
 
     /*
     |--------------------------------------------------------------------------
@@ -315,6 +331,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
                     Route::post('/telegram/register-webhook', [AdminAutomationController::class, 'registerTelegramWebhook'])->name('api.v1.admin.automation.telegram.webhook');
                     Route::post('/telegram/test', [AdminAutomationController::class, 'sendTelegramTest'])->name('api.v1.admin.automation.telegram.test');
+                    Route::post('/telegram/sync', [AdminAutomationController::class, 'syncTelegramUpdates'])->name('api.v1.admin.automation.telegram.sync');
+                    Route::post('/telegram/setup-mini-app', [AdminAutomationController::class, 'configureTelegramMiniApp'])->name('api.v1.admin.automation.telegram.miniapp');
                     Route::get('/conversations', [AdminAutomationController::class, 'conversations'])->name('api.v1.admin.automation.conversations.index');
                     Route::post('/conversations/{conversation:public_id}/reply', [AdminAutomationController::class, 'replyConversation'])->name('api.v1.admin.automation.conversations.reply');
                     Route::patch('/conversations/{conversation:public_id}/status', [AdminAutomationController::class, 'updateConversationStatus'])->name('api.v1.admin.automation.conversations.status');

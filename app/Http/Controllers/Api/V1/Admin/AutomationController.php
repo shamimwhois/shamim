@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Actions\Assistant\HandleTelegramWebhook;
 use App\Http\Controllers\Controller;
 use App\Mcp\McpServer;
 use App\Models\AiAttachment;
@@ -49,12 +50,26 @@ class AutomationController extends Controller
         Request $request,
         AutomationSettings $automation,
         McpServer $mcp,
+        TelegramBotService $telegram,
     ): JsonResponse {
         /** @var User $actor */
         $actor = $request->user();
 
+        $webhookInfo = (! app()->runningUnitTests() && $automation->telegramBotToken() !== null)
+            ? $telegram->getWebhookInfo()
+            : [
+                'ok' => false,
+                'url' => '',
+                'pending_update_count' => 0,
+                'last_error_message' => null,
+                'transport_mode' => $automation->telegramTransportMode(),
+                'allowed_updates' => [],
+            ];
+
         return response()->json([
-            'config' => $automation->adminPayload(),
+            'config' => array_merge($automation->adminPayload(), [
+                'telegram_webhook_info' => $webhookInfo,
+            ]),
             'mcp_tools' => $mcp->listTools($actor),
         ]);
     }
@@ -688,8 +703,70 @@ class AutomationController extends Controller
         ], $res['ok'] ? 200 : 422);
     }
 
-    public function conversations(Request $request): JsonResponse
-    {
+    public function syncTelegramUpdates(
+        Request $request,
+        TelegramBotService $telegram,
+        HandleTelegramWebhook $webhookHandler,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $res = $telegram->syncUpdates($webhookHandler);
+        $audit->record($actor, 'automation.telegram_synced', 'TelegramBot', 'polling', null, [
+            'ok' => $res['ok'],
+            'processed' => $res['processed'],
+            'replies' => $res['replies'],
+            'callbacks' => $res['callbacks'],
+        ], $request);
+
+        return response()->json([
+            'ok' => $res['ok'],
+            'processed' => $res['processed'],
+            'replies' => $res['replies'],
+            'callbacks' => $res['callbacks'],
+            'actions' => $res['actions'],
+            'message' => $res['ok']
+                ? ($res['processed'] > 0
+                    ? "Synced {$res['processed']} Telegram update(s) ({$res['replies']} admin replies, {$res['callbacks']} button actions)."
+                    : 'All caught up — no pending Telegram replies right now.')
+                : ($res['error'] ?? 'Failed to sync Telegram updates.'),
+        ], $res['ok'] ? 200 : 422);
+    }
+
+    public function configureTelegramMiniApp(
+        Request $request,
+        TelegramBotService $telegram,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'mini_app_url' => ['nullable', 'url:https', 'max:255'],
+        ]);
+
+        $res = $telegram->configureMiniAppAndCommands(
+            isset($validated['mini_app_url']) ? (string) $validated['mini_app_url'] : null,
+        );
+
+        $audit->record($actor, 'automation.telegram_miniapp_configured', 'TelegramBot', 'miniapp', null, $res, $request);
+
+        return response()->json([
+            'ok' => $res['ok'],
+            'commands_ok' => $res['commands_ok'],
+            'menu_button_ok' => $res['menu_button_ok'],
+            'message' => $res['description'],
+        ], $res['ok'] ? 200 : 422);
+    }
+
+    public function conversations(
+        Request $request,
+        TelegramBotService $telegram,
+        HandleTelegramWebhook $webhookHandler,
+    ): JsonResponse {
+        $telegram->syncUpdatesIfPollingMode($webhookHandler);
+
         $status = trim((string) $request->query('status', ''));
 
         $conversations = AiConversation::query()
@@ -753,6 +830,7 @@ class AutomationController extends Controller
         AiConversation $conversation,
         AuditLogger $audit,
         AiBrainSelfLearningService $learning,
+        TelegramBotService $telegram,
     ): JsonResponse {
         /** @var User $actor */
         $actor = $request->user();
@@ -773,18 +851,26 @@ class AutomationController extends Controller
             'last_message_at' => now(),
         ])->save();
 
+        // Mirror Admin's web reply to Telegram so mobile/desktop Telegram stays in sync & replyable
+        $telegramEcho = $telegram->forwardAdminWebReply($conversation, $actor->name, $message->body, 'Web Inbox');
+        if ($telegramEcho['ok'] && $telegramEcho['message_id'] !== null) {
+            $message->forceFill(['telegram_message_id' => $telegramEcho['message_id']])->save();
+        }
+
         // Automatically teach the AI Brain from verified Admin replies (PII-scrubbed & safety-checked)
         $learned = $learning->learnFromAdminReply($conversation, $message, $actor);
 
         $audit->record($actor, 'assistant.admin_replied', 'AiConversation', $conversation->public_id, null, [
             'message_id' => $message->id,
             'learned_entry_id' => $learned?->id,
+            'telegram_synced' => $telegramEcho['ok'],
         ], $request);
 
         return response()->json([
             'message' => $learned !== null
                 ? 'Reply sent to customer chat and distilled into AI Brain memory.'
                 : 'Reply sent to customer chat.',
+            'telegram_synced' => $telegramEcho['ok'],
             'reply' => [
                 'id' => $message->id,
                 'sender_type' => $message->sender_type,

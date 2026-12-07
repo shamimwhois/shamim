@@ -47,6 +47,7 @@ const AdminPortfolioPage = lazy(() => import('@/components/workspace/PortfolioCm
 const AdminAutomationPage = lazy(() => import('@/components/workspace/AutomationConsolePanel').then((m) => ({ default: m.AdminAutomationPage })));
 const AdminReportsPage = lazy(() => import('@/components/workspace/AdminReportsPage').then((m) => ({ default: m.AdminReportsPage })));
 const AdminMediaPage = lazy(() => import('@/components/workspace/AdminMediaPage').then((m) => ({ default: m.AdminMediaPage })));
+const TelegramMiniAppPage = lazy(() => import('@/pages/telegram/TelegramMiniAppPage').then((m) => ({ default: m.TelegramMiniAppPage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { loading, user } = useApp();
@@ -99,6 +100,10 @@ function AppRoutes() {
     <ErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<PageLoader label="Loading view..." />}>
         <Routes>
+          {/* Dedicated Standalone Telegram Admin Mini App (HMAC initData OR Admin Session) */}
+          <Route path="/tg-admin" element={<TelegramMiniAppPage />} />
+          <Route path="/tg-admin/*" element={<TelegramMiniAppPage />} />
+
           {/* Public Portfolio, Blog, Social, Auth & Marketplace */}
           <Route element={<PublicLayout />}>
             <Route path="/" element={<HomePage />} />

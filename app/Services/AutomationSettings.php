@@ -505,6 +505,37 @@ class AutomationSettings
         return route('webhooks.telegram');
     }
 
+    public function telegramMiniAppUrl(): string
+    {
+        return url('/tg-admin');
+    }
+
+    public function telegramUsesHttps(): bool
+    {
+        return str_starts_with(strtolower($this->telegramWebhookUrl()), 'https://');
+    }
+
+    public function telegramTransportMode(): string
+    {
+        return $this->telegramUsesHttps() ? 'webhook' : 'polling';
+    }
+
+    public function telegramLastUpdateId(): int
+    {
+        $raw = $this->settings->get('automation.telegram.last_update_id');
+
+        return is_numeric($raw) ? max(0, (int) $raw) : 0;
+    }
+
+    public function setTelegramLastUpdateId(int $updateId): void
+    {
+        if ($updateId <= $this->telegramLastUpdateId()) {
+            return;
+        }
+
+        $this->settings->set('automation.telegram.last_update_id', (string) $updateId, 'automation');
+    }
+
     /**
      * @return list<string>
      */
@@ -579,6 +610,9 @@ class AutomationSettings
             'telegram_ready' => $this->isTelegramReady(),
             'telegram_readiness_errors' => $this->telegramReadinessErrors(),
             'telegram_webhook_url' => $this->telegramWebhookUrl(),
+            'telegram_mini_app_url' => $this->telegramMiniAppUrl(),
+            'telegram_transport_mode' => $this->telegramTransportMode(),
+            'telegram_https_ready' => $this->telegramUsesHttps(),
             'mcp_public_enabled' => $this->mcpPublicEnabled(),
             'mcp_endpoint_url' => url('/api/v1/mcp'),
         ];

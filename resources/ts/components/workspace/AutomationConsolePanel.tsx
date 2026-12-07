@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   BrainCircuit,
@@ -6,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  ExternalLink,
   FileText,
   Lock,
   MessageSquare,
@@ -14,6 +16,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Terminal,
   ThumbsDown,
   ThumbsUp,
@@ -70,6 +73,9 @@ export function AdminAutomationPage() {
   const [saving, setSaving] = useState(false);
   const [webhookBusy, setWebhookBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
+  const [syncTgBusy, setSyncTgBusy] = useState(false);
+  const [miniAppBusy, setMiniAppBusy] = useState(false);
+  const [customMiniAppHttpsUrl, setCustomMiniAppHttpsUrl] = useState('');
 
   // Inbox state
   const [conversations, setConversations] = useState<AiConversationItem[]>([]);
@@ -181,6 +187,36 @@ export function AdminAutomationPage() {
       notify(err instanceof ApiError ? err.firstError() : 'Telegram test failed.', 'error');
     } finally {
       setTestBusy(false);
+    }
+  };
+
+  const handleSyncTelegramReplies = async () => {
+    setSyncTgBusy(true);
+    try {
+      const res = await api.post<{ ok: boolean; message: string; processed: number }>('/admin/automation/telegram/sync');
+      notify(res.message, res.ok ? 'success' : 'error');
+      await loadConfig();
+      if (tab === 'inbox') {
+        await loadInbox();
+      }
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Telegram reply sync failed.', 'error');
+    } finally {
+      setSyncTgBusy(false);
+    }
+  };
+
+  const handleConfigureMiniApp = async () => {
+    setMiniAppBusy(true);
+    try {
+      const res = await api.post<{ ok: boolean; message: string }>('/admin/automation/telegram/setup-mini-app', {
+        mini_app_url: customMiniAppHttpsUrl.trim() || null,
+      });
+      notify(res.message, res.ok ? 'success' : 'error');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Mini App setup failed.', 'error');
+    } finally {
+      setMiniAppBusy(false);
     }
   };
 
@@ -431,8 +467,73 @@ export function AdminAutomationPage() {
               </div>
             </div>
 
+            {/* Telegram Admin Mini App & Dual-Transport Live Sync Panel */}
+            <div className="space-y-3 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="font-bold text-[var(--text-primary)]">Telegram Admin Mini App &amp; Reply Sync</span>
+                  <Badge tone="emerald">
+                    {config.telegram_webhook_info?.transport_mode === 'webhook'
+                      ? 'HTTPS Push Webhook'
+                      : 'Auto Polling Sync (Local Ready)'}
+                  </Badge>
+                  {(config.telegram_webhook_info?.pending_update_count ?? 0) > 0 && (
+                    <Badge tone="amber">
+                      {config.telegram_webhook_info?.pending_update_count} Pending Reply(s)
+                    </Badge>
+                  )}
+                </div>
+                <Link
+                  to="/tg-admin"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1 font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90"
+                >
+                  <Smartphone className="h-3.5 w-3.5" /> Open Admin Mini App <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
+              <p className="leading-relaxed text-[var(--text-secondary)]">
+                Swipe-reply to <strong>any</strong> visitor message in Telegram (or open the zero-trust HMAC-verified{' '}
+                <strong>Admin Mini App</strong>) to answer live on the website and auto-teach the AI Brain. On localhost HTTP,
+                inbound replies sync automatically via <code className="font-mono">getUpdates</code> every 3s while chats are
+                open — or tap <strong>Sync Replies Now</strong> anytime.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                    Mini App Endpoint
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 truncate rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[11px]">
+                      {config.telegram_mini_app_url ?? `${window.location.origin}/tg-admin`}
+                    </code>
+                    <CopyButton
+                      text={config.telegram_mini_app_url ?? `${window.location.origin}/tg-admin`}
+                      label="Copy"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                    Public HTTPS Mini App URL (optional for Telegram Menu Button)
+                  </label>
+                  <input
+                    value={customMiniAppHttpsUrl}
+                    onChange={(e) => setCustomMiniAppHttpsUrl(e.target.value)}
+                    placeholder="https://yourdomain.com/tg-admin"
+                    className="df-input py-1.5 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
               <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="primary" loading={syncTgBusy} onClick={() => void handleSyncTelegramReplies()}>
+                  <RefreshCcw className="h-3.5 w-3.5" /> Sync Replies from Telegram
+                </Button>
+                <Button type="button" size="sm" variant="secondary" loading={miniAppBusy} onClick={() => void handleConfigureMiniApp()}>
+                  <Smartphone className="h-3.5 w-3.5" /> Sync Bot Commands &amp; Mini App
+                </Button>
                 <Button type="button" size="sm" variant="secondary" loading={webhookBusy} onClick={() => void handleRegisterWebhook()}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Register &amp; Verify Webhook
                 </Button>
@@ -474,9 +575,20 @@ export function AdminAutomationPage() {
               <option value="ai_active">AI Active</option>
               <option value="resolved">Resolved</option>
             </select>
-            <Button type="button" size="sm" variant="secondary" onClick={() => void loadInbox()}>
-              <RefreshCcw className="h-3.5 w-3.5" /> Refresh Inbox
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="primary" loading={syncTgBusy} onClick={() => void handleSyncTelegramReplies()}>
+                <RefreshCcw className="h-3.5 w-3.5" /> Sync Telegram Replies
+              </Button>
+              <Link
+                to="/tg-admin"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+              >
+                <Smartphone className="h-3.5 w-3.5 text-[var(--accent)]" /> Mini App
+              </Link>
+              <Button type="button" size="sm" variant="secondary" onClick={() => void loadInbox()}>
+                <RefreshCcw className="h-3.5 w-3.5" /> Refresh Inbox
+              </Button>
+            </div>
           </div>
 
           {loadingInbox ? (

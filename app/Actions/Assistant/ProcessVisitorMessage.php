@@ -58,6 +58,11 @@ final readonly class ProcessVisitorMessage
         if ($conversation->status === AiConversation::STATUS_HUMAN_HANDOFF) {
             $forwarded = $this->telegram->forwardVisitorMessage($conversation, $cleanBody);
 
+            // Persist Telegram message_id so swipe-replying to ANY follow-up message routes accurately!
+            if ($forwarded['ok'] && $forwarded['message_id'] !== null) {
+                $visitorMessage->forceFill(['telegram_message_id' => $forwarded['message_id']])->save();
+            }
+
             return [
                 'visitor_message' => $visitorMessage,
                 'reply_message' => null,

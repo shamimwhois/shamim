@@ -72,6 +72,9 @@
             root.dataset.grid = defaults.background_grid || 'on';
         })();
     </script>
+    @if (request()->is('tg-admin', 'tg-admin/*'))
+        <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    @endif
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/ts/main.tsx'])
 </head>

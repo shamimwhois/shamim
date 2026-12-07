@@ -392,9 +392,12 @@ export function AiAssistantWidget() {
     }
   }, [assistantLaunch, session, startConversation, sendMessage, uiLocale]);
 
-  // Poll for live human replies from Telegram / Admin Inbox when handed off
+  // Poll for live human replies from Telegram / Admin Inbox / Mini App (fast 3s in handoff, gentle 7s in active chat)
   useEffect(() => {
-    if (!open || !session || conversation?.status !== 'human_handoff') return;
+    const status = conversation?.status;
+    if (!open || !session || !status || status === 'resolved' || status === 'closed') return;
+
+    const intervalMs = status === 'human_handoff' ? 3000 : 7000;
 
     const timer = window.setInterval(() => {
       if (document.hidden) return;
@@ -418,7 +421,7 @@ export function AiAssistantWidget() {
         .catch(() => {
           // Ignore transient polling interruptions cleanly
         });
-    }, 6000);
+    }, intervalMs);
 
     return () => window.clearInterval(timer);
   }, [open, session, conversation?.status]);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Assistant\ApproveTelegramHandoff;
+use App\Actions\Assistant\HandleTelegramWebhook;
 use App\Actions\Assistant\ProcessVisitorMessage;
 use App\Http\Controllers\Controller;
 use App\Models\AiAttachment;
@@ -18,6 +19,7 @@ use App\Services\AiBrain\AiDocumentParser;
 use App\Services\AutomationSettings;
 use App\Services\PortfolioContentService;
 use App\Services\Security\SecureFileUploadGuard;
+use App\Services\Telegram\TelegramBotService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -102,9 +104,19 @@ class AssistantController extends Controller
         ], 201);
     }
 
-    public function showConversation(Request $request, string $publicId): JsonResponse
-    {
+    public function showConversation(
+        Request $request,
+        string $publicId,
+        TelegramBotService $telegram,
+        HandleTelegramWebhook $webhookHandler,
+    ): JsonResponse {
         $conversation = $this->resolveAuthorizedConversation($request, $publicId);
+
+        // In local HTTP / polling mode, transparently pull pending Admin Telegram replies
+        // so visitors receive live replies without requiring an external HTTPS tunnel.
+        $telegram->syncUpdatesIfPollingMode($webhookHandler);
+        $conversation->refresh();
+
         $afterId = max(0, (int) $request->query('after_id', 0));
 
         $messages = $conversation->messages()

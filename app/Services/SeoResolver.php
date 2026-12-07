@@ -360,6 +360,7 @@ class SeoResolver
             '/seller',
             '/admin',
             '/settings',
+            '/tg-admin',
         ];
 
         foreach ($prefixes as $prefix) {

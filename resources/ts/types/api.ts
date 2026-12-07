@@ -979,6 +979,44 @@ export interface LlmProviderRecord {
   sort_order: number;
 }
 
+export interface TelegramWebhookInfo {
+  ok: boolean;
+  url: string;
+  pending_update_count: number;
+  last_error_message: string | null;
+  transport_mode: 'webhook' | 'polling' | string;
+  allowed_updates: string[];
+}
+
+export interface TelegramMiniAppBootstrapPayload {
+  auth_mode: 'telegram_webapp' | 'admin_session' | string;
+  admin_name: string;
+  bot: {
+    enabled: boolean;
+    ready: boolean;
+    username: string | null;
+    admin_chat_id: string | null;
+    transport_mode: string;
+    mini_app_url: string;
+    webhook_url: string;
+    webhook_info: TelegramWebhookInfo;
+  };
+  stats: {
+    human_handoffs: number;
+    awaiting_permission: number;
+    ai_active: number;
+    unread_inquiries: number;
+    documents_stored: number;
+  };
+  brain_stats: {
+    approved_entries: number;
+    pending_review: number;
+    quarantined_entries: number;
+  };
+  conversations: AiConversationItem[];
+  brain_entries: AiKnowledgeEntryItem[];
+}
+
 export interface AutomationConfigPayload {
   ai_enabled: boolean;
   ai_provider: string;
@@ -1000,6 +1038,10 @@ export interface AutomationConfigPayload {
   telegram_ready: boolean;
   telegram_readiness_errors: string[];
   telegram_webhook_url: string;
+  telegram_mini_app_url?: string;
+  telegram_transport_mode?: string;
+  telegram_https_ready?: boolean;
+  telegram_webhook_info?: TelegramWebhookInfo;
   mcp_public_enabled: boolean;
   mcp_endpoint_url: string;
 }

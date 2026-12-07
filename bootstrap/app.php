@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateTelegramMiniApp;
 use App\Http\Middleware\AuthenticateWebSession;
 use App\Http\Middleware\EnsureAccountPermission;
 use App\Http\Middleware\EnsureNotSuspended;
@@ -50,6 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'permission' => EnsureAccountPermission::class,
+            'telegram.miniapp' => AuthenticateTelegramMiniApp::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
