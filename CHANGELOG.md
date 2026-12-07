@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-07
+
+### Added
+
+- **100% Database-Driven Principal Architect Portfolio & Dynamic Admin CMS (`/admin/portfolio`)**:
+  - Added normalized migrations & Eloquent models (`portfolio_profiles`, `portfolio_experiences`, `portfolio_projects`, `portfolio_capabilities`, `portfolio_highlights`, `seo_pages`, `ai_conversations`, `ai_messages`, `audit_logs`) with 7 composite query indexes.
+  - Authored `database/seeders/PortfolioSeeder.php` seeding authentic 15+ years Principal Laravel Architect content — Why Hire Me ROI pillars, First 30/60/90 Days Impact Blueprint, Production Engineering Standards, Case Studies, Career Timeline, Capabilities Matrix, Engineering Principles, Hiring FAQs, and per-route SEO metadata (zero prose inside controllers).
+  - Created `PortfolioContentService`, `Admin\PortfolioCmsController` (`/api/v1/admin/portfolio/*`), and full tabbed Admin CMS (`resources/ts/components/workspace/PortfolioCmsPanel.tsx`).
+- **Autonomous Laravel AI SDK (`laravel/ai ^1.2`) Client Concierge + Explicit-Consent Two-Way Telegram Bot Handoff + MCP Server**:
+  - Built `ClientConciergeAgent` (`Agent`, `Conversational`, `HasStructuredOutput`, `HasTools`) backed by 5 real `Laravel\Ai\Contracts\Tool` classes (`SearchPortfolioKnowledgeTool`, `SearchMarketplacePackagesTool`, `SearchEngineeringArticlesTool`, `CaptureProjectBriefTool`, `RequestHumanHandoffTool`).
+  - Built `AutomationSettings` (AES-256 encrypted AI provider + Telegram Bot credentials with strict zero-simulation readiness validation) and `TelegramBotService` (`sendMessage`, `notifyHandoff`, `forwardVisitorMessage`, `registerWebhook`, `verifyBot`, `verifyWebhookSecret` via `hash_equals`, `isAllowedAdminChat`).
+  - Built explicit-consent handoff (`POST /api/v1/assistant/conversations/{publicId}/handoff`), cryptographically secret-verified two-way inbound Telegram webhook (`POST /webhooks/telegram`), floating React `<AiAssistantWidget />` with live reply polling & consent card, and Admin **AI, Telegram & MCP Console** (`/admin/automation`).
+  - Built dual-transport JSON-RPC 2.0 **Model Context Protocol (MCP)** server (`POST /api/v1/mcp` + `php artisan mcp:serve`) exposing public portfolio/commerce/brief tools and RBAC-gated admin metrics/inquiry tools.
+- **Enterprise Technical SEO & Social Graph**:
+  - Built `SeoResolver` + upgraded `app.blade.php` with canonical URLs, `robots` directives (`noindex, follow` on filtered/paginated queries; `noindex, nofollow` on private workspaces), true HTTP `404` on invalid slugs/routes (zero soft-404s), Schema.org JSON-LD `@graph` (`Person`, `WebSite`, `ProfilePage`, `BlogPosting`, `SoftwareApplication`, `FAQPage`, `BreadcrumbList`), dynamic 1200×630 PNG OpenGraph cards (`/og/{type}/{slug}.png`, `CORP: cross-origin`), `<noscript>` semantic body, and dynamic `usePageMeta`.
+- **Modular Frontend, Executive 5-Link Navbar & Full Workspace Parity**:
+  - Streamlined `PublicLayout` to 5 crisp top-level navigation links (`Portfolio`, `About`, `Writing`, `Marketplace`, `Resume`), conditional Cart badge, accessible mobile menu, and global `<AiAssistantWidget />`.
+  - Refactored `HomePage` into isolated modular components (`resources/ts/components/portfolio/PortfolioSections.tsx`) and added `<SocialShareBar />` on blog articles.
+  - Added `<ButtonLink />` eliminating 100% of nested `<a><button>` elements across the SPA, WCAG AA focus-trapped `<Modal />`, `<h1>` hierarchy across `/marketplace` and all workspace pages, dismissible toasts, and `/orders` → `/dashboard/orders` redirect.
+  - Completed full Workspace/Seller/Admin parity: `<PostAiDrawer />` (wiring all `EditorAiController` endpoints), `<PostSeoPanel />` (live SERP + scheduled publishing), Post Trash/Restore, Bulk Comment Moderation + search, Taxonomy inline edit + Recount, Seller Markdown Preview + `review_notes` + artifact removal, Admin `<OrderDetailDrawer />` + formula-safe CSV export + refund/cancel reasons, Payment Gateway Webhook/Callback URLs + clear secrets, Admin User Provisioning + immediate Suspension (`EnsureNotSuspended` middleware) + `<AuditLogPanel />`, Inquiry CRM search + `admin_notes` + `mailto:` reply, Admin Cache Flush + `?preview=1` CV download counter bypass, `<ActiveSessionsPanel />`, PAT expiration options, and B2B Checkout billing fields.
+
 ## [3.2.0] - 2026-12-06
 
 ### Added

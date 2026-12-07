@@ -10,6 +10,8 @@ use App\Enums\PaymentStatus;
 use App\Enums\PostStatus;
 use App\Enums\ProductStatus;
 use App\Http\Controllers\Controller;
+use App\Models\AiConversation;
+use App\Models\AuditLog;
 use App\Models\Comment;
 use App\Models\ContactInquiry;
 use App\Models\Entitlement;
@@ -28,7 +30,7 @@ use Illuminate\Http\Request;
 
 /**
  * Unified, permission-adaptive workspace hub combining Author, Buyer,
- * Seller Studio, and Admin Governance telemetry into a single API payload.
+ * Seller Studio, Live Support Handoffs, Audit Trail, and Admin Governance telemetry.
  */
 class WorkspaceOverviewController extends Controller
 {
@@ -57,6 +59,7 @@ class WorkspaceOverviewController extends Controller
         $scopeAuthorId = $canManageAllPosts ? null : $user->id;
 
         $recentPosts = Post::query()
+            ->cardColumns()
             ->when($scopeAuthorId !== null, fn ($q) => $q->where('user_id', $scopeAuthorId))
             ->with(['user', 'category', 'tags'])
             ->latest('updated_at')
@@ -81,6 +84,14 @@ class WorkspaceOverviewController extends Controller
         $buyerOrdersCount = Order::query()->where('user_id', $user->id)->count();
         $activeLicensesCount = Entitlement::query()->active()->where('user_id', $user->id)->count();
 
+        $badges = [
+            'pending_comments' => $user->hasPermission(AccountPermission::ModerateComments) ? $postMetrics->pendingComments : 0,
+            'pending_reviews' => 0,
+            'pending_manual_orders' => 0,
+            'unread_inquiries' => 0,
+            'active_handoffs' => 0,
+        ];
+
         $payload = [
             'personal' => [
                 'metrics' => [
@@ -99,6 +110,7 @@ class WorkspaceOverviewController extends Controller
             ],
             'commerce' => null,
             'platform' => null,
+            'badges' => $badges,
         ];
 
         if ($canSellOrReview) {
@@ -126,14 +138,17 @@ class WorkspaceOverviewController extends Controller
             $gross = (int) ($salesStats->gross ?? 0);
             $commission = (int) ($salesStats->commission ?? 0);
             $net = (int) ($salesStats->net ?? 0);
+            $pendingReviews = (int) ($productStats->pending_review ?? 0);
+            $badges['pending_reviews'] = $canManageAllProducts ? $pendingReviews : 0;
 
             $recentProducts = Product::query()
+                ->cardColumns()
                 ->when($scopeSellerId !== null, fn ($q) => $q->where('user_id', $scopeSellerId))
                 ->with(['category', 'seller'])
                 ->latest('updated_at')
                 ->limit(5)
                 ->get()
-                ->map(fn (Product $p): array => ApiPresenter::product($p, includeSellerFields: true))
+                ->map(fn (Product $p): array => ApiPresenter::productSummary($p, includeSellerFields: true))
                 ->values()
                 ->all();
 
@@ -142,7 +157,7 @@ class WorkspaceOverviewController extends Controller
                 'metrics' => [
                     'total_products' => (int) ($productStats->total ?? 0),
                     'published_products' => (int) ($productStats->published ?? 0),
-                    'pending_review_products' => (int) ($productStats->pending_review ?? 0),
+                    'pending_review_products' => $pendingReviews,
                     'total_sales' => (int) ($salesStats->sales ?? 0),
                     'gross_cents' => $gross,
                     'formatted_gross' => Money::format($gross),
@@ -156,7 +171,21 @@ class WorkspaceOverviewController extends Controller
         }
 
         if ($canViewPlatform) {
-            $paidRevenue = (int) Order::query()->where('status', OrderStatus::Paid->value)->sum('total_cents');
+            /** @var object{total_orders: int|string|null, paid_orders: int|string|null, paid_revenue: int|string|null}|null $orderSummary */
+            $orderSummary = Order::query()
+                ->toBase()
+                ->selectRaw(
+                    'COUNT(*) as total_orders, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as paid_orders, COALESCE(SUM(CASE WHEN status = ? THEN total_cents ELSE 0 END), 0) as paid_revenue',
+                    [OrderStatus::Paid->value, OrderStatus::Paid->value],
+                )
+                ->first();
+
+            /** @var object{total_gateways: int|string|null, enabled_gateways: int|string|null}|null $gatewaySummary */
+            $gatewaySummary = PaymentGateway::query()
+                ->toBase()
+                ->selectRaw('COUNT(*) as total_gateways, SUM(CASE WHEN is_enabled = 1 THEN 1 ELSE 0 END) as enabled_gateways')
+                ->first();
+
             $pendingManual = Payment::query()
                 ->where('gateway_driver', 'manual')
                 ->where('status', PaymentStatus::PendingReview->value)
@@ -169,25 +198,56 @@ class WorkspaceOverviewController extends Controller
                 ->map(fn (mixed $v): int => (int) $v)
                 ->all();
 
+            $unreadInquiries = ContactInquiry::query()->where('status', 'new')->count();
+            $activeHandoffs = AiConversation::query()
+                ->whereIn('status', [AiConversation::STATUS_AWAITING_PERMISSION, AiConversation::STATUS_HUMAN_HANDOFF])
+                ->count();
+
+            $badges['pending_manual_orders'] = $pendingManual;
+            $badges['unread_inquiries'] = $unreadInquiries;
+            $badges['active_handoffs'] = $activeHandoffs;
+
+            $paidRevenue = (int) ($orderSummary->paid_revenue ?? 0);
+
+            $recentAudit = AuditLog::query()
+                ->with('actor:id,name')
+                ->latest('id')
+                ->limit(5)
+                ->get()
+                ->map(static fn (AuditLog $log): array => [
+                    'id' => $log->id,
+                    'action' => $log->action,
+                    'actor_name' => $log->actor !== null ? $log->actor->name : 'System',
+                    'auditable_type' => $log->auditable_type,
+                    'created_at' => $log->created_at?->toIso8601String(),
+                ])
+                ->values()
+                ->all();
+
             $payload['platform'] = [
                 'metrics' => [
-                    'total_users' => User::query()->count(),
+                    'total_users' => array_sum($usersByRole),
                     'users_by_role' => $usersByRole,
                     'published_posts' => Post::query()->where('status', PostStatus::Published->value)->count(),
                     'total_products' => Product::query()->count(),
-                    'paid_orders' => Order::query()->where('status', OrderStatus::Paid->value)->count(),
-                    'total_orders' => Order::query()->count(),
+                    'paid_orders' => (int) ($orderSummary->paid_orders ?? 0),
+                    'total_orders' => (int) ($orderSummary->total_orders ?? 0),
                     'pending_manual_verifications' => $pendingManual,
                     'revenue_cents' => $paidRevenue,
                     'formatted_revenue' => Money::format($paidRevenue),
-                    'enabled_gateways' => PaymentGateway::query()->where('is_enabled', true)->count(),
-                    'unread_inquiries' => ContactInquiry::query()->where('status', 'new')->count(),
+                    'enabled_gateways' => (int) ($gatewaySummary->enabled_gateways ?? 0),
+                    'total_gateways' => (int) ($gatewaySummary->total_gateways ?? 5),
+                    'unread_inquiries' => $unreadInquiries,
+                    'active_handoffs' => $activeHandoffs,
                     'cv_downloads' => $settings->cvDownloadsCount(),
                     'php_version' => PHP_VERSION,
                     'laravel_version' => app()->version(),
                 ],
+                'recent_audit' => $recentAudit,
             ];
         }
+
+        $payload['badges'] = $badges;
 
         return response()->json($payload);
     }

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { api } from '@/shared/api/client';
-import type { AuthUser, BootstrapPayload, SiteConfig } from '@/types/api';
+import type { AssistantCapabilities, AuthUser, BootstrapPayload, SiteConfig } from '@/types/api';
 
 type ThemeMode = 'light' | 'dark';
 
@@ -14,6 +15,7 @@ interface AppContextValue {
   loading: boolean;
   site: SiteConfig | null;
   user: AuthUser | null;
+  assistant: AssistantCapabilities | null;
   cartCount: number;
   enabledGatewaysCount: number;
   theme: ThemeMode;
@@ -35,6 +37,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [site, setSite] = useState<SiteConfig | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [assistant, setAssistant] = useState<AssistantCapabilities | null>(null);
   const [cartCount, setCartCount] = useState(0);
   const [enabledGatewaysCount, setEnabledGatewaysCount] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -55,12 +58,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     applyTheme(theme === 'dark' ? 'light' : 'dark');
   }, [applyTheme, theme]);
 
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
   const notify = useCallback((text: string, kind: Toast['kind'] = 'success') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev, { id, kind, text }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4200);
+    }, 4500);
   }, []);
 
   const refreshBootstrap = useCallback(async () => {
@@ -70,6 +77,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setCartCount(data.cart_count);
       setEnabledGatewaysCount(data.enabled_gateways_count);
+      setAssistant(data.assistant ?? null);
+      if (data.site?.brand_name) {
+        document.documentElement.dataset.brandName = data.site.brand_name;
+      }
     } finally {
       setLoading(false);
     }
@@ -114,6 +125,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loading,
         site,
         user,
+        assistant,
         cartCount,
         enabledGatewaysCount,
         theme,
@@ -134,7 +146,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="df-card flex items-center gap-2.5 px-4 py-3 text-sm font-medium"
+            role="status"
+            className="df-card flex items-center justify-between gap-2.5 px-4 py-3 text-sm font-medium shadow-lg"
             style={{
               borderColor:
                 toast.kind === 'error'
@@ -144,18 +157,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     : 'var(--border-strong)',
             }}
           >
-            <span
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{
-                backgroundColor:
-                  toast.kind === 'error'
-                    ? 'var(--danger-ink)'
-                    : toast.kind === 'success'
-                      ? 'var(--accent)'
-                      : 'var(--text-muted)',
-              }}
-            />
-            <span>{toast.text}</span>
+            <div className="flex items-center gap-2.5">
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor:
+                    toast.kind === 'error'
+                      ? 'var(--danger-ink)'
+                      : toast.kind === 'success'
+                        ? 'var(--accent)'
+                        : 'var(--text-muted)',
+                }}
+              />
+              <span>{toast.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissToast(toast.id)}
+              aria-label="Dismiss notification"
+              className="cursor-pointer rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         ))}
       </div>

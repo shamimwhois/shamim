@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -26,6 +27,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $name
  * @property string $slug
  * @property string $tagline
+ * @property string|null $meta_title
+ * @property string|null $meta_description
  * @property string $description
  * @property string $description_html
  * @property PricingModel $pricing_model
@@ -45,6 +48,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $artifact_name
  * @property int|null $artifact_size
  * @property ProductStatus $status
+ * @property string|null $review_notes
  * @property bool $is_featured
  * @property int $downloads_count
  * @property int $sales_count
@@ -62,6 +66,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'name',
     'slug',
     'tagline',
+    'meta_title',
+    'meta_description',
     'description',
     'pricing_model',
     'price_cents',
@@ -75,6 +81,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'composer_package',
     'requirements_json',
     'features_json',
+    'review_notes',
 ])]
 class Product extends Model
 {
@@ -102,27 +109,39 @@ class Product extends Model
     }
 
     /**
+     * Atomically recalculate `products_count` for affected categories via correlated subquery.
+     *
      * @param  array<int, mixed>  $categoryIds
      */
     public static function recountCategories(array $categoryIds): void
     {
-        $ids = array_values(array_unique(array_map('intval', $categoryIds)));
+        $ids = array_values(array_unique(array_filter(array_map('intval', $categoryIds), fn (int $id): bool => $id > 0)));
 
-        foreach ($ids as $id) {
-            if ($id <= 0) {
-                continue;
-            }
-
-            $count = self::query()
-                ->where('product_category_id', $id)
-                ->where('status', ProductStatus::Published->value)
-                ->whereNotNull('published_at')
-                ->count();
-
-            ProductCategory::query()
-                ->whereKey($id)
-                ->update(['products_count' => $count]);
+        if ($ids === []) {
+            return;
         }
+
+        $publishedValue = ProductStatus::Published->value;
+        $now = now()->toDateTimeString();
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+
+        DB::update(
+            "UPDATE product_categories SET products_count = (
+                SELECT COUNT(*) FROM products
+                WHERE products.product_category_id = product_categories.id
+                  AND products.status = ?
+                  AND products.published_at IS NOT NULL
+                  AND products.published_at <= ?
+                  AND products.deleted_at IS NULL
+            ) WHERE id IN ({$placeholders})",
+            [$publishedValue, $now, ...$ids],
+        );
+    }
+
+    public static function recountAllCategories(): void
+    {
+        $ids = ProductCategory::query()->pluck('id')->all();
+        self::recountCategories($ids);
     }
 
     /**
@@ -157,7 +176,9 @@ class Product extends Model
 
     public function isPublished(): bool
     {
-        return $this->status === ProductStatus::Published && $this->published_at !== null;
+        return $this->status === ProductStatus::Published
+            && $this->published_at !== null
+            && $this->published_at->lessThanOrEqualTo(now());
     }
 
     public function formattedPrice(): string
@@ -179,7 +200,7 @@ class Product extends Model
      */
     public function seller(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'user_id');
+        return $this->belongsTo(User::class, 'user_id')->withTrashed();
     }
 
     /**
@@ -207,13 +228,58 @@ class Product extends Model
     }
 
     /**
+     * Scope to card/listing columns, avoiding fetching `longText` description blobs.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function cardColumns(Builder $query): void
+    {
+        $query->select([
+            'id',
+            'user_id',
+            'product_category_id',
+            'name',
+            'slug',
+            'tagline',
+            'meta_title',
+            'meta_description',
+            'pricing_model',
+            'price_cents',
+            'currency',
+            'license_type',
+            'version',
+            'demo_url',
+            'docs_url',
+            'repo_url',
+            'composer_package',
+            'requirements_json',
+            'features_json',
+            'artifact_disk',
+            'artifact_path',
+            'artifact_name',
+            'artifact_size',
+            'status',
+            'review_notes',
+            'is_featured',
+            'downloads_count',
+            'sales_count',
+            'published_at',
+            'deleted_at',
+            'created_at',
+            'updated_at',
+        ]);
+    }
+
+    /**
      * @param  Builder<self>  $query
      */
     #[Scope]
     protected function published(Builder $query): void
     {
         $query->where('status', ProductStatus::Published->value)
-            ->whereNotNull('published_at');
+            ->whereNotNull('published_at')
+            ->where('published_at', '<=', now());
     }
 
     /**

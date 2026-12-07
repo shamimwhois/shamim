@@ -27,6 +27,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $title
  * @property string $slug
  * @property string|null $excerpt
+ * @property string|null $meta_title
+ * @property string|null $meta_description
+ * @property string|null $og_image_url
+ * @property string|null $canonical_url
  * @property string $body
  * @property string|null $body_html
  * @property string|null $body_text
@@ -50,6 +54,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'title',
     'slug',
     'excerpt',
+    'meta_title',
+    'meta_description',
+    'og_image_url',
+    'canonical_url',
     'body',
 ])]
 class Post extends Model
@@ -89,7 +97,7 @@ class Post extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class)->withTrashed();
     }
 
     /**
@@ -150,6 +158,10 @@ class Post extends Model
             'title',
             'slug',
             'excerpt',
+            'meta_title',
+            'meta_description',
+            'og_image_url',
+            'canonical_url',
             'status',
             'is_featured',
             'reading_time',
@@ -163,7 +175,7 @@ class Post extends Model
     }
 
     /**
-     * Scope to posts visible on public surfaces.
+     * Scope to posts visible on public surfaces (respecting scheduled publish times).
      *
      * @param  Builder<$this>  $query
      */
@@ -171,7 +183,8 @@ class Post extends Model
     protected function published(Builder $query): void
     {
         $query->where('status', PostStatus::Published)
-            ->whereNotNull('published_at');
+            ->whereNotNull('published_at')
+            ->where('published_at', '<=', now());
     }
 
     /**

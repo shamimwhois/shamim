@@ -77,7 +77,7 @@ class ResolveRelatedPosts
         $hydrated = Post::query()
             ->published()
             ->cardColumns()
-            ->with(['category:id,name,slug,color', 'tags:id,name,slug'])
+            ->with(['category:id,name,slug,color,description,posts_count', 'tags:id,name,slug,posts_count'])
             ->withCount(['approvedComments as comments_count'])
             ->whereIn('id', $rankedIds)
             ->get()

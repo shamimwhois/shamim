@@ -1,9 +1,9 @@
 import React, { lazy, Suspense } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Button, EmptyState, ErrorBoundary, PageLoader } from '@/design-system';
+import { ButtonLink, EmptyState, ErrorBoundary, PageLoader } from '@/design-system';
 import { useDocumentTitle } from '@/shared/hooks/useAsync';
 
 // Code-split feature modules
@@ -43,6 +43,8 @@ const AdminOrdersPage = lazy(() => import('@/pages/admin/AdminPages').then((m) =
 const AdminPaymentsPage = lazy(() => import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminPaymentsPage })));
 const AdminInquiriesPage = lazy(() => import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminInquiriesPage })));
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminSettingsPage })));
+const AdminPortfolioPage = lazy(() => import('@/components/workspace/PortfolioCmsPanel').then((m) => ({ default: m.AdminPortfolioPage })));
+const AdminAutomationPage = lazy(() => import('@/components/workspace/AutomationConsolePanel').then((m) => ({ default: m.AdminAutomationPage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { loading, user } = useApp();
@@ -66,7 +68,7 @@ function RequirePermission({ permissions, children }: { permissions: string[]; c
         <EmptyState
           title="Permission Required"
           description={`Your account (${user.role_label}) does not hold the required permission (${permissions.join(' or ')}) for this section.`}
-          action={<Link to="/dashboard"><Button variant="secondary">Return to Workspace Hub</Button></Link>}
+          action={<ButtonLink to="/dashboard" variant="secondary">Return to Workspace Hub</ButtonLink>}
         />
       </div>
     );
@@ -82,7 +84,7 @@ function NotFoundPage() {
       <EmptyState
         title="404 — Page Not Found"
         description="The route you requested does not exist in this portfolio or API platform."
-        action={<Link to="/"><Button variant="primary">Back to Portfolio</Button></Link>}
+        action={<ButtonLink to="/" variant="primary">Back to Portfolio</ButtonLink>}
       />
     </div>
   );
@@ -112,6 +114,7 @@ function AppRoutes() {
             <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
             <Route path="/cart" element={<RequireAuth><CartPage /></RequireAuth>} />
+            <Route path="/orders" element={<Navigate to="/dashboard/orders" replace />} />
             <Route path="/checkout/:orderNumber" element={<RequireAuth><CheckoutPage /></RequireAuth>} />
 
             <Route path="*" element={<NotFoundPage />} />
@@ -134,6 +137,8 @@ function AppRoutes() {
             <Route path="/seller/products/new" element={<RequirePermission permissions={['product:create']}><SellerProductEditPage /></RequirePermission>} />
             <Route path="/seller/products/:id/edit" element={<RequirePermission permissions={['product:create', 'product:manage-any']}><SellerProductEditPage /></RequirePermission>} />
 
+            <Route path="/admin/portfolio" element={<RequirePermission permissions={['settings:manage']}><AdminPortfolioPage /></RequirePermission>} />
+            <Route path="/admin/automation" element={<RequirePermission permissions={['settings:manage']}><AdminAutomationPage /></RequirePermission>} />
             <Route path="/admin/users" element={<RequirePermission permissions={['user:manage', 'role:manage']}><AdminUsersPage /></RequirePermission>} />
             <Route path="/admin/orders" element={<RequirePermission permissions={['sale:view-any']}><AdminOrdersPage /></RequirePermission>} />
             <Route path="/admin/payments" element={<RequirePermission permissions={['payment:configure']}><AdminPaymentsPage /></RequirePermission>} />

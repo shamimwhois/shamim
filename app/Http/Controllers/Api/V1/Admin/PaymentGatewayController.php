@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\PaymentGateway;
+use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Support\ApiPresenter;
 use Illuminate\Http\JsonResponse;
@@ -54,7 +56,7 @@ class PaymentGatewayController extends Controller
         return response()->json(['gateways' => $gateways]);
     }
 
-    public function update(Request $request, string $driver, PaymentGatewayManager $manager): JsonResponse
+    public function update(Request $request, string $driver, PaymentGatewayManager $manager, AuditLogger $audit): JsonResponse
     {
         $gateway = PaymentGateway::query()->where('driver', $driver)->first();
 
@@ -62,7 +64,7 @@ class PaymentGatewayController extends Controller
             return response()->json(['message' => 'Payment gateway not found.'], 404);
         }
 
-        /** @var array{display_name?: string, description?: string|null, is_enabled: bool, mode: string, supported_currencies?: list<string>, public_config?: array<string, mixed>, secret_config?: array<string, string|null>} $validated */
+        /** @var array{display_name?: string, description?: string|null, is_enabled: bool, mode: string, supported_currencies?: list<string>, public_config?: array<string, mixed>, secret_config?: array<string, string|null>, clear_secrets?: list<string>} $validated */
         $validated = $request->validate([
             'display_name' => ['sometimes', 'string', 'min:2', 'max:120'],
             'description' => ['nullable', 'string', 'max:400'],
@@ -74,6 +76,8 @@ class PaymentGatewayController extends Controller
             'public_config.*' => ['nullable', 'string', 'max:2000'],
             'secret_config' => ['sometimes', 'array', 'max:10'],
             'secret_config.*' => ['nullable', 'string', 'max:8000'],
+            'clear_secrets' => ['sometimes', 'array', 'max:10'],
+            'clear_secrets.*' => ['string', 'max:60'],
         ]);
 
         $allowedPublic = self::ALLOWED_KEYS[$driver]['public'] ?? [];
@@ -101,15 +105,22 @@ class PaymentGatewayController extends Controller
             $gateway->public_config = $currentPublic;
         }
 
+        $currentSecrets = $gateway->secret_config ?? [];
+        if (isset($validated['clear_secrets'])) {
+            foreach ($validated['clear_secrets'] as $keyToClear) {
+                if (in_array($keyToClear, $allowedSecret, true)) {
+                    unset($currentSecrets[$keyToClear]);
+                }
+            }
+        }
         if (isset($validated['secret_config'])) {
-            $currentSecrets = $gateway->secret_config ?? [];
             foreach ($validated['secret_config'] as $k => $v) {
                 if (in_array((string) $k, $allowedSecret, true) && is_string($v) && trim($v) !== '') {
                     $currentSecrets[(string) $k] = trim($v);
                 }
             }
-            $gateway->secret_config = $currentSecrets;
         }
+        $gateway->secret_config = $currentSecrets;
 
         $errors = $manager->readinessErrors($gateway);
 
@@ -122,6 +133,13 @@ class PaymentGatewayController extends Controller
             $gateway->last_verified_at = now()->toImmutable();
         }
         $gateway->save();
+
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $audit->record($actor, 'gateway.updated', 'PaymentGateway', $gateway->driver, null, [
+            'is_enabled' => $gateway->is_enabled,
+            'mode' => $gateway->mode,
+        ], $request);
 
         return response()->json([
             'message' => "{$gateway->display_name} configuration saved.",

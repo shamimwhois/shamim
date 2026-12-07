@@ -74,7 +74,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       list.push({ label: 'Hire & Consulting Inquiries', group: 'Governance', to: '/admin/inquiries', keywords: 'recruiter inbox' });
     }
     if (hasPermission('settings:manage')) {
-      list.push({ label: 'Site Settings & CV Manager', group: 'Governance', to: '/admin/settings', keywords: 'pdf branding' });
+      list.push(
+        { label: 'Portfolio & SEO CMS', group: 'Governance', to: '/admin/portfolio', keywords: 'profile projects experience faq seo' },
+        { label: 'AI Concierge, Telegram & MCP', group: 'Governance', to: '/admin/automation', keywords: 'ai bot telegram mcp handoff' },
+        { label: 'Site Settings & CV Manager', group: 'Governance', to: '/admin/settings', keywords: 'pdf branding cache' },
+      );
     }
 
     list.push({ label: 'Profile & Sanctum API Tokens', group: 'Account', to: '/settings', keywords: 'bearer password security' });

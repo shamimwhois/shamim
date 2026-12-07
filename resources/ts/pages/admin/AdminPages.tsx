@@ -2,16 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   CreditCard,
+  Download,
+  Eye,
   FileDown,
   FileText,
   Lock,
+  Mail,
   RefreshCcw,
   Save,
   ShieldCheck,
   Trash2,
   Upload,
+  UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
@@ -20,10 +26,14 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonLink,
   ConfirmDialog,
+  CopyButton,
   EmptyState,
+  Modal,
   PageLoader,
   Pagination,
+  PasswordInput,
   SectionHeader,
   TableSkeleton,
   Tabs,
@@ -31,6 +41,8 @@ import {
   statusTone,
 } from '@/design-system';
 import { PermissionRulesPanel } from '@/features/workspace/PermissionRulesPanel';
+import { AuditLogPanel } from '@/components/workspace/AuditLogPanel';
+import { OrderDetailDrawer } from '@/components/workspace/OrderDetailDrawer';
 import type {
   AccountRole,
   AdminGateway,
@@ -41,17 +53,25 @@ import type {
   PaginationMeta,
 } from '@/types/api';
 
-type UsersTab = 'accounts' | 'rules';
+type UsersTab = 'accounts' | 'rules' | 'audit';
 
 export function AdminUsersPage() {
-  useDocumentTitle('Users & Permission Rules');
+  useDocumentTitle('Users, RBAC & Audit Log');
   const { user: currentUser, hasPermission, notify } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const canManageUsers = hasPermission('user:manage');
   const canManageRoles = hasPermission('role:manage');
 
-  const requestedTab = searchParams.get('tab') === 'rules' && canManageRoles ? 'rules' : canManageUsers ? 'accounts' : 'rules';
-  const [activeTab, setActiveTab] = useState<UsersTab>(requestedTab);
+  const tabParam = searchParams.get('tab');
+  const initialTab: UsersTab =
+    tabParam === 'audit'
+      ? 'audit'
+      : tabParam === 'rules' && canManageRoles
+        ? 'rules'
+        : canManageUsers
+          ? 'accounts'
+          : 'rules';
+  const [activeTab, setActiveTab] = useState<UsersTab>(initialTab);
 
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
@@ -63,6 +83,11 @@ export function AdminUsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Create User Modal state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'user' as AccountRole });
+  const [creating, setCreating] = useState(false);
 
   const loadUsers = useCallback(async () => {
     if (!canManageUsers) {
@@ -95,9 +120,25 @@ export function AdminUsersPage() {
   const switchTab = (tab: UsersTab) => {
     setActiveTab(tab);
     const next = new URLSearchParams(searchParams);
-    if (tab === 'rules') next.set('tab', 'rules');
-    else next.delete('tab');
+    if (tab === 'accounts') next.delete('tab');
+    else next.set('tab', tab);
     setSearchParams(next, { replace: true });
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreating(true);
+    try {
+      const res = await api.post<{ message: string }>('/admin/users', newUser);
+      notify(res.message);
+      setCreateOpen(false);
+      setNewUser({ name: '', email: '', password: '', role: 'user' });
+      await loadUsers();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Could not create account.', 'error');
+    } finally {
+      setCreating(false);
+    }
   };
 
   const updateRole = async (target: AuthUser, role: AccountRole) => {
@@ -107,6 +148,16 @@ export function AdminUsersPage() {
       await loadUsers();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Role update failed.', 'error');
+    }
+  };
+
+  const toggleSuspend = async (target: AuthUser) => {
+    try {
+      const res = await api.post<{ message: string }>(`/admin/users/${target.id}/suspend`);
+      notify(res.message, 'info');
+      await loadUsers();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Suspend action failed.', 'error');
     }
   };
 
@@ -125,27 +176,33 @@ export function AdminUsersPage() {
     }
   };
 
+  const tabItems: Array<{ value: UsersTab; label: string }> = [];
+  if (canManageUsers) tabItems.push({ value: 'accounts', label: 'Accounts & Roles' });
+  if (canManageRoles) tabItems.push({ value: 'rules', label: 'Permission Rules Matrix' });
+  tabItems.push({ value: 'audit', label: 'Governance Audit Log' });
+
   return (
     <div className="space-y-6">
       <SectionHeader
-        eyebrow="Access Control & RBAC"
-        title="Users & Permission Rules"
-        description="Manage account roles with peer-admin protection and tune granular role permissions across the unified workspace."
+        as="h1"
+        eyebrow="Access Control, RBAC & Compliance"
+        title="Users, Permission Rules & Audit Log"
+        description="Provision accounts, suspend access immediately, tune RBAC matrix rules, and review the immutable governance audit trail."
+        action={
+          canManageUsers && activeTab === 'accounts' ? (
+            <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+              <UserPlus className="h-4 w-4" /> Create Account
+            </Button>
+          ) : undefined
+        }
       />
 
-      {canManageUsers && canManageRoles && (
-        <Tabs<UsersTab>
-          value={activeTab}
-          onChange={switchTab}
-          items={[
-            { value: 'accounts', label: 'Accounts & Roles' },
-            { value: 'rules', label: 'Permission Rules Matrix' },
-          ]}
-        />
-      )}
+      <Tabs<UsersTab> value={activeTab} onChange={switchTab} items={tabItems} />
 
       {activeTab === 'rules' && canManageRoles ? (
         <PermissionRulesPanel />
+      ) : activeTab === 'audit' ? (
+        <AuditLogPanel />
       ) : (
         <>
           <div className="df-card flex flex-col gap-3 p-4 sm:flex-row">
@@ -157,6 +214,7 @@ export function AdminUsersPage() {
                 setPage(1);
               }}
               placeholder="Search name or email..."
+              aria-label="Search accounts"
               className="df-input flex-1"
             />
             <select
@@ -165,6 +223,7 @@ export function AdminUsersPage() {
                 setRoleFilter(e.target.value);
                 setPage(1);
               }}
+              aria-label="Filter by role"
               className="df-input sm:w-44"
             >
               <option value="">All roles</option>
@@ -188,6 +247,7 @@ export function AdminUsersPage() {
                     <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-mono text-xs uppercase text-[var(--text-muted)]">
                       <th className="px-4 py-3">User</th>
                       <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Activity</th>
                       <th className="px-4 py-3">Joined</th>
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
@@ -200,9 +260,12 @@ export function AdminUsersPage() {
                       return (
                         <tr key={u.id}>
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-[var(--text-primary)]">
-                              {u.name} {isSelf && <span className="font-mono text-xs text-[var(--accent)]">(you)</span>}
-                            </p>
+                            <div className="flex items-center gap-2">
+                              <p className="font-semibold text-[var(--text-primary)]">
+                                {u.name} {isSelf && <span className="font-mono text-xs text-[var(--accent)]">(you)</span>}
+                              </p>
+                              {u.suspended && <Badge tone="danger">Suspended</Badge>}
+                            </div>
                             <p className="font-mono text-xs text-[var(--text-muted)]">{u.email}</p>
                           </td>
                           <td className="px-4 py-3">
@@ -222,17 +285,31 @@ export function AdminUsersPage() {
                               </select>
                             )}
                           </td>
+                          <td className="px-4 py-3 font-mono text-xs text-[var(--text-muted)]">
+                            {u.posts_count ?? 0} posts · {u.products_count ?? 0} pkgs · {u.orders_count ?? 0} orders
+                          </td>
                           <td className="px-4 py-3 font-mono text-xs text-[var(--text-muted)]">{formatDate(u.created_at)}</td>
                           <td className="px-4 py-3 text-right">
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              disabled={lockedRow}
-                              aria-label={`Delete ${u.name}`}
-                              onClick={() => setDeleteTarget(u)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={lockedRow}
+                                aria-label={u.suspended ? `Reactivate ${u.name}` : `Suspend ${u.name}`}
+                                onClick={() => void toggleSuspend(u)}
+                              >
+                                {u.suspended ? <UserCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Ban className="h-3.5 w-3.5" />}
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                disabled={lockedRow}
+                                aria-label={`Delete ${u.name}`}
+                                onClick={() => setDeleteTarget(u)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -247,15 +324,43 @@ export function AdminUsersPage() {
         </>
       )}
 
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Provision User Account">
+        <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-medium text-[var(--text-secondary)]">Full Name *</label>
+            <input required value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} className="df-input" />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium text-[var(--text-secondary)]">Email Address *</label>
+            <input required type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} className="df-input" />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium text-[var(--text-secondary)]">Initial Password *</label>
+            <PasswordInput required showStrength value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium text-[var(--text-secondary)]">Account Role</label>
+            <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value as AccountRole })} className="df-input">
+              <option value="user">User</option>
+              <option value="seller">Seller</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" size="sm" variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button type="submit" size="sm" variant="primary" loading={creating}>Create Account</Button>
+          </div>
+        </form>
+      </Modal>
+
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Delete user account?"
+        title="Archive user account?"
         description={
           deleteTarget
-            ? `Permanently remove "${deleteTarget.name}" (${deleteTarget.email}) and revoke all active sessions and tokens?`
+            ? `Soft-delete "${deleteTarget.name}" (${deleteTarget.email}) and revoke all active sessions and tokens? Financial order history is preserved.`
             : ''
         }
-        confirmLabel="Delete User"
+        confirmLabel="Remove User"
         loading={deleting}
         onConfirm={confirmDeleteUser}
         onClose={() => !deleting && setDeleteTarget(null)}
@@ -271,15 +376,18 @@ export function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [status, setStatus] = useState(searchParams.get('status') ?? '');
+  const [gatewayFilter, setGatewayFilter] = useState('');
   const [q, setQ] = useState('');
   const debouncedQ = useDebouncedValue(q, 250);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [inspectOrder, setInspectOrder] = useState<OrderRecord | null>(null);
   const [pendingAction, setPendingAction] = useState<{
     order: OrderRecord;
     action: 'verify-manual' | 'refund' | 'cancel';
   } | null>(null);
+  const [actionReason, setActionReason] = useState('');
   const [acting, setActing] = useState(false);
 
   const canManageOrders = hasPermission('order:manage');
@@ -290,6 +398,7 @@ export function AdminOrdersPage() {
     setError(null);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
+    if (gatewayFilter) params.set('gateway', gatewayFilter);
     if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
     if (page > 1) params.set('page', String(page));
     try {
@@ -301,7 +410,7 @@ export function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, debouncedQ, page]);
+  }, [status, gatewayFilter, debouncedQ, page]);
 
   useEffect(() => {
     void loadOrders();
@@ -313,10 +422,11 @@ export function AdminOrdersPage() {
     try {
       const res = await api.post<{ message: string }>(
         `/admin/orders/${pendingAction.order.order_number}/${pendingAction.action}`,
-        {},
+        actionReason.trim() ? { reason: actionReason.trim() } : {},
       );
       notify(res.message);
       setPendingAction(null);
+      setActionReason('');
       await loadOrders();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Order action failed.', 'error');
@@ -325,12 +435,20 @@ export function AdminOrdersPage() {
     }
   };
 
+  const exportUrl = `/api/v1/admin/orders/export${status ? `?status=${encodeURIComponent(status)}` : ''}`;
+
   return (
     <div>
       <SectionHeader
+        as="h1"
         eyebrow="Commerce Ledger"
         title="Orders, Manual Verification & Refunds"
-        description="Verify bank/MFS transfer references, issue refunds with automatic license revocation, and audit invoices."
+        description="Verify bank/MFS transfer references, inspect full payment ledgers, export CSV reports, and issue refunds with automatic license revocation."
+        action={
+          <ButtonLink href={exportUrl} variant="secondary" size="sm">
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </ButtonLink>
+        }
       />
 
       <div className="df-card mb-6 flex flex-col gap-3 p-4 sm:flex-row">
@@ -342,15 +460,33 @@ export function AdminOrdersPage() {
             setPage(1);
           }}
           placeholder="Search order #, invoice #, or buyer..."
+          aria-label="Search orders"
           className="df-input flex-1"
         />
+        <select
+          value={gatewayFilter}
+          onChange={(e) => {
+            setGatewayFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by payment gateway"
+          className="df-input sm:w-40"
+        >
+          <option value="">All gateways</option>
+          <option value="stripe">Stripe</option>
+          <option value="sslcommerz">SSLCommerz</option>
+          <option value="bkash">bKash</option>
+          <option value="nagad">Nagad</option>
+          <option value="manual">Manual Transfer</option>
+        </select>
         <select
           value={status}
           onChange={(e) => {
             setStatus(e.target.value);
             setPage(1);
           }}
-          className="df-input sm:w-44"
+          aria-label="Filter by status"
+          className="df-input sm:w-40"
         >
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
@@ -382,6 +518,7 @@ export function AdminOrdersPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{order.order_number}</span>
                         <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
+                        {order.gateway_driver && <Badge>{order.gateway_driver}</Badge>}
                         <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">{order.formatted_total}</span>
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -395,14 +532,20 @@ export function AdminOrdersPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <a href={order.invoice_url} target="_blank" rel="noopener noreferrer">
-                        <Button variant="secondary" size="sm"><FileText className="h-3.5 w-3.5" /> Invoice</Button>
-                      </a>
+                      <Button variant="secondary" size="sm" onClick={() => setInspectOrder(order)}>
+                        <Eye className="h-3.5 w-3.5" /> Inspect
+                      </Button>
+                      <ButtonLink href={order.invoice_url} external variant="ghost" size="sm">
+                        <FileText className="h-3.5 w-3.5" /> Invoice
+                      </ButtonLink>
                       {canManageOrders && pendingManual && (
                         <Button
                           variant="primary"
                           size="sm"
-                          onClick={() => setPendingAction({ order, action: 'verify-manual' })}
+                          onClick={() => {
+                            setActionReason('');
+                            setPendingAction({ order, action: 'verify-manual' });
+                          }}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Verify Manual Transfer
                         </Button>
@@ -411,7 +554,10 @@ export function AdminOrdersPage() {
                         <Button
                           variant="danger"
                           size="sm"
-                          onClick={() => setPendingAction({ order, action: 'refund' })}
+                          onClick={() => {
+                            setActionReason('');
+                            setPendingAction({ order, action: 'refund' });
+                          }}
                         >
                           <RefreshCcw className="h-3.5 w-3.5" /> Refund
                         </Button>
@@ -420,7 +566,10 @@ export function AdminOrdersPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setPendingAction({ order, action: 'cancel' })}
+                          onClick={() => {
+                            setActionReason('');
+                            setPendingAction({ order, action: 'cancel' });
+                          }}
                         >
                           {order.status === 'processing' ? 'Reject & Cancel' : 'Cancel'}
                         </Button>
@@ -436,36 +585,59 @@ export function AdminOrdersPage() {
         </>
       )}
 
-      <ConfirmDialog
+      <OrderDetailDrawer order={inspectOrder} onClose={() => setInspectOrder(null)} />
+
+      <Modal
         open={pendingAction !== null}
         title={
           pendingAction?.action === 'refund'
-            ? 'Issue refund & revoke licenses?'
+            ? 'Issue Refund & Revoke Licenses'
             : pendingAction?.action === 'verify-manual'
-              ? 'Verify manual transfer & fulfill order?'
-              : 'Cancel this order?'
-        }
-        description={
-          pendingAction
-            ? pendingAction.action === 'refund'
-              ? `Refund ${pendingAction.order.formatted_total} for order ${pendingAction.order.order_number} and immediately revoke all granted licenses & downloads?`
-              : pendingAction.action === 'verify-manual'
-                ? `Confirm receipt of manual transfer for ${pendingAction.order.order_number} (${pendingAction.order.formatted_total}) and issue license entitlements?`
-                : `Cancel order ${pendingAction.order.order_number} (${pendingAction.order.status_label})?`
-            : ''
-        }
-        confirmLabel={
-          pendingAction?.action === 'refund'
-            ? 'Confirm Refund'
-            : pendingAction?.action === 'verify-manual'
-              ? 'Verify & Fulfill'
+              ? 'Verify Manual Transfer & Fulfill'
               : 'Cancel Order'
         }
-        tone={pendingAction?.action === 'verify-manual' ? 'primary' : 'danger'}
-        loading={acting}
-        onConfirm={confirmOrderAction}
         onClose={() => !acting && setPendingAction(null)}
-      />
+      >
+        {pendingAction && (
+          <div className="space-y-4 text-sm">
+            <p className="text-[var(--text-secondary)]">
+              {pendingAction.action === 'refund'
+                ? `Refund ${pendingAction.order.formatted_total} for ${pendingAction.order.order_number} and immediately revoke all granted licenses?`
+                : pendingAction.action === 'verify-manual'
+                  ? `Confirm receipt of manual transfer for ${pendingAction.order.order_number} (${pendingAction.order.formatted_total}) and issue license entitlements?`
+                  : `Cancel order ${pendingAction.order.order_number} (${pendingAction.order.status_label})?`}
+            </p>
+            {(pendingAction.action === 'refund' || pendingAction.action === 'cancel') && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                  Audit Reason (optional)
+                </label>
+                <input
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="e.g. Customer requested refund / Unverified TrxID"
+                  className="df-input text-xs"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setPendingAction(null)}>Cancel</Button>
+              <Button
+                variant={pendingAction.action === 'verify-manual' ? 'primary' : 'danger'}
+                size="sm"
+                loading={acting}
+                onClick={() => void confirmOrderAction()}
+              >
+                {pendingAction.action === 'refund'
+                  ? 'Confirm Refund'
+                  : pendingAction.action === 'verify-manual'
+                    ? 'Verify & Fulfill'
+                    : 'Cancel Order'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -477,9 +649,7 @@ interface GatewayFieldSpec {
 
 const GATEWAY_SPECS: Record<string, GatewayFieldSpec> = {
   stripe: {
-    publicFields: [
-      { key: 'publishable_key', label: 'Publishable Key', placeholder: 'pk_live_... or pk_test_...' },
-    ],
+    publicFields: [{ key: 'publishable_key', label: 'Publishable Key', placeholder: 'pk_live_... or pk_test_...' }],
     secretFields: [
       { key: 'secret_key', label: 'Secret Key (Encrypted)', placeholder: 'sk_live_... or sk_test_...' },
       { key: 'webhook_secret', label: 'Webhook Signing Secret (Encrypted)', placeholder: 'whsec_...' },
@@ -532,6 +702,7 @@ function GatewayConfigCard({
   const [mode, setMode] = useState<'live' | 'sandbox'>(gateway.mode);
   const [publicConfig, setPublicConfig] = useState<Record<string, string>>(gateway.public_config ?? {});
   const [secretConfig, setSecretConfig] = useState<Record<string, string>>({});
+  const [clearSecrets, setClearSecrets] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -543,8 +714,10 @@ function GatewayConfigCard({
         mode,
         public_config: publicConfig,
         secret_config: secretConfig,
+        clear_secrets: clearSecrets,
       });
       setSecretConfig({});
+      setClearSecrets([]);
       onSaved(res.gateway);
       notify(res.message);
     } catch (err) {
@@ -560,7 +733,7 @@ function GatewayConfigCard({
         <div>
           <div className="flex items-center gap-2">
             <CreditCard className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-base font-bold text-[var(--text-primary)]">{gateway.display_name}</h3>
+            <h2 className="text-base font-bold text-[var(--text-primary)]">{gateway.display_name}</h2>
             <Badge tone={gateway.is_enabled && gateway.is_ready ? 'emerald' : 'neutral'}>
               {gateway.is_enabled && gateway.is_ready ? 'Live Ready' : 'Disabled'}
             </Badge>
@@ -575,6 +748,7 @@ function GatewayConfigCard({
         <div className="flex items-center gap-3">
           <select
             value={mode}
+            aria-label={`${gateway.display_name} mode`}
             onChange={(e) => setMode(e.target.value as 'live' | 'sandbox')}
             className="df-input w-28 py-1.5 text-xs"
           >
@@ -592,6 +766,29 @@ function GatewayConfigCard({
           </label>
         </div>
       </div>
+
+      {gateway.driver !== 'manual' && (gateway.webhook_url || gateway.callback_url) && (
+        <div className="grid gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 p-3 text-xs sm:grid-cols-2">
+          {gateway.webhook_url && (
+            <div className="min-w-0">
+              <p className="mb-1 font-mono text-[10px] uppercase text-[var(--text-muted)]">Webhook URL (IPN)</p>
+              <div className="flex items-center gap-1.5">
+                <code className="flex-1 truncate font-mono text-[11px] text-[var(--text-primary)]">{gateway.webhook_url}</code>
+                <CopyButton text={gateway.webhook_url} label="Copy" />
+              </div>
+            </div>
+          )}
+          {gateway.callback_url && (
+            <div className="min-w-0">
+              <p className="mb-1 font-mono text-[10px] uppercase text-[var(--text-muted)]">Return Callback URL</p>
+              <div className="flex items-center gap-1.5">
+                <code className="flex-1 truncate font-mono text-[11px] text-[var(--text-primary)]">{gateway.callback_url}</code>
+                <CopyButton text={gateway.callback_url} label="Copy" />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {gateway.readiness_errors.length > 0 && (
         <div className="rounded-lg border border-amber-500/30 bg-[var(--amber-soft)] p-3 text-xs text-[var(--amber-ink)]">
@@ -631,6 +828,7 @@ function GatewayConfigCard({
 
         {spec.secretFields.map((field) => {
           const isSet = Boolean(gateway.secret_status[field.key]);
+          const markedClear = clearSecrets.includes(field.key);
           return (
             <div key={field.key} className={field.multiline ? 'sm:col-span-2' : ''}>
               <div className="mb-1 flex items-center justify-between">
@@ -656,6 +854,20 @@ function GatewayConfigCard({
                   placeholder={isSet ? '•••••••• (leave blank to keep stored secret)' : field.placeholder}
                   className="df-input font-mono text-xs"
                 />
+              )}
+              {isSet && (
+                <label className="mt-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--danger-ink)]">
+                  <input
+                    type="checkbox"
+                    checked={markedClear}
+                    onChange={(e) =>
+                      setClearSecrets((prev) =>
+                        e.target.checked ? [...prev, field.key] : prev.filter((k) => k !== field.key),
+                      )
+                    }
+                  />
+                  Clear stored secret on save
+                </label>
               )}
             </div>
           );
@@ -691,9 +903,10 @@ export function AdminPaymentsPage() {
   return (
     <div className="space-y-6">
       <SectionHeader
+        as="h1"
         eyebrow="Zero-Simulation Payments"
         title="Payment Gateways"
-        description="Configure real production credentials encrypted at rest via Laravel APP_KEY. Gateways stay strictly disabled until all required secrets pass readiness checks."
+        description="Configure real production credentials encrypted at rest via Laravel APP_KEY, copy provider webhook/callback URLs, and clear secrets safely."
       />
 
       <div className="df-card flex items-start gap-3 border-emerald-500/25 bg-[var(--accent-soft)] p-4 text-xs text-[var(--accent-ink)]">
@@ -726,9 +939,14 @@ export function AdminInquiriesPage() {
   const [inquiries, setInquiries] = useState<ContactInquiryRecord[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [status, setStatus] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 250);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({});
+  const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ContactInquiryRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -737,30 +955,40 @@ export function AdminInquiriesPage() {
     setError(null);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
+    if (typeFilter) params.set('type', typeFilter);
+    if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
     if (page > 1) params.set('page', String(page));
     try {
       const qs = params.toString() ? `?${params.toString()}` : '';
       const res = await api.get<{ data: ContactInquiryRecord[]; meta: PaginationMeta }>(`/admin/inquiries${qs}`);
       setInquiries(res.data);
       setMeta(res.meta);
+      const drafts: Record<number, string> = {};
+      res.data.forEach((inq) => {
+        drafts[inq.id] = inq.admin_notes ?? '';
+      });
+      setNoteDrafts(drafts);
     } catch (err) {
       setError(err instanceof ApiError ? err.firstError() : 'Could not load inquiries.');
     } finally {
       setLoading(false);
     }
-  }, [status, page]);
+  }, [status, typeFilter, debouncedQ, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const setInquiryStatus = async (id: number, nextStatus: ContactInquiryRecord['status']) => {
+  const updateInquiry = async (id: number, payload: { status?: ContactInquiryRecord['status']; admin_notes?: string }) => {
+    if (payload.admin_notes !== undefined) setSavingNoteId(id);
     try {
-      const res = await api.patch<{ message: string }>(`/admin/inquiries/${id}`, { status: nextStatus });
+      const res = await api.patch<{ message: string }>(`/admin/inquiries/${id}`, payload);
       notify(res.message);
       await load();
     } catch (err) {
       notify(err instanceof ApiError ? err.firstError() : 'Update failed.', 'error');
+    } finally {
+      setSavingNoteId(null);
     }
   };
 
@@ -782,37 +1010,67 @@ export function AdminInquiriesPage() {
   return (
     <div>
       <SectionHeader
-        eyebrow="Recruiter & Consulting Inbox"
+        as="h1"
+        eyebrow="Recruiter, Consulting & Concierge CRM"
         title="Hire Inquiries"
-        action={
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-            className="df-input w-44"
-          >
-            <option value="">All statuses</option>
-            <option value="new">New</option>
-            <option value="read">Read</option>
-            <option value="replied">Replied</option>
-            <option value="archived">Archived</option>
-          </select>
-        }
+        description="Search briefs captured via the portfolio form or AI Concierge, track private CRM notes, and launch direct email replies."
       />
+
+      <div className="df-card mb-6 flex flex-col gap-3 p-4 sm:flex-row">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Search name, email, company, subject..."
+          aria-label="Search inquiries"
+          className="df-input flex-1"
+        />
+        <select
+          value={typeFilter}
+          onChange={(e) => {
+            setTypeFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by inquiry type"
+          className="df-input sm:w-40"
+        >
+          <option value="">All types</option>
+          <option value="hiring">Hiring</option>
+          <option value="consulting">Consulting</option>
+          <option value="support">Support</option>
+          <option value="general">General</option>
+        </select>
+        <select
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by inquiry status"
+          className="df-input sm:w-36"
+        >
+          <option value="">All statuses</option>
+          <option value="new">New</option>
+          <option value="read">Read</option>
+          <option value="replied">Replied</option>
+          <option value="archived">Archived</option>
+        </select>
+      </div>
 
       {error ? (
         <Alert tone="danger" title="Could not load inquiries">{error}</Alert>
       ) : loading ? (
         <TableSkeleton rows={5} />
       ) : inquiries.length === 0 ? (
-        <EmptyState title="Inbox clear" description="Hiring and consulting inquiries submitted on the portfolio appear here." />
+        <EmptyState title="Inbox clear" description="Hiring, custom project, and concierge inquiries appear here." />
       ) : (
         <>
           <div className="space-y-3">
             {inquiries.map((inq) => (
-              <div key={inq.id} className="df-card p-5">
+              <div key={inq.id} className="df-card space-y-3 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -824,12 +1082,19 @@ export function AdminInquiriesPage() {
                       {inq.name} &lt;{inq.email}&gt; {inq.company ? `· ${inq.company}` : ''} · {formatDate(inq.created_at)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ButtonLink
+                      href={`mailto:${inq.email}?subject=${encodeURIComponent(`Re: ${inq.subject}`)}`}
+                      variant="secondary"
+                      size="sm"
+                    >
+                      <Mail className="h-3.5 w-3.5" /> Reply Email
+                    </ButtonLink>
                     <select
                       value={inq.status}
                       aria-label={`Status for ${inq.subject}`}
-                      onChange={(e) => void setInquiryStatus(inq.id, e.target.value as ContactInquiryRecord['status'])}
-                      className="df-input w-32 py-1 text-xs"
+                      onChange={(e) => void updateInquiry(inq.id, { status: e.target.value as ContactInquiryRecord['status'] })}
+                      className="df-input w-28 py-1 text-xs"
                     >
                       <option value="new">New</option>
                       <option value="read">Read</option>
@@ -846,7 +1111,26 @@ export function AdminInquiriesPage() {
                     </Button>
                   </div>
                 </div>
-                <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-[var(--text-secondary)]">{inq.message}</p>
+                <p className="text-sm leading-relaxed whitespace-pre-line text-[var(--text-secondary)]">{inq.message}</p>
+
+                <div className="flex flex-col gap-2 border-t border-[var(--border-hairline)] pt-3 sm:flex-row sm:items-center">
+                  <input
+                    value={noteDrafts[inq.id] ?? ''}
+                    onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))}
+                    placeholder="Private admin CRM notes (interview stage, rate, follow-up date)..."
+                    aria-label={`Admin notes for ${inq.subject}`}
+                    className="df-input flex-1 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={savingNoteId === inq.id}
+                    onClick={() => void updateInquiry(inq.id, { admin_notes: noteDrafts[inq.id] ?? '' })}
+                  >
+                    <Save className="h-3.5 w-3.5" /> Save Note
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -875,6 +1159,7 @@ export function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [flushing, setFlushing] = useState(false);
   const [uploadingCv, setUploadingCv] = useState(false);
   const [confirmRemoveCv, setConfirmRemoveCv] = useState(false);
   const [removingCv, setRemovingCv] = useState(false);
@@ -930,6 +1215,18 @@ export function AdminSettingsPage() {
     }
   };
 
+  const handleFlushCache = async () => {
+    setFlushing(true);
+    try {
+      const res = await api.post<{ message: string }>('/admin/cache/flush');
+      notify(res.message);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.firstError() : 'Cache flush failed.', 'error');
+    } finally {
+      setFlushing(false);
+    }
+  };
+
   const handleUploadCv = async (file: File) => {
     setUploadingCv(true);
     try {
@@ -962,9 +1259,15 @@ export function AdminSettingsPage() {
   return (
     <div className="space-y-8">
       <SectionHeader
+        as="h1"
         eyebrow="Platform Configuration"
-        title="Site Settings & 3-Mode CV Manager"
-        description="Control portfolio branding, recruiter availability signals, uploaded PDF/external/web CV modes, and invoice billing defaults."
+        title="Site Settings & 4-Mode CV Manager"
+        description="Control portfolio branding, recruiter availability signals, uploaded PDF / external / web / hidden CV modes, invoice billing defaults, and public content caches."
+        action={
+          <Button type="button" variant="secondary" size="sm" loading={flushing} onClick={() => void handleFlushCache()}>
+            <RefreshCcw className="h-3.5 w-3.5" /> Flush Content &amp; SEO Cache
+          </Button>
+        }
       />
 
       {/* CV Manager Card */}
@@ -972,7 +1275,7 @@ export function AdminSettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
-              <FileDown className="h-4 w-4 text-[var(--accent)]" /> Resume & CV Manager
+              <FileDown className="h-4 w-4 text-[var(--accent)]" /> Resume &amp; CV Manager
             </h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
               Active CTA: <strong className="text-[var(--text-primary)]">{form.cv_action.label}</strong> ({form.cv_mode}) ·{' '}
@@ -981,15 +1284,15 @@ export function AdminSettingsPage() {
           </div>
           <div className="flex items-center gap-2">
             {form.cv_mode === 'external' && form.cv_external_url && (
-              <a href="/cv/download" target="_blank" rel="noopener noreferrer">
-                <Button variant="secondary" size="sm">Test CV Link</Button>
-              </a>
+              <ButtonLink href="/cv/download?preview=1" external variant="secondary" size="sm">
+                Test CV Link (Preview)
+              </ButtonLink>
             )}
             {form.has_uploaded_cv && (
               <>
-                <a href="/cv/download">
-                  <Button variant="secondary" size="sm">Test PDF Download</Button>
-                </a>
+                <ButtonLink href="/cv/download?preview=1" variant="secondary" size="sm">
+                  Test PDF Download
+                </ButtonLink>
                 <Button variant="danger" size="sm" onClick={() => setConfirmRemoveCv(true)}>
                   Remove PDF
                 </Button>
@@ -1027,7 +1330,7 @@ export function AdminSettingsPage() {
       {/* Unified Settings Form */}
       <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
         <div className="df-card space-y-4 p-6">
-          <h3 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Brand & Hiring Availability</h3>
+          <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Brand &amp; Hiring Availability</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Brand Name</label>
@@ -1058,7 +1361,7 @@ export function AdminSettingsPage() {
               <input value={form.work_preference} onChange={(e) => setForm({ ...form, work_preference: e.target.value })} className="df-input" />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Timezone & Response SLA</label>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Timezone &amp; Response SLA</label>
               <div className="grid grid-cols-2 gap-2">
                 <input value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className="df-input" />
                 <input value={form.response_sla} onChange={(e) => setForm({ ...form, response_sla: e.target.value })} className="df-input" />
@@ -1096,7 +1399,7 @@ export function AdminSettingsPage() {
         </div>
 
         <div className="df-card space-y-4 p-6">
-          <h3 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Commerce & Invoice Profile</h3>
+          <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Commerce &amp; Invoice Profile</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Default Currency</label>

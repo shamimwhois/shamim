@@ -1,9 +1,11 @@
 openapi: 3.1.0
 info:
-  title: DevFolio v3 REST API
-  version: 3.2.0
+  title: DevFolio v3 REST API & MCP Platform
+  version: 3.3.0
   description: >
-    Complete JSON REST API powering the DevFolio v3 React 19 + TypeScript SPA and headless CLI/CI clients.
+    Complete JSON REST API & JSON-RPC 2.0 MCP Server powering the DevFolio v3 React 19 + TypeScript SPA,
+    100% database-driven Principal Portfolio CMS, Laravel AI SDK Client Concierge with explicit-consent
+    two-way Telegram Bot human handoff, and zero-simulation digital commerce platform.
     Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token)
     with a live database-backed RBAC Permission Rules engine (PermissionRegistry).
 servers:
@@ -525,6 +527,18 @@ paths:
         '201':
           description: Category created
   /dashboard/categories/{id}:
+    put:
+      summary: Inline edit blog category (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Category updated
     delete:
       summary: Delete blog category (requires taxonomy:manage)
       tags: [Publishing]
@@ -546,6 +560,18 @@ paths:
         '201':
           description: Tag created
   /dashboard/tags/{id}:
+    put:
+      summary: Inline edit blog tag (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Tag updated
     delete:
       summary: Delete blog tag (requires taxonomy:manage)
       tags: [Publishing]
@@ -567,6 +593,18 @@ paths:
         '201':
           description: Product category created
   /dashboard/product-categories/{id}:
+    put:
+      summary: Inline edit marketplace product category (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Product category updated
     delete:
       summary: Delete marketplace product category (requires taxonomy:manage)
       tags: [Publishing]
@@ -680,6 +718,13 @@ paths:
       responses:
         '200':
           description: User list
+    post:
+      summary: Provision a new user account with assigned role and audit trail (requires user:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: User provisioned
   /admin/users/{user}/role:
     patch:
       summary: Update user role (requires role:manage; enforces UserPolicy & peer-admin / last-admin protection)
@@ -866,3 +911,376 @@ paths:
       responses:
         '200':
           description: CV PDF removed
+  /assistant/status:
+    get:
+      summary: Inspect public AI Concierge, Telegram handoff, and MCP availability flags
+      tags: [AI Concierge]
+      responses:
+        '200':
+          description: Public automation readiness payload
+  /assistant/conversations:
+    post:
+      summary: Start a new visitor AI concierge session and issue an HMAC-hashed X-Assistant-Token
+      tags: [AI Concierge]
+      responses:
+        '201':
+          description: Conversation created with initial welcome message and session_token
+  /assistant/conversations/{publicId}:
+    get:
+      summary: Fetch conversation state and incremental messages (?after_id=) verified by X-Assistant-Token
+      tags: [AI Concierge]
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Conversation state and messages
+  /assistant/conversations/{publicId}/messages:
+    post:
+      summary: Send a visitor message to the Laravel AI SDK Concierge (or forward directly to Telegram if handed off)
+      tags: [AI Concierge]
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Visitor message and AI or handoff reply recorded
+  /assistant/conversations/{publicId}/handoff:
+    post:
+      summary: Approve explicit-consent escalation to Shamim via Telegram Bot and create a CRM inquiry
+      tags: [AI Concierge]
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Human handoff activated and Telegram notification dispatched if configured
+  /mcp:
+    post:
+      summary: Streamable HTTP JSON-RPC 2.0 Model Context Protocol endpoint (initialize, tools/list, tools/call, resources/list, resources/read)
+      tags: [MCP]
+      security: [{ sanctumBearer: [] }, {}]
+      responses:
+        '200':
+          description: JSON-RPC 2.0 response envelope
+  /account/sessions:
+    get:
+      summary: List active browser sessions for the authenticated user (when database session driver is enabled)
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Active sessions list
+  /account/sessions/{sessionId}:
+    delete:
+      summary: Revoke another active browser session belonging to the authenticated user
+      tags: [Account]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Session revoked
+  /dashboard/posts/{postId}/restore:
+    post:
+      summary: Restore a soft-deleted article from Trash (PostPolicy enforced)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Post restored
+  /dashboard/comments/bulk:
+    post:
+      summary: Bulk approve, reject, or delete reader comments (requires comment:moderate)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Bulk moderation result
+  /dashboard/taxonomy/recount:
+    post:
+      summary: Recalculate cached post/product counters across categories, tags, and product categories (requires taxonomy:manage)
+      tags: [Publishing]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Counters recalculated
+  /admin/audit-logs:
+    get:
+      summary: Filterable, paginated immutable admin audit trail (requires user:manage, role:manage, or settings:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Audit log collection
+  /admin/users/{user}/suspend:
+    post:
+      summary: Toggle immediate account suspension and revoke active sessions/tokens (requires user:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Suspension status updated
+  /admin/orders/export:
+    get:
+      summary: Stream formula-injection-safe CSV export of platform orders (requires sale:view-any)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: text/csv stream
+  /admin/cache/flush:
+    post:
+      summary: Flush ContentCache epoch globally and record an audit log entry (requires settings:manage)
+      tags: [Admin]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Cache flushed
+  /admin/portfolio:
+    get:
+      summary: Read all dynamic Portfolio CMS tables (profile, experiences, projects, capabilities, highlights, seo_pages)
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Full Portfolio CMS dataset
+  /admin/portfolio/profile:
+    put:
+      summary: Update principal engineer profile, positioning, and availability (requires settings:manage)
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Profile updated
+  /admin/portfolio/highlights:
+    post:
+      summary: Create a dynamic highlight (stat, why_hire_me, impact_blueprint, standard, principle, or faq)
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Highlight created
+  /admin/portfolio/highlights/{highlight}:
+    put:
+      summary: Update a dynamic portfolio highlight
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: highlight
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Highlight updated
+    delete:
+      summary: Delete a dynamic portfolio highlight
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: highlight
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Highlight deleted
+  /admin/portfolio/projects:
+    post:
+      summary: Create a production case study
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Project created
+  /admin/portfolio/projects/{project}:
+    put:
+      summary: Update a production case study
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Project updated
+    delete:
+      summary: Delete a production case study
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Project deleted
+  /admin/portfolio/experiences:
+    post:
+      summary: Create a career timeline role
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Experience created
+  /admin/portfolio/experiences/{experience}:
+    put:
+      summary: Update a career timeline role
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: experience
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Experience updated
+    delete:
+      summary: Delete a career timeline role
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: experience
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Experience deleted
+  /admin/portfolio/capabilities:
+    post:
+      summary: Create an architecture capability group
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Capability created
+  /admin/portfolio/capabilities/{capability}:
+    put:
+      summary: Update an architecture capability group
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: capability
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Capability updated
+    delete:
+      summary: Delete an architecture capability group
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: capability
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Capability deleted
+  /admin/portfolio/seo/{routeKey}:
+    put:
+      summary: Update database-backed route SEO metadata (title, description, keywords, og_type, robots)
+      tags: [Portfolio CMS]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: routeKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Route SEO metadata updated
+  /admin/automation:
+    get:
+      summary: Read AI SDK, Telegram Bot, and MCP configuration, readiness, tools, and live stats (requires settings:manage)
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Automation overview payload
+  /admin/automation/config:
+    put:
+      summary: Update AES-256 encrypted AI SDK, Telegram Bot, and MCP credentials with zero-simulation validation
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Automation configuration saved
+  /admin/automation/telegram/register-webhook:
+    post:
+      summary: Register HTTPS webhook with Telegram Bot API using rotating X-Telegram-Bot-Api-Secret-Token
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Telegram webhook registered
+  /admin/automation/telegram/test:
+    post:
+      summary: Send a live diagnostic message to the configured Telegram admin chat ID
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Telegram test message sent
+  /admin/automation/conversations:
+    get:
+      summary: Paginated AI Concierge & live Telegram handoff inbox (requires settings:manage)
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '200':
+          description: Conversation list
+  /admin/automation/conversations/{publicId}/reply:
+    post:
+      summary: Send a live human admin reply to a visitor conversation (also synced to Telegram if enabled)
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Admin reply posted
+  /admin/automation/conversations/{publicId}/status:
+    patch:
+      summary: Update conversation lifecycle status (ai_active, awaiting_permission, human_handoff, closed)
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Conversation status updated
+

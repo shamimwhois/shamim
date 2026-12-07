@@ -2,9 +2,13 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  Bot,
   CreditCard,
   FilePlus2,
+  History,
   Inbox,
+  Layers,
+  MessageSquare,
   Package,
   PackagePlus,
   Receipt,
@@ -18,6 +22,7 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonLink,
   SectionHeader,
   StatCard,
   StatGridSkeleton,
@@ -55,6 +60,13 @@ export function UnifiedWorkspaceHub() {
   const { personal, commerce, platform } = data;
   const attentionItems: Array<{ label: string; to: string; tone: 'amber' | 'emerald' }> = [];
 
+  if (personal.metrics.pending_comments > 0 && hasPermission('comment:moderate')) {
+    attentionItems.push({
+      label: `${personal.metrics.pending_comments} pending comment(s)`,
+      to: '/dashboard/comments',
+      tone: 'amber',
+    });
+  }
   if (commerce && commerce.metrics.pending_review_products > 0 && hasPermission('product:review')) {
     attentionItems.push({
       label: `${commerce.metrics.pending_review_products} package(s) awaiting review`,
@@ -64,14 +76,21 @@ export function UnifiedWorkspaceHub() {
   }
   if (platform && platform.metrics.pending_manual_verifications > 0 && hasPermission('order:manage')) {
     attentionItems.push({
-      label: `${platform.metrics.pending_manual_verifications} manual transfer(s) awaiting verification`,
+      label: `${platform.metrics.pending_manual_verifications} manual transfer(s) pending`,
       to: '/admin/orders?status=processing',
+      tone: 'amber',
+    });
+  }
+  if (platform && (platform.metrics.active_handoffs ?? 0) > 0 && hasPermission('settings:manage')) {
+    attentionItems.push({
+      label: `${platform.metrics.active_handoffs} active AI/Telegram handoff(s)`,
+      to: '/admin/automation',
       tone: 'amber',
     });
   }
   if (platform && platform.metrics.unread_inquiries > 0 && hasPermission('inquiry:manage')) {
     attentionItems.push({
-      label: `${platform.metrics.unread_inquiries} unread hire/consulting inquiry`,
+      label: `${platform.metrics.unread_inquiries} unread inquiry`,
       to: '/admin/inquiries',
       tone: 'emerald',
     });
@@ -80,37 +99,41 @@ export function UnifiedWorkspaceHub() {
   return (
     <div className="space-y-8">
       <SectionHeader
+        as="h1"
         eyebrow={`${user?.role_label ?? 'Member'} Control Center`}
         title={`Welcome back, ${user?.name ?? 'Engineer'}`}
-        description="Unified role & permission-driven workspace for publishing, package operations, commerce, and platform governance."
+        description="Unified role & permission-driven workspace for publishing, package operations, dynamic portfolio CMS, AI/Telegram automation, and platform governance."
         action={
           <div className="flex flex-wrap gap-2">
             {hasPermission('post:create') && (
-              <Link to="/dashboard/posts/new">
-                <Button variant="primary" size="sm">
-                  <FilePlus2 className="h-4 w-4" /> Write Article
-                </Button>
-              </Link>
+              <ButtonLink to="/dashboard/posts/new" variant="primary" size="sm">
+                <FilePlus2 className="h-4 w-4" /> Write Article
+              </ButtonLink>
             )}
             {hasPermission('product:create') && (
-              <Link to="/seller/products/new">
-                <Button variant="secondary" size="sm">
-                  <PackagePlus className="h-4 w-4" /> New Package
-                </Button>
-              </Link>
+              <ButtonLink to="/seller/products/new" variant="secondary" size="sm">
+                <PackagePlus className="h-4 w-4" /> New Package
+              </ButtonLink>
+            )}
+            {hasPermission('settings:manage') && (
+              <ButtonLink to="/admin/portfolio" variant="secondary" size="sm">
+                <Layers className="h-4 w-4" /> Portfolio CMS
+              </ButtonLink>
+            )}
+            {hasPermission('settings:manage') && (
+              <ButtonLink to="/admin/automation" variant="secondary" size="sm">
+                <Bot className="h-4 w-4" /> AI &amp; Telegram
+              </ButtonLink>
             )}
             {hasAnyPermission('user:manage', 'role:manage') && (
-              <Link to="/admin/users?tab=rules">
-                <Button variant="secondary" size="sm">
-                  <ShieldCheck className="h-4 w-4" /> Permission Rules
-                </Button>
-              </Link>
+              <ButtonLink to="/admin/users?tab=rules" variant="secondary" size="sm">
+                <ShieldCheck className="h-4 w-4" /> Permission Rules
+              </ButtonLink>
             )}
           </div>
         }
       />
 
-      {/* Actionable Operational Alerts */}
       {attentionItems.length > 0 && (
         <div className="df-card flex flex-wrap items-center justify-between gap-3 border-amber-500/30 bg-[var(--amber-soft)]/50 px-5 py-3.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
@@ -129,12 +152,11 @@ export function UnifiedWorkspaceHub() {
         </div>
       )}
 
-      {/* Platform Governance Telemetry (Admin / Governance Permissions) */}
       {platform && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Platform Governance & Revenue
+              Platform Governance &amp; Revenue
             </h2>
             <span className="font-mono text-[11px] text-[var(--text-muted)]">
               PHP {platform.metrics.php_version} · Laravel {platform.metrics.laravel_version}
@@ -154,21 +176,20 @@ export function UnifiedWorkspaceHub() {
             />
             <StatCard
               label="Live Gateways"
-              value={`${platform.metrics.enabled_gateways} / 5`}
+              value={`${platform.metrics.enabled_gateways} / ${platform.metrics.total_gateways ?? 5}`}
               hint={`${platform.metrics.pending_manual_verifications} manual transfer(s) pending`}
               tone={platform.metrics.enabled_gateways > 0 ? 'emerald' : 'amber'}
             />
             <StatCard
-              label="Hiring Pipeline"
+              label="Hiring & Concierge"
               value={platform.metrics.unread_inquiries}
-              hint={`${platform.metrics.cv_downloads} tracked CV downloads`}
+              hint={`${platform.metrics.active_handoffs ?? 0} live handoff(s) · ${platform.metrics.cv_downloads} CV downloads`}
               tone={platform.metrics.unread_inquiries > 0 ? 'amber' : 'neutral'}
             />
           </div>
         </section>
       )}
 
-      {/* Storefront & Seller Telemetry (Unified Seller + Admin Catalog) */}
       {commerce && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
@@ -192,14 +213,13 @@ export function UnifiedWorkspaceHub() {
         </section>
       )}
 
-      {/* Personal Publishing & Buyer Telemetry */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Editorial & Account Activity
+            Editorial &amp; Account Activity
           </h2>
           <Link to="/dashboard/orders" className="inline-flex items-center gap-1 font-mono text-xs text-[var(--accent)] hover:underline">
-            My Orders & Licenses <ArrowRight className="h-3.5 w-3.5" />
+            My Orders &amp; Licenses <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -210,7 +230,6 @@ export function UnifiedWorkspaceHub() {
         </div>
       </section>
 
-      {/* Dual Feed: Recent Articles + Recent Packages / Quick Governance Links */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="df-card p-6">
           <div className="mb-4 flex items-center justify-between">
@@ -282,7 +301,7 @@ export function UnifiedWorkspaceHub() {
                 <Package className="h-4 w-4 text-[var(--accent)]" /> Explore Marketplace
               </Link>
               <Link to="/dashboard/orders" className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] p-3 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--accent)]">
-                <ShoppingBag className="h-4 w-4 text-[var(--accent)]" /> Licenses & Invoices
+                <ShoppingBag className="h-4 w-4 text-[var(--accent)]" /> Licenses &amp; Invoices
               </Link>
               {hasPermission('payment:configure') && (
                 <Link to="/admin/payments" className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] p-3 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--accent)]">
@@ -291,7 +310,7 @@ export function UnifiedWorkspaceHub() {
               )}
               {hasPermission('sale:view-any') && (
                 <Link to="/admin/orders" className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] p-3 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--accent)]">
-                  <Receipt className="h-4 w-4 text-[var(--accent)]" /> Orders & Refunds
+                  <Receipt className="h-4 w-4 text-[var(--accent)]" /> Orders &amp; Refunds
                 </Link>
               )}
               {hasPermission('inquiry:manage') && (
@@ -303,6 +322,59 @@ export function UnifiedWorkspaceHub() {
           </div>
         )}
       </div>
+
+      {/* Pending Comments Moderation & Recent Governance Audit Trail */}
+      {(personal.pending_comments.length > 0 || (platform?.recent_audit && platform.recent_audit.length > 0)) && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {personal.pending_comments.length > 0 && hasPermission('comment:moderate') && (
+            <div className="df-card p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
+                  <MessageSquare className="h-4 w-4 text-[var(--accent)]" /> Pending Comments
+                </h3>
+                <Link to="/dashboard/comments" className="font-mono text-xs text-[var(--accent)] hover:underline">
+                  Moderate queue →
+                </Link>
+              </div>
+              <div className="divide-y divide-[var(--border-hairline)]">
+                {personal.pending_comments.map((c) => (
+                  <div key={c.id} className="py-2.5 first:pt-0 last:pb-0">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">{c.author_name}</span>
+                      <span className="font-mono text-[var(--text-muted)]">{formatDate(c.created_at)}</span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs text-[var(--text-secondary)]">{c.body}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {platform?.recent_audit && platform.recent_audit.length > 0 && (
+            <div className="df-card p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
+                  <History className="h-4 w-4 text-[var(--accent)]" /> Recent Governance Audit
+                </h3>
+                <Link to="/admin/users?tab=audit" className="font-mono text-xs text-[var(--accent)] hover:underline">
+                  Full audit log →
+                </Link>
+              </div>
+              <div className="divide-y divide-[var(--border-hairline)]">
+                {platform.recent_audit.map((ev) => (
+                  <div key={ev.id} className="flex items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0">
+                    <div className="min-w-0">
+                      <Badge tone="emerald">{ev.action}</Badge>
+                      <span className="ml-2 text-[var(--text-secondary)]">by {ev.actor_name}</span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">{formatDate(ev.created_at)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -6,22 +6,31 @@ use App\Enums\InquiryStatus;
 use App\Enums\InquiryType;
 use App\Http\Controllers\Controller;
 use App\Models\ContactInquiry;
+use App\Models\PortfolioHighlight;
 use App\Models\Post;
 use App\Models\Product;
-use App\Services\SiteSettings;
+use App\Services\PortfolioContentService;
 use App\Support\ApiPresenter;
 use App\Support\ContentCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
+use Throwable;
 
+/**
+ * 100% database-driven Portfolio, Social Hub & Recruiter Inquiry controller.
+ * Contains zero static portfolio copy — all data resolves from Eloquent models.
+ */
 class PortfolioController extends Controller
 {
-    public function show(SiteSettings $settings): JsonResponse
+    public function show(PortfolioContentService $portfolio): JsonResponse
     {
-        $featuredPosts = ContentCache::flexible('api.v1.portfolio.posts', 120, 600, function (): array {
+        $featuredPosts = ContentCache::flexible('api.v1.portfolio.posts', 120, 600, static function (): array {
             return Post::query()
                 ->published()
+                ->cardColumns()
                 ->with(['user', 'category', 'tags'])
                 ->orderByDesc('is_featured')
                 ->latest('published_at')
@@ -32,52 +41,42 @@ class PortfolioController extends Controller
                 ->all();
         });
 
-        $featuredProducts = ContentCache::flexible('api.v1.portfolio.products', 120, 600, function (): array {
+        $featuredProducts = ContentCache::flexible('api.v1.portfolio.products', 120, 600, static function (): array {
             return Product::query()
                 ->published()
+                ->cardColumns()
                 ->with(['category', 'seller'])
                 ->orderByDesc('is_featured')
                 ->latest('published_at')
                 ->limit(4)
                 ->get()
-                ->map(fn (Product $product): array => ApiPresenter::product($product))
+                ->map(fn (Product $product): array => ApiPresenter::productSummary($product))
                 ->values()
                 ->all();
         });
 
         return response()->json([
-            'author' => [
-                'name' => config('portfolio.author.name'),
-                'short_name' => $settings->brandMark(),
-                'role' => config('portfolio.author.role'),
-                'tagline' => config('portfolio.author.tagline'),
-                'location' => config('portfolio.author.location'),
-                'years_of_experience' => config('portfolio.author.years_of_experience'),
-                'bio' => config('portfolio.author.bio'),
-                'long_bio' => config('portfolio.author.long_bio'),
-                'availability_status' => $settings->availabilityStatus()->value,
-                'availability_text' => $settings->availabilityText(),
-                'work_preference' => $settings->workPreference(),
-                'timezone' => $settings->timezone(),
-                'response_sla' => $settings->responseSla(),
-                'cv_action' => $settings->cvAction(),
-                'links' => config('portfolio.author.links'),
-            ],
-            'engineering_standards' => config('portfolio.author.engineering_standards'),
-            'expertise' => config('portfolio.author.expertise'),
-            'projects' => config('portfolio.author.projects'),
-            'experience' => config('portfolio.author.experience'),
-            'stats' => config('portfolio.author.stats'),
+            'author' => $portfolio->authorPayload(),
+            'stats' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_STAT),
+            'why_hire_me' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_WHY_HIRE),
+            'impact_blueprint' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_IMPACT_STEP),
+            'engineering_standards' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_STANDARD),
+            'principles' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_PRINCIPLE),
+            'hiring_faq' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_FAQ),
+            'expertise' => $portfolio->formattedCapabilities(),
+            'projects' => $portfolio->formattedProjects(),
+            'experience' => $portfolio->formattedExperiences(),
             'featured_posts' => $featuredPosts,
             'featured_products' => $featuredProducts,
         ]);
     }
 
-    public function social(SiteSettings $settings): JsonResponse
+    public function social(PortfolioContentService $portfolio): JsonResponse
     {
-        $dispatches = ContentCache::flexible('api.v1.social.dispatches', 120, 600, function (): array {
+        $dispatches = ContentCache::flexible('api.v1.social.dispatches', 120, 600, static function (): array {
             return Post::query()
                 ->published()
+                ->cardColumns()
                 ->with(['user', 'category', 'tags'])
                 ->latest('published_at')
                 ->limit(12)
@@ -87,26 +86,29 @@ class PortfolioController extends Controller
                 ->all();
         });
 
-        $recentReleases = ContentCache::flexible('api.v1.social.releases', 120, 600, function (): array {
+        $recentReleases = ContentCache::flexible('api.v1.social.releases', 120, 600, static function (): array {
             return Product::query()
                 ->published()
+                ->cardColumns()
                 ->with(['category'])
                 ->latest('published_at')
                 ->limit(4)
                 ->get()
-                ->map(fn (Product $product): array => ApiPresenter::product($product))
+                ->map(fn (Product $product): array => ApiPresenter::productSummary($product))
                 ->values()
                 ->all();
         });
 
+        $author = $portfolio->authorPayload();
+
         return response()->json([
             'profile' => [
-                'name' => config('portfolio.author.name'),
-                'role' => config('portfolio.author.role'),
-                'bio' => config('portfolio.author.bio'),
-                'location' => config('portfolio.author.location'),
-                'availability_text' => $settings->availabilityText(),
-                'links' => config('portfolio.author.links'),
+                'name' => $author['name'],
+                'role' => $author['role'],
+                'bio' => $author['bio'],
+                'location' => $author['location'],
+                'availability_text' => $author['availability_text'],
+                'links' => $author['links'],
                 'feed_url' => route('feed'),
             ],
             'dispatches' => $dispatches,
@@ -114,7 +116,7 @@ class PortfolioController extends Controller
         ]);
     }
 
-    public function storeInquiry(Request $request): JsonResponse
+    public function storeInquiry(Request $request, PortfolioContentService $portfolio): JsonResponse
     {
         /** @var array{name: string, email: string, company?: string|null, type: string, subject: string, message: string} $validated */
         $validated = $request->validate([
@@ -131,8 +133,26 @@ class PortfolioController extends Controller
         $inquiry->ip_hash = hash('sha256', (string) $request->ip().'|'.(string) config('app.key'));
         $inquiry->save();
 
+        $profile = $portfolio->profile();
+        if (filled($profile->email) && filter_var((string) $profile->email, FILTER_VALIDATE_EMAIL)) {
+            try {
+                Mail::raw(
+                    "New {$inquiry->type->label()} inquiry from {$inquiry->name} ({$inquiry->email})\n"
+                    .($inquiry->company ? "Company: {$inquiry->company}\n" : '')
+                    ."Subject: {$inquiry->subject}\n\n{$inquiry->message}",
+                    static function ($message) use ($profile, $inquiry): void {
+                        $message->to((string) $profile->email)
+                            ->replyTo($inquiry->email, $inquiry->name)
+                            ->subject("[Portfolio Inquiry] {$inquiry->subject}");
+                    },
+                );
+            } catch (Throwable $e) {
+                Log::warning('Inquiry owner notification mail skipped.', ['error' => $e->getMessage()]);
+            }
+        }
+
         return response()->json([
-            'message' => 'Your inquiry has been received. I will respond within 1–2 business days.',
+            'message' => "Inquiry recorded. Typical response SLA: {$profile->response_sla}.",
             'inquiry' => ApiPresenter::inquiry($inquiry),
         ], 201);
     }

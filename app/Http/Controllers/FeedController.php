@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Post;
+use App\Services\PortfolioContentService;
+use App\Services\SiteSettings;
 use App\Support\ContentCache;
 use Illuminate\Http\Response;
 
@@ -15,9 +17,9 @@ use Illuminate\Http\Response;
  */
 class FeedController extends Controller
 {
-    public function __invoke(): Response
+    public function __invoke(SiteSettings $settings, PortfolioContentService $portfolio): Response
     {
-        $xml = ContentCache::flexible('feed.xml', 1800, 3600, function (): string {
+        $xml = ContentCache::flexible('feed.xml', 1800, 3600, function () use ($settings, $portfolio): string {
             $posts = Post::query()
                 ->published()
                 ->recent()
@@ -39,7 +41,11 @@ class FeedController extends Controller
                 ->limit(30)
                 ->get();
 
-            return view('feed', ['posts' => $posts])->render();
+            return view('feed', [
+                'posts' => $posts,
+                'brandName' => $settings->brandName(),
+                'tagline' => $portfolio->profile()->tagline,
+            ])->render();
         });
 
         return response($xml, 200, [

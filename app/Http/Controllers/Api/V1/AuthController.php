@@ -95,6 +95,12 @@ class AuthController extends Controller
             ]);
         }
 
+        if ($user->isSuspended()) {
+            throw ValidationException::withMessages([
+                'email' => ['This account has been suspended. Please contact the administrator.'],
+            ]);
+        }
+
         if (Hash::needsRehash($user->password)) {
             $user->forceFill(['password' => $validated['password']])->save();
         }
@@ -308,6 +314,7 @@ class AuthController extends Controller
                 'name' => $token->name,
                 'abilities' => $token->abilities,
                 'last_used_at' => $token->last_used_at?->toIso8601String(),
+                'expires_at' => $token->expires_at?->toIso8601String(),
                 'created_at' => $token->created_at?->toIso8601String(),
             ])
             ->values()
@@ -321,9 +328,10 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        /** @var array{name: string} $validated */
+        /** @var array{name: string, expires_in_days?: int|null} $validated */
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:80'],
+            'expires_in_days' => ['nullable', 'integer', Rule::in([7, 30, 90, 365])],
         ]);
 
         if ($user->tokens()->count() >= self::MAX_ACTIVE_TOKENS) {
@@ -332,7 +340,11 @@ class AuthController extends Controller
             ]);
         }
 
-        $newToken = $user->createToken(trim($validated['name']));
+        $expiresAt = isset($validated['expires_in_days'])
+            ? now()->addDays((int) $validated['expires_in_days'])
+            : null;
+
+        $newToken = $user->createToken(trim($validated['name']), ['*'], $expiresAt);
 
         return response()->json([
             'message' => 'API token generated. Copy it now — it will not be shown again.',
@@ -342,6 +354,7 @@ class AuthController extends Controller
                 'name' => $newToken->accessToken->name,
                 'abilities' => $newToken->accessToken->abilities,
                 'last_used_at' => null,
+                'expires_at' => $newToken->accessToken->expires_at?->toIso8601String(),
                 'created_at' => $newToken->accessToken->created_at?->toIso8601String(),
             ],
         ], 201);
@@ -359,6 +372,76 @@ class AuthController extends Controller
         }
 
         return response()->json(['message' => 'API token revoked.']);
+    }
+
+    public function listSessions(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $driver = (string) config('session.driver');
+
+        if ($driver !== 'database') {
+            return response()->json([
+                'supported' => false,
+                'driver' => $driver,
+                'sessions' => [],
+            ]);
+        }
+
+        $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
+
+        $rows = DB::table('sessions')
+            ->where('user_id', $user->id)
+            ->orderByDesc('last_activity')
+            ->limit(20)
+            ->get(['id', 'ip_address', 'user_agent', 'last_activity']);
+
+        $sessions = $rows->map(static function (object $row) use ($currentSessionId): array {
+            $id = is_string($row->id ?? null) ? $row->id : '';
+            $ip = is_string($row->ip_address ?? null) ? $row->ip_address : null;
+            $ua = is_string($row->user_agent ?? null) ? Str::limit($row->user_agent, 140) : 'Unknown client';
+            $lastActivity = is_numeric($row->last_activity ?? null) ? (int) $row->last_activity : time();
+
+            return [
+                'id' => $id,
+                'ip_address' => $ip,
+                'user_agent' => $ua,
+                'is_current' => $currentSessionId !== null && hash_equals($currentSessionId, $id),
+                'last_active_at' => now()->setTimestamp($lastActivity)->toIso8601String(),
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'supported' => true,
+            'driver' => $driver,
+            'sessions' => $sessions,
+        ]);
+    }
+
+    public function revokeSession(Request $request, string $sessionId): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (config('session.driver') !== 'database') {
+            return response()->json(['message' => 'Session revocation requires the database session driver.'], 422);
+        }
+
+        $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
+        if ($currentSessionId !== null && hash_equals($currentSessionId, $sessionId)) {
+            return response()->json(['message' => 'Use Sign Out to terminate your current session.'], 422);
+        }
+
+        $deleted = DB::table('sessions')
+            ->where('user_id', $user->id)
+            ->where('id', $sessionId)
+            ->delete();
+
+        if ($deleted === 0) {
+            return response()->json(['message' => 'Session not found.'], 404);
+        }
+
+        return response()->json(['message' => 'Device session revoked.']);
     }
 
     public function destroyAccount(Request $request): JsonResponse

@@ -51,11 +51,11 @@ class CartItem extends Model
      */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     /**
-     * Count active cart items for a user, memoized on the current HTTP request.
+     * Count active cart items for published products, memoized per HTTP request.
      */
     public static function cartCountFor(int $userId): int
     {
@@ -69,6 +69,7 @@ class CartItem extends Model
         $count = self::query()
             ->where('user_id', $userId)
             ->where('list_type', self::LIST_CART)
+            ->whereHas('product', fn ($q) => $q->published())
             ->count();
 
         if ($request->route() !== null) {

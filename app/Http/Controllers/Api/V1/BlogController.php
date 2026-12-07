@@ -14,10 +14,10 @@ use App\Models\User;
 use App\Support\ApiPresenter;
 use App\Support\ContentCache;
 use App\Support\MarkdownRenderer;
-use App\Support\SqlLike;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class BlogController extends Controller
 {
@@ -30,11 +30,12 @@ class BlogController extends Controller
 
         $query = Post::query()
             ->published()
+            ->cardColumns()
             ->with(['user', 'category', 'tags'])
             ->latest('published_at');
 
         if ($search !== '') {
-            SqlLike::whereContains($query, ['title', 'excerpt', 'body'], $search);
+            $query->search($search);
         }
 
         if ($categorySlug !== '') {
@@ -47,7 +48,7 @@ class BlogController extends Controller
 
         $paginator = $query->paginate($perPage);
 
-        $facets = ContentCache::flexible('api.v1.blog.facets', 180, 900, function (): array {
+        $facets = ContentCache::flexible('api.v1.blog.facets', 180, 900, static function (): array {
             return [
                 'categories' => Category::query()
                     ->where('posts_count', '>', 0)
@@ -84,6 +85,7 @@ class BlogController extends Controller
     }
 
     public function show(
+        Request $request,
         Post $post,
         ResolveRelatedPosts $resolveRelated,
         MarkdownRenderer $renderer,
@@ -92,8 +94,11 @@ class BlogController extends Controller
             return response()->json(['message' => 'Article not found.'], 404);
         }
 
-        Post::query()->whereKey($post->id)->increment('view_count');
-        $post->view_count++;
+        $ipHash = hash('sha256', (string) $request->ip().'|'.(string) config('app.key'));
+        if (Cache::add("post:view:{$post->id}:{$ipHash}", 1, 900)) {
+            Post::query()->whereKey($post->id)->increment('view_count');
+            $post->view_count++;
+        }
 
         $post->load(['user', 'category', 'tags']);
 
@@ -107,8 +112,10 @@ class BlogController extends Controller
             ->values()
             ->all();
 
-        $related = $resolveRelated->handle($post, (int) config('portfolio.blog.related_limit', 3))
-            ->load(['user', 'category', 'tags'])
+        $relatedCollection = $resolveRelated->handle($post, (int) config('portfolio.blog.related_limit', 3));
+        $relatedCollection->loadMissing(['user', 'category', 'tags']);
+
+        $related = $relatedCollection
             ->map(fn (Post $item): array => ApiPresenter::postSummary($item))
             ->values()
             ->all();

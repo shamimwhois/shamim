@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
@@ -28,12 +29,14 @@ use Laravel\Sanctum\HasApiTokens;
  * @property CarbonImmutable|null $email_verified_at
  * @property string $password
  * @property AccountRole $role
+ * @property CarbonImmutable|null $suspended_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property CarbonImmutable|null $two_factor_confirmed_at
  * @property string|null $remember_token
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property CarbonImmutable|null $deleted_at
  * @property-read Collection<int, Post> $posts
  * @property-read Collection<int, Comment> $comments
  */
@@ -42,7 +45,7 @@ use Laravel\Sanctum\HasApiTokens;
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasAccountRole, HasApiTokens, HasFactory, Notifiable;
+    use HasAccountRole, HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
     /**
      * The attributes that should have default values.
@@ -54,6 +57,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     protected $attributes = [
         'role' => AccountRole::User->value,
+        'suspended_at' => null,
     ];
 
     /**
@@ -100,6 +104,8 @@ class User extends Authenticatable implements MustVerifyEmail
         });
 
         static::deleted(function (self $user): void {
+            $user->tokens()->delete();
+
             if (config('session.driver') === 'database' && Schema::hasTable((string) config('session.table', 'sessions'))) {
                 DB::table((string) config('session.table', 'sessions'))
                     ->where('user_id', $user->id)
@@ -127,8 +133,14 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => AccountRole::class,
+            'suspended_at' => 'immutable_datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    public function isSuspended(): bool
+    {
+        return array_key_exists('suspended_at', $this->attributes) && $this->attributes['suspended_at'] !== null;
     }
 
     /**

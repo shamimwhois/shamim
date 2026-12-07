@@ -1,5 +1,28 @@
 import React, { useState } from 'react';
+import { Link, type LinkProps } from 'react-router-dom';
 import { AlertTriangle, Check, CheckCircle2, Copy, Info, Loader2 } from 'lucide-react';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+export function buttonClasses(
+  variant: ButtonVariant = 'primary',
+  size: ButtonSize = 'md',
+  className = '',
+): string {
+  const sizes = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm', lg: 'px-5 py-2.5 text-sm' }[size];
+  const variants = {
+    primary: 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] dark:text-slate-950 font-semibold',
+    secondary:
+      'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
+    ghost: 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+    danger: 'border border-red-500/30 bg-[var(--danger-soft)] text-[var(--danger-ink)] hover:bg-red-500/20',
+  }[variant];
+
+  const display = /\bhidden\b/.test(className) ? '' : 'inline-flex';
+
+  return `${display} cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55 ${sizes} ${variants} ${className}`.trim();
+}
 
 export function Button({
   variant = 'primary',
@@ -10,28 +33,69 @@ export function Button({
   disabled,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
-  size?: 'sm' | 'md' | 'lg';
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   loading?: boolean;
 }) {
-  const sizes = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm', lg: 'px-5 py-2.5 text-sm' }[size];
-  const variants = {
-    primary: 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] dark:text-slate-950 font-semibold',
-    secondary:
-      'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
-    ghost: 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
-    danger: 'border border-red-500/30 bg-[var(--danger-soft)] text-[var(--danger-ink)] hover:bg-red-500/20',
-  }[variant];
-
   return (
     <button
-      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55 ${sizes} ${variants} ${className}`}
+      className={buttonClasses(variant, size, className)}
       disabled={disabled || loading}
       {...props}
     >
       {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
       {children}
     </button>
+  );
+}
+
+/**
+ * Accessible link styled identically to `<Button>` — eliminates invalid nested `<a><button>` HTML.
+ */
+export function ButtonLink({
+  to,
+  href,
+  external = false,
+  variant = 'primary',
+  size = 'md',
+  className = '',
+  children,
+  onClick,
+  state,
+  ariaLabel,
+}: {
+  to?: LinkProps['to'];
+  href?: string;
+  external?: boolean;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  className?: string;
+  children: React.ReactNode;
+  onClick?: () => void;
+  state?: unknown;
+  ariaLabel?: string;
+}) {
+  const cls = buttonClasses(variant, size, className);
+
+  if (to !== undefined) {
+    return (
+      <Link to={to} state={state} onClick={onClick} aria-label={ariaLabel} className={cls}>
+        {children}
+      </Link>
+    );
+  }
+
+  return (
+    <a
+      href={href ?? '#'}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
+      onClick={onClick}
+      aria-label={ariaLabel}
+      className={cls}
+    >
+      {children}
+    </a>
   );
 }
 
@@ -124,9 +188,24 @@ export function CopyButton({ text, label = 'Copy', className = '' }: { text: str
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        document.body.removeChild(area);
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Fallback ignored silently if browser blocks clipboard in insecure context
+    }
   };
 
   return (
@@ -142,19 +221,22 @@ export function SectionHeader({
   title,
   description,
   action,
+  as = 'h2',
 }: {
   eyebrow?: string;
   title: string;
   description?: string;
   action?: React.ReactNode;
+  as?: 'h1' | 'h2';
 }) {
+  const Heading = as;
   return (
     <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
         {eyebrow && (
           <p className="mb-1.5 font-mono text-xs font-medium tracking-wider uppercase text-[var(--accent)]">{eyebrow}</p>
         )}
-        <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">{title}</h2>
+        <Heading className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">{title}</Heading>
         {description && <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -204,6 +286,8 @@ export function statusTone(status: string): 'neutral' | 'emerald' | 'amber' | 'd
     case 'succeeded':
     case 'active':
     case 'replied':
+    case 'ai_active':
+    case 'resolved':
       return 'emerald';
     case 'pending':
     case 'processing':
@@ -212,12 +296,15 @@ export function statusTone(status: string): 'neutral' | 'emerald' | 'amber' | 'd
     case 'initiated':
     case 'new':
     case 'draft':
+    case 'awaiting_permission':
+    case 'human_handoff':
       return 'amber';
     case 'failed':
     case 'rejected':
     case 'cancelled':
     case 'refunded':
     case 'revoked':
+    case 'suspended':
       return 'danger';
     default:
       return 'neutral';

@@ -22,7 +22,8 @@ class SecurityHeaders
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()', false);
         $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none', false);
         $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin', false);
-        $response->headers->set('Cross-Origin-Resource-Policy', 'same-origin', false);
+        $corp = $request->is('og/*', 'og-image.png') ? 'cross-origin' : 'same-origin';
+        $response->headers->set('Cross-Origin-Resource-Policy', $corp, false);
 
         if (! $response->headers->has('Content-Security-Policy')) {
             $viteHot = ! app()->isProduction() && file_exists(public_path('hot'));

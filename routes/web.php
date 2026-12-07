@@ -3,25 +3,31 @@
 use App\Http\Controllers\Commerce\InvoiceController;
 use App\Http\Controllers\Commerce\ProductDownloadController;
 use App\Http\Controllers\FeedController;
+use App\Http\Controllers\OgImageController;
 use App\Http\Controllers\Payments\PaymentCallbackController;
 use App\Http\Controllers\Payments\PaymentWebhookController;
 use App\Http\Controllers\Portfolio\CvDownloadController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SpaController;
+use App\Http\Controllers\Webhooks\TelegramWebhookController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Server-Rendered Technical Endpoints (XML, Downloads, Invoices, Webhooks)
+| Server-Rendered Technical Endpoints (XML, OG Cards, Downloads, Invoices, Webhooks)
 |--------------------------------------------------------------------------
 */
 
 Route::get('/feed.xml', FeedController::class)->name('feed');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 Route::get('/robots.txt', RobotsController::class)->name('robots');
+Route::get('/og/{type}/{slug}.png', OgImageController::class)
+    ->where(['type' => 'page|post|product', 'slug' => '[A-Za-z0-9._-]+'])
+    ->name('og.image');
 Route::get('/cv/download', CvDownloadController::class)->name('cv.download');
 Route::permanentRedirect('/feed', '/social');
+Route::redirect('/orders', '/dashboard/orders', 302);
 
 Route::middleware('auth:sanctum,web')->group(function (): void {
     Route::get('/orders/{order:order_number}/invoice', [InvoiceController::class, 'show'])->name('orders.invoice');
@@ -32,6 +38,10 @@ Route::middleware('auth:sanctum,web')->group(function (): void {
 Route::post('/webhooks/payments/{driver}', PaymentWebhookController::class)
     ->middleware('throttle:60,1')
     ->name('webhooks.payments');
+
+Route::post('/webhooks/telegram', TelegramWebhookController::class)
+    ->middleware('throttle:120,1')
+    ->name('webhooks.telegram');
 
 Route::match(['get', 'post'], '/payments/callback/{driver}', PaymentCallbackController::class)
     ->middleware('throttle:30,1')
@@ -63,5 +73,5 @@ Route::get('/register', SpaController::class)->name('register');
 */
 
 Route::get('/{path}', SpaController::class)
-    ->where('path', '^(?!api(?:/|$)|webhooks(?:/|$)|payments/callback(?:/|$)|orders/[^/]+/invoice(?:/|$)|downloads(?:/|$)|up(?:/|$)|storage(?:/|$)|build(?:/|$)).*$')
+    ->where('path', '^(?!api(?:/|$)|webhooks(?:/|$)|payments/callback(?:/|$)|og(?:/|$)|orders/[^/]+/invoice(?:/|$)|downloads(?:/|$)|up(?:/|$)|storage(?:/|$)|build(?:/|$)).*$')
     ->name('spa.fallback');

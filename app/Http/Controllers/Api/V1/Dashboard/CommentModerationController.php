@@ -11,8 +11,10 @@ use App\Models\Comment;
 use App\Models\User;
 use App\Support\ApiPresenter;
 use App\Support\ContentCache;
+use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CommentModerationController extends Controller
 {
@@ -22,6 +24,7 @@ class CommentModerationController extends Controller
         $user = $request->user();
         $canModerateAll = $user->hasPermission(AccountPermission::ModerateComments);
         $status = trim((string) $request->query('status', ''));
+        $search = trim((string) $request->query('q', ''));
 
         $query = Comment::query()
             ->whereHas('post', fn ($pq) => ! $canModerateAll ? $pq->where('user_id', $user->id) : $pq)
@@ -30,6 +33,10 @@ class CommentModerationController extends Controller
 
         if ($status !== '' && CommentStatus::tryFrom($status) !== null) {
             $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            SqlLike::whereContains($query, ['body'], $search);
         }
 
         $paginator = $query->paginate(20);
@@ -86,6 +93,43 @@ class CommentModerationController extends Controller
         ContentCache::flush();
 
         return response()->json(['message' => 'Comment deleted.']);
+    }
+
+    public function bulk(
+        Request $request,
+        ApproveComment $approve,
+        RejectComment $reject,
+    ): JsonResponse {
+        /** @var array{action: string, ids: list<int>} $validated */
+        $validated = $request->validate([
+            'action' => ['required', 'string', Rule::in(['approve', 'reject', 'delete'])],
+            'ids' => ['required', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['integer', 'exists:comments,id'],
+        ]);
+
+        $comments = Comment::query()->with('post')->whereIn('id', $validated['ids'])->get();
+        $processed = 0;
+
+        foreach ($comments as $comment) {
+            if (! $this->canModerate($request, $comment)) {
+                continue;
+            }
+
+            match ($validated['action']) {
+                'approve' => $approve->handle($comment),
+                'reject' => $reject->handle($comment),
+                'delete' => $comment->delete(),
+                default => null,
+            };
+            $processed++;
+        }
+
+        ContentCache::flush();
+
+        return response()->json([
+            'message' => "Processed {$processed} comments.",
+            'processed' => $processed,
+        ]);
     }
 
     private function canModerate(Request $request, Comment $comment): bool

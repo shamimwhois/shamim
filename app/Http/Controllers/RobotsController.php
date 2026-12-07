@@ -29,6 +29,8 @@ class RobotsController extends Controller
             'Disallow: /orders',
             'Disallow: /downloads',
             'Disallow: /webhooks',
+            'Disallow: /api/',
+            'Disallow: /payments/',
             '',
             'Sitemap: '.url('/sitemap.xml'),
         ];

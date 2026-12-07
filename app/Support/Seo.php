@@ -38,13 +38,30 @@ class Seo
 
     public ?string $authorName = null;
 
+    public ?string $keywords = null;
+
     /** @var array<int, string> */
     public array $tags = [];
 
     public bool $noindex = false;
 
+    public bool $nofollow = false;
+
+    public ?string $noscriptHeading = null;
+
+    public ?string $noscriptBody = null;
+
     /** @var array<int, array<string, mixed>> */
     public array $jsonLd = [];
+
+    public function robotsDirective(): string
+    {
+        if ($this->noindex) {
+            return $this->nofollow ? 'noindex, nofollow' : 'noindex, follow';
+        }
+
+        return 'index, follow, max-image-preview:large, max-snippet:-1';
+    }
 
     /**
      * Populate from an array, ignoring unknown keys.

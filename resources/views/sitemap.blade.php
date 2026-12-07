@@ -3,31 +3,49 @@
     {{-- Canonical static pages --}}
     <url>
         <loc>{{ route('home') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
         <changefreq>weekly</changefreq>
         <priority>1.0</priority>
     </url>
     <url>
         <loc>{{ route('blog.index') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
         <changefreq>daily</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
         <loc>{{ route('social.index') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
         <changefreq>daily</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
         <loc>{{ route('marketplace.index') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
         <changefreq>weekly</changefreq>
         <priority>0.8</priority>
     </url>
     <url>
         <loc>{{ route('about') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
         <loc>{{ route('resume') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>

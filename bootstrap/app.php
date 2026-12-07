@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AuthenticateWebSession;
 use App\Http\Middleware\EnsureAccountPermission;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -27,17 +28,24 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
 
         /*
-         * Invalidate stale sessions when a user's password changes or resets.
+         * Invalidate stale sessions when a user's password changes or resets,
+         * and immediately block suspended accounts.
          */
         $middleware->web(append: [
             AuthenticateWebSession::class,
+            EnsureNotSuspended::class,
+        ]);
+
+        $middleware->api(append: [
+            EnsureNotSuspended::class,
         ]);
 
         /*
-         * Payment provider webhooks authenticate via HMAC/provider verification.
+         * Payment and Telegram Bot webhooks authenticate via cryptographic secrets.
          */
         $middleware->validateCsrfTokens(except: [
             'webhooks/payments/*',
+            'webhooks/telegram',
         ]);
 
         $middleware->alias([
@@ -46,6 +54,6 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request): bool => $request->is('api/*', 'webhooks/payments/*') || $request->expectsJson(),
+            fn (Request $request): bool => $request->is('api/*', 'webhooks/*') || $request->expectsJson(),
         );
     })->create();

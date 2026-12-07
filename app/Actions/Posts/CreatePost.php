@@ -59,6 +59,10 @@ class CreatePost
                         'body' => $body,
                         'slug' => $slug,
                         'excerpt' => $derived['excerpt'],
+                        'meta_title' => $data['meta_title'] ?? null,
+                        'meta_description' => $data['meta_description'] ?? null,
+                        'og_image_url' => $data['og_image_url'] ?? null,
+                        'canonical_url' => $data['canonical_url'] ?? null,
                     ]);
 
                     $post->forceFill([
@@ -78,6 +82,9 @@ class CreatePost
 
                     if ($requestedStatus === PostStatus::Published) {
                         $this->publishPost->handle($post);
+                        if (! empty($data['published_at'])) {
+                            $post->forceFill(['published_at' => $data['published_at']])->save();
+                        }
                     } elseif ($requestedStatus === PostStatus::Archived) {
                         $this->archivePost->handle($post);
                     }

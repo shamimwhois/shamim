@@ -12,6 +12,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Support\ApiPresenter;
 use App\Support\MarkdownRenderer;
 use App\Support\Money;
@@ -92,6 +93,7 @@ class SellerController extends Controller
         $status = trim((string) $request->query('status', ''));
 
         $query = Product::query()
+            ->cardColumns()
             ->when(! $canManageAll || $scope === 'mine', fn ($q) => $q->where('user_id', $user->id))
             ->when($canManageAll && $scope === 'review', fn ($q) => $q->where('status', ProductStatus::Submitted->value))
             ->with(['category', 'seller'])
@@ -121,7 +123,7 @@ class SellerController extends Controller
 
         return response()->json([
             'data' => collect($products->items())
-                ->map(fn (Product $p): array => ApiPresenter::product($p, includeSellerFields: true))
+                ->map(fn (Product $p): array => ApiPresenter::productSummary($p, includeSellerFields: true))
                 ->values()
                 ->all(),
             'meta' => [
@@ -179,6 +181,12 @@ class SellerController extends Controller
         $validated = $this->validateProductPayload($request, $product->id);
 
         $downgraded = $this->hydrateProduct($product, $validated, $renderer, $user);
+        if ($request->boolean('remove_artifact') && $product->artifact_path !== null) {
+            Storage::disk($product->artifact_disk ?: 'local')->delete($product->artifact_path);
+            $product->artifact_path = null;
+            $product->artifact_name = null;
+            $product->artifact_size = null;
+        }
         $this->handleArtifactUpload($request, $product);
         $product->save();
         $product->load(['category', 'seller']);
@@ -191,7 +199,7 @@ class SellerController extends Controller
         ]);
     }
 
-    public function reviewProduct(Request $request, Product $product): JsonResponse
+    public function reviewProduct(Request $request, Product $product, AuditLogger $audit): JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -200,26 +208,34 @@ class SellerController extends Controller
             abort(403, 'You do not have permission to review marketplace packages.');
         }
 
-        /** @var array{decision: string} $validated */
+        /** @var array{decision: string, review_notes?: string|null} $validated */
         $validated = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject', 'archive'])],
+            'review_notes' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $oldStatus = $product->status->value;
 
         if ($validated['decision'] === 'approve') {
             $product->status = ProductStatus::Published;
             $product->published_at ??= now()->toImmutable();
+            $product->review_notes = null;
             $message = 'Package approved and published to the marketplace.';
         } elseif ($validated['decision'] === 'archive') {
             $product->status = ProductStatus::Archived;
+            $product->review_notes = isset($validated['review_notes']) ? trim((string) $validated['review_notes']) ?: null : $product->review_notes;
             $message = 'Package archived.';
         } else {
             $product->status = ProductStatus::Draft;
             $product->published_at = null;
+            $product->review_notes = isset($validated['review_notes']) ? trim((string) $validated['review_notes']) ?: null : null;
             $message = 'Package returned to draft for seller revisions.';
         }
 
         $product->save();
         $product->load(['category', 'seller']);
+
+        $audit->record($user, 'product.reviewed', 'Product', $product->id, ['status' => $oldStatus], ['status' => $product->status->value, 'decision' => $validated['decision']], $request);
 
         return response()->json([
             'message' => $message,

@@ -18,8 +18,10 @@ use App\Models\Post;
 use App\Models\User;
 use App\Rules\PostSlug;
 use App\Support\ApiPresenter;
+use App\Support\ContentCache;
 use App\Support\MarkdownRenderer;
 use App\Support\SqlLike;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -36,6 +38,7 @@ class PostController extends Controller
         $metrics = $canManageAll ? PostMetrics::forAll() : PostMetrics::forAuthor($user);
 
         $recentPosts = Post::query()
+            ->cardColumns()
             ->when($scopeAuthorId !== null, fn ($q) => $q->where('user_id', $scopeAuthorId))
             ->with(['user', 'category', 'tags'])
             ->latest('updated_at')
@@ -78,21 +81,34 @@ class PostController extends Controller
         $canManageAll = $user->hasPermission(AccountPermission::UpdateAnyPost);
         $search = trim((string) $request->query('q', ''));
         $status = trim((string) $request->query('status', ''));
+        $categoryId = (int) $request->query('category_id', 0);
+        $trashed = $request->boolean('trashed') || $status === 'trashed';
 
         $query = Post::query()
+            ->cardColumns()
+            ->when($trashed, fn ($q) => $q->onlyTrashed())
             ->when(! $canManageAll, fn ($q) => $q->where('user_id', $user->id))
             ->with(['user', 'category', 'tags'])
-            ->latest('updated_at');
+            ->latest($trashed ? 'deleted_at' : 'updated_at');
 
         if ($search !== '') {
             SqlLike::whereContains($query, ['title', 'slug', 'excerpt'], $search);
         }
 
-        if ($status !== '' && PostStatus::tryFrom($status) !== null) {
+        if (! $trashed && $status !== '' && PostStatus::tryFrom($status) !== null) {
             $query->where('status', $status);
         }
 
+        if ($categoryId > 0) {
+            $query->where('category_id', $categoryId);
+        }
+
         $paginator = $query->paginate(15);
+
+        $trashedCount = Post::query()
+            ->onlyTrashed()
+            ->when(! $canManageAll, fn ($q) => $q->where('user_id', $user->id))
+            ->count();
 
         return response()->json([
             'data' => collect($paginator->items())
@@ -105,6 +121,7 @@ class PostController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
             ],
+            'trashed_count' => $trashedCount,
         ]);
     }
 
@@ -123,33 +140,45 @@ class PostController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        /** @var array{title: string, slug?: string|null, excerpt?: string|null, body: string, category_id?: int|null, tag_ids?: list<int>, is_featured?: bool, status?: string|null} $validated */
+        /** @var array<string, mixed> $validated */
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:3', 'max:200'],
             'slug' => ['nullable', 'string', 'max:200', new PostSlug],
             'excerpt' => ['nullable', 'string', 'max:500'],
+            'meta_title' => ['nullable', 'string', 'max:160'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
+            'og_image_url' => ['nullable', 'url:https', 'max:500'],
+            'canonical_url' => ['nullable', 'url:https', 'max:500'],
             'body' => ['required', 'string', 'min:10', 'max:100000'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'tag_ids' => ['nullable', 'array', 'max:15'],
             'tag_ids.*' => ['integer', 'exists:tags,id'],
             'is_featured' => ['sometimes', 'boolean'],
             'status' => ['nullable', Rule::in([PostStatus::Draft->value, PostStatus::Published->value])],
+            'published_at' => ['nullable', 'date'],
         ]);
 
-        $tagIds = array_map('intval', $validated['tag_ids'] ?? []);
+        $tagIds = array_map('intval', is_array($validated['tag_ids'] ?? null) ? $validated['tag_ids'] : []);
         $wantsPublish = ($validated['status'] ?? PostStatus::Draft->value) === PostStatus::Published->value
             && $user->hasPermission(AccountPermission::PublishPost);
         $canFeature = $user->can('feature', Post::class);
+        $scheduledAt = ! empty($validated['published_at'])
+            ? CarbonImmutable::parse((string) $validated['published_at'])
+            : null;
 
         $post = $createPost->handle($user, [
-            'title' => $validated['title'],
+            'title' => (string) $validated['title'],
             'slug' => $validated['slug'] ?? null,
             'excerpt' => $validated['excerpt'] ?? null,
-            'body' => $validated['body'],
+            'meta_title' => $validated['meta_title'] ?? null,
+            'meta_description' => $validated['meta_description'] ?? null,
+            'og_image_url' => $validated['og_image_url'] ?? null,
+            'canonical_url' => $validated['canonical_url'] ?? null,
+            'body' => (string) $validated['body'],
             'category_id' => $validated['category_id'] ?? null,
             'is_featured' => $canFeature && (bool) ($validated['is_featured'] ?? false),
             'status' => $wantsPublish ? PostStatus::Published : PostStatus::Draft,
-            'published_at' => $wantsPublish ? now() : null,
+            'published_at' => $wantsPublish ? ($scheduledAt ?? now()->toImmutable()) : null,
         ], $tagIds);
 
         $post->load(['user', 'category', 'tags']);
@@ -167,34 +196,60 @@ class PostController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        /** @var array{title: string, slug?: string|null, excerpt?: string|null, body: string, category_id?: int|null, tag_ids?: list<int>, is_featured?: bool} $validated */
+        /** @var array<string, mixed> $validated */
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:3', 'max:200'],
             'slug' => ['nullable', 'string', 'max:200', new PostSlug($post->id)],
             'excerpt' => ['nullable', 'string', 'max:500'],
+            'meta_title' => ['nullable', 'string', 'max:160'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
+            'og_image_url' => ['nullable', 'url:https', 'max:500'],
+            'canonical_url' => ['nullable', 'url:https', 'max:500'],
             'body' => ['required', 'string', 'min:10', 'max:100000'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'tag_ids' => ['nullable', 'array', 'max:15'],
             'tag_ids.*' => ['integer', 'exists:tags,id'],
             'is_featured' => ['sometimes', 'boolean'],
+            'status' => ['nullable', Rule::in([PostStatus::Draft->value, PostStatus::Published->value, PostStatus::Archived->value])],
+            'published_at' => ['nullable', 'date'],
         ]);
 
-        $tagIds = array_key_exists('tag_ids', $validated)
+        $tagIds = array_key_exists('tag_ids', $validated) && is_array($validated['tag_ids'])
             ? array_map('intval', $validated['tag_ids'])
             : null;
         $canFeature = $user->can('feature', Post::class);
 
-        $updated = $updatePost->handle($post, [
-            'title' => $validated['title'],
+        $payload = [
+            'title' => (string) $validated['title'],
             'slug' => $validated['slug'] ?? $post->slug,
             'excerpt' => $validated['excerpt'] ?? null,
-            'body' => $validated['body'],
+            'meta_title' => $validated['meta_title'] ?? null,
+            'meta_description' => $validated['meta_description'] ?? null,
+            'og_image_url' => $validated['og_image_url'] ?? null,
+            'canonical_url' => $validated['canonical_url'] ?? null,
+            'body' => (string) $validated['body'],
             'category_id' => $validated['category_id'] ?? null,
             'is_featured' => $canFeature && array_key_exists('is_featured', $validated)
                 ? (bool) $validated['is_featured']
                 : $post->is_featured,
-        ], $tagIds);
+        ];
 
+        if (! empty($validated['status'])) {
+            $requested = PostStatus::from((string) $validated['status']);
+            if ($requested === PostStatus::Published || $post->status === PostStatus::Published) {
+                if ($user->hasPermission(AccountPermission::PublishPost)) {
+                    $payload['status'] = $requested;
+                }
+            } else {
+                $payload['status'] = $requested;
+            }
+        }
+
+        if (array_key_exists('published_at', $validated) && ! empty($validated['published_at'])) {
+            $payload['published_at'] = CarbonImmutable::parse((string) $validated['published_at']);
+        }
+
+        $updated = $updatePost->handle($post, $payload, $tagIds);
         $updated->load(['user', 'category', 'tags']);
 
         return response()->json([
@@ -241,7 +296,21 @@ class PostController extends Controller
         Gate::authorize('delete', $post);
         $deletePost->handle($post);
 
-        return response()->json(['message' => 'Article deleted.']);
+        return response()->json(['message' => 'Article moved to trash.']);
+    }
+
+    public function restore(int $postId): JsonResponse
+    {
+        $post = Post::query()->onlyTrashed()->findOrFail($postId);
+        Gate::authorize('delete', $post);
+        $post->restore();
+        ContentCache::flush();
+        $post->load(['user', 'category', 'tags']);
+
+        return response()->json([
+            'message' => 'Article restored from trash.',
+            'post' => ApiPresenter::postSummary($post),
+        ]);
     }
 
     public function preview(Request $request, MarkdownRenderer $renderer): JsonResponse

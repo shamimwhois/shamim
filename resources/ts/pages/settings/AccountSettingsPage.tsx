@@ -15,10 +15,11 @@ import {
   SectionHeader,
   formatDate,
 } from '@/design-system';
+import { ActiveSessionsPanel } from '@/components/workspace/ActiveSessionsPanel';
 import type { AuthUser, PersonalToken } from '@/types/api';
 
 export function AccountSettingsPage() {
-  useDocumentTitle('Account & API Tokens');
+  useDocumentTitle('Account, Sessions & API Tokens');
   const { user, setUser, theme, setTheme, clearSession, notify } = useApp();
   const navigate = useNavigate();
 
@@ -40,6 +41,7 @@ export function AccountSettingsPage() {
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [tokenName, setTokenName] = useState('');
+  const [tokenExpiryDays, setTokenExpiryDays] = useState<string>('');
   const [creatingToken, setCreatingToken] = useState(false);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<PersonalToken | null>(null);
@@ -104,9 +106,11 @@ export function AccountSettingsPage() {
     try {
       const res = await api.post<{ message: string; plain_text_token: string }>('/account/tokens', {
         name: tokenName.trim(),
+        expires_in_days: tokenExpiryDays ? Number(tokenExpiryDays) : null,
       });
       setRevealedToken(res.plain_text_token);
       setTokenName('');
+      setTokenExpiryDays('');
       notify(res.message);
       reloadTokens();
     } catch (err) {
@@ -147,9 +151,10 @@ export function AccountSettingsPage() {
   return (
     <div className="space-y-8">
       <SectionHeader
+        as="h1"
         eyebrow="Account & API Access"
-        title="Profile, Security & Sanctum Tokens"
-        description="Update credentials with Argon2id session & token rotation, switch display theme, and issue Bearer tokens for /api/v1 automation."
+        title="Profile, Security, Sessions & Sanctum Tokens"
+        description="Update credentials with Argon2id session & token rotation, inspect active browser devices, and issue expiring Bearer tokens for /api/v1 & MCP automation."
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -203,7 +208,7 @@ export function AccountSettingsPage() {
               <KeyRound className="h-4 w-4 text-[var(--accent)]" /> Sanctum Personal Access Tokens
             </h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Authenticate CLI tools or CI scripts against <code className="font-mono">/api/v1/*</code> with{' '}
+              Authenticate CLI tools, MCP clients, or CI scripts against <code className="font-mono">/api/v1/*</code> with{' '}
               <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>.
             </p>
           </div>
@@ -215,9 +220,21 @@ export function AccountSettingsPage() {
             required
             value={tokenName}
             onChange={(e) => setTokenName(e.target.value)}
-            placeholder="Token label (e.g. GitHub Actions Deployer, CLI)"
+            placeholder="Token label (e.g. Claude MCP Client, GitHub Actions)"
             className="df-input flex-1"
           />
+          <select
+            value={tokenExpiryDays}
+            onChange={(e) => setTokenExpiryDays(e.target.value)}
+            aria-label="Token expiration"
+            className="df-input sm:w-40"
+          >
+            <option value="">No expiration</option>
+            <option value="7">Expires in 7 days</option>
+            <option value="30">Expires in 30 days</option>
+            <option value="90">Expires in 90 days</option>
+            <option value="365">Expires in 1 year</option>
+          </select>
           <Button type="submit" variant="primary" loading={creatingToken}>
             <Plus className="h-4 w-4" /> Generate Token
           </Button>
@@ -244,6 +261,7 @@ export function AccountSettingsPage() {
                   <p className="text-sm font-semibold text-[var(--text-primary)]">{tok.name}</p>
                   <p className="font-mono text-xs text-[var(--text-muted)]">
                     Created {formatDate(tok.created_at)} · Last used {tok.last_used_at ? formatDate(tok.last_used_at) : 'Never'}
+                    {tok.expires_at ? ` · Expires ${formatDate(tok.expires_at)}` : ' · Never expires'}
                   </p>
                 </div>
                 <Button variant="danger" size="sm" onClick={() => setRevokeTarget(tok)}>
@@ -254,6 +272,8 @@ export function AccountSettingsPage() {
           </div>
         )}
       </div>
+
+      <ActiveSessionsPanel />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="df-card space-y-4 p-6">
@@ -280,7 +300,7 @@ export function AccountSettingsPage() {
             <AlertTriangle className="h-4 w-4" /> Danger Zone
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Permanently delete your account and revoke all active Sanctum API tokens.
+            Permanently deactivate your account and revoke all active Sanctum API tokens &amp; browser sessions.
           </p>
           <PasswordInput
             required
@@ -304,7 +324,7 @@ export function AccountSettingsPage() {
       <ConfirmDialog
         open={confirmDeleteOpen}
         title="Permanently Delete Account?"
-        description="This immediately removes your user record and revokes all Sanctum tokens. This action cannot be undone."
+        description="This immediately removes your account access and revokes all Sanctum tokens. This action cannot be undone."
         confirmLabel="Delete Forever"
         loading={deleting}
         onConfirm={confirmAccountDeletion}

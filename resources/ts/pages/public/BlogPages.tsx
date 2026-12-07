@@ -11,11 +11,13 @@ import {
   Badge,
   Breadcrumbs,
   Button,
+  ButtonLink,
   CardGridSkeleton,
   EmptyState,
   Pagination,
   formatDate,
 } from '@/design-system';
+import { SocialShareBar } from '@/components/blog/SocialShareBar';
 
 interface PostsIndexResponse {
   data: PostSummary[];
@@ -441,7 +443,7 @@ export function BlogShowPage() {
         <EmptyState
           title="Article not found"
           description="The article you requested does not exist or is no longer published."
-          action={<Link to="/blog"><Button variant="secondary">Back to Blog</Button></Link>}
+          action={<ButtonLink to="/blog" variant="secondary">Back to Blog</ButtonLink>}
         />
       </div>
     );
@@ -517,8 +519,12 @@ export function BlogShowPage() {
               </div>
             )}
 
+            <div className="mt-8">
+              <SocialShareBar title={post.title} url={typeof window !== 'undefined' ? window.location.href : `/blog/${post.slug}`} />
+            </div>
+
             {/* Comments */}
-            <section className="mt-12 border-t border-[var(--border-hairline)] pt-8">
+            <section className="mt-10 border-t border-[var(--border-hairline)] pt-8">
               <h2 className="flex items-center gap-2 text-lg font-bold text-[var(--text-primary)]">
                 <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
                 Discussion ({comments.length})
@@ -541,9 +547,9 @@ export function BlogShowPage() {
               ) : (
                 <div className="df-card mt-4 flex items-center justify-between gap-4 p-4">
                   <p className="text-sm text-[var(--text-secondary)]">Sign in to join the technical discussion.</p>
-                  <Link to="/login" state={{ from: location.pathname }}>
-                    <Button size="sm" variant="secondary">Sign in</Button>
-                  </Link>
+                  <ButtonLink to="/login" state={{ from: location.pathname }} size="sm" variant="secondary">
+                    Sign in
+                  </ButtonLink>
                 </div>
               )}
 

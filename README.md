@@ -8,7 +8,7 @@
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-10B981)
 
-**DevFolio v3** is a production-grade **Senior Laravel Engineer portfolio, technical publishing studio, unified Social Hub, and zero-simulation digital commerce platform**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)**.
+**DevFolio v3.3** is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, autonomous Laravel AI SDK client concierge with explicit-consent two-way Telegram Bot human handoff, Model Context Protocol (MCP) server, technical publishing studio, and zero-simulation digital commerce platform**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)**.
 
 ---
 
@@ -32,44 +32,45 @@
 
 ## System Architecture
 
-Every user interface surface—public portfolio, ATS resume, technical blog, social hub, marketplace, buyer portal, and the **Unified Adaptive Workspace** (merging user, author, seller, and admin capabilities behind live RBAC permission rules)—operates exclusively over versioned `/api/v1/*` JSON endpoints. External CLI scripts, CI jobs, and mobile apps consume the exact same contract via Sanctum Bearer Personal Access Tokens.
+Every user interface surface—dynamic DB-backed portfolio, ATS resume, technical blog, social hub, marketplace, buyer portal, floating **AI Project Concierge + Telegram Handoff Widget**, and the **Unified Adaptive Workspace** (merging user, author, seller, portfolio CMS, automation console, and admin capabilities behind live RBAC permission rules)—operates exclusively over versioned `/api/v1/*` JSON endpoints and JSON-RPC 2.0 MCP (`/api/v1/mcp`).
 
 ```mermaid
 flowchart LR
   subgraph Client["React 19 + TypeScript (Strict) SPA — Vite 8"]
-    UI["Design System\n(Primitives, FormControls, Overlay, Tabs,\nBreadcrumbs, Skeletons, Cmd+K)"]
-    Features["Public & Unified Workspace Views\n(Portfolio, Blog + Active TOC + Copyable Code,\nSocial, Marketplace, Commerce, Unified Hub,\nRBAC Rules Matrix, Packages Review Queue)"]
-    HttpClient["Typed HTTP Client\n(X-XSRF-TOKEN + AbortController\n+ ApiError Field Mapping)"]
+    UI["Design System\n(Primitives, ButtonLink, Focus-Trapped Modal,\nFormControls, Tabs, Skeletons, Cmd+K)"]
+    Features["Layered Public & Workspace Views\n(PortfolioSections, Blog + SocialShareBar,\nAiAssistantWidget, PortfolioCMS, AutomationConsole,\nUnified Hub, RBAC Matrix, AuditLog, OrderDrawer)"]
+    HttpClient["Typed HTTP Client\n(X-XSRF-TOKEN + X-Assistant-Token\n+ AbortController + ApiError Mapping)"]
     UI --> Features --> HttpClient
   end
 
-  subgraph Edge["HTTP Security & Auth Layer (Laravel 13 / PHP 8.5)"]
-    SecHeaders["SecurityHeaders Middleware\n(Strict CSP, HSTS, COOP, no-store)"]
-    Throttle["Rate Limiters\n(api · dual auth · public-writes · editor-ai)"]
-    Sanctum["Sanctum 4 + AuthenticateWebSession\n(SPA Cookie or Finite-TTL Bearer PAT)"]
-    RBAC["Live DB-Backed RBAC Engine\n(AccountRole · AccountPermission ·\nPermissionRegistry · Model Policies)"]
-    SecHeaders --> Throttle --> Sanctum --> RBAC
+  subgraph Edge["HTTP Security, SEO & Auth Layer (Laravel 13 / PHP 8.5)"]
+    SEO["Enterprise SEO Engine\n(SeoResolver, JSON-LD @graph, True 404s,\n/og/{type}/{slug}.png, Sitemap, RSS)"]
+    SecHeaders["SecurityHeaders + EnsureNotSuspended\n(Strict CSP, HSTS, COOP, CORP, no-store)"]
+    Sanctum["Sanctum 4 + Live RBAC Engine\n(SPA Cookie, Expiring PAT, PermissionRegistry)"]
+    SecHeaders --> Sanctum
   end
 
-  subgraph Api["Modular API v1 Controllers"]
-    PubCtrl["Public & Auth\n(Bootstrap, Portfolio, Auth,\nBlog, Marketplace, WorkspaceOverview)"]
-    ComCtrl["Commerce & Unified Packages\n(Commerce, Seller + Review Queue)"]
-    DashCtrl["Dashboard/*\n(Post, CommentModeration, Taxonomy)"]
-    AdmCtrl["Admin/*\n(Overview, User, Rbac, Order,\nPaymentGateway, Inquiry, Settings)"]
+  subgraph Api["Thin Logic-Only API v1 & MCP Controllers"]
+    PubCtrl["Public, Assistant & MCP\n(Bootstrap, Portfolio, Assistant, Mcp,\nBlog, Marketplace, WorkspaceOverview)"]
+    ComCtrl["Commerce & Unified Packages\n(Commerce, Seller + Review Notes)"]
+    DashCtrl["Dashboard/*\n(Post + Trash/Restore + AI, Bulk Comments, Taxonomy)"]
+    AdmCtrl["Admin/*\n(PortfolioCms, Automation, AuditLog, User + Suspend,\nRbac, Order + CSV, PaymentGateway, Inquiry, Settings)"]
   end
 
-  subgraph Domain["Domain Services & Persistence"]
-    Services["PermissionRegistry, Markdown, ContentCache,\nOrderService, PaymentManager, EntitlementService,\nInvoiceService, CvManager"]
-    DB[("SQLite / MySQL 8\n(Encrypted Sessions, RBAC Rules &\nAES-256 Gateway Secrets)")]
-    Storage[("Private Storage\n(CV PDFs & Digital Artifacts)")]
+  subgraph AI["Autonomous AI SDK, Telegram & Persistence"]
+    Agent["ClientConciergeAgent (laravel/ai ^1.2)\n+ 5 Shared DB-Backed Tools + McpServer"]
+    Telegram["Two-Way TelegramBotService\n(Explicit Consent Handoff + Secret-Verified Webhook)"]
+    DB[("SQLite / MySQL 8\n(Dynamic Portfolio CMS, Audit Logs,\nRBAC Rules & AES-256 Encrypted Secrets)")]
     Gateways["Real Payment Providers\n(Stripe · SSLCommerz · bKash · Nagad · Manual)"]
-    Services --> DB
-    Services --> Storage
-    Services --> Gateways
+    Agent --> DB
+    Telegram --> DB
   end
 
-  HttpClient -->|"/api/v1/* (JSON)"| SecHeaders
-  RBAC --> Api --> Services
+  HttpClient -->|"/api/v1/* & /api/v1/mcp"| SecHeaders
+  Sanctum --> Api --> Agent
+  Api --> Telegram
+  Api --> DB
+  Api --> Gateways
 ```
 
 ---
@@ -78,13 +79,13 @@ flowchart LR
 
 | Domain | Key Capabilities |
 | --- | --- |
-| **Senior Portfolio & HR Pipeline** | Editorial landing hero with pure-CSS 3D system architecture blueprint (`SystemsBlueprint3D`), numbered engineering standards, architectural case studies with domain filter counts, hairline career timeline on `/about`, ATS-ready `/resume`, **3-mode CV Manager** (private uploaded `%PDF-` with magic-byte validation, HTTPS-only external URL, or web Resume), tracked CV download counter, and inline-validated recruiter inquiry submission + admin triage (`/admin/inquiries`). |
-| **Technical Publishing Studio** | Searchable & filterable `/blog` with topic + `#tag` filter chips, server-sanitized Markdown rendering, **Copyable Code Blocks** with language bar, **Active TOC scroll-spy highlight**, scroll **Reading Progress Bar**, related reading, moderated discussion comments, RSS (`/feed.xml`), XML sitemap (`/sitemap.xml`), live split-pane Markdown preview, draft/publish/archive workflow, and blog + marketplace taxonomy management. |
-| **Unified Adaptive Workspace & Live RBAC** | Single capability-driven hub (`/dashboard`, with `/seller` and `/admin` unified seamlessly) presenting Personal Activity, Store & Packages, and Platform Governance slices dynamically based on the user's resolved permissions. Powered by a **DB-backed Live RBAC Permission Rules Matrix** (`/admin/users` → *Permission Rules Matrix* tab, `/api/v1/admin/rbac*`) with anti-lockout admin core key protection and one-click reset to enum defaults. |
-| **Unified Storefront Packages & Review Queue** | Filterable storefront (`/marketplace`) with skeletons, breadcrumbs, changelog, and one-click `CopyButton` for `composer require`. Sellers submit packages into a governed `submitted` review queue; reviewers (`product:review`) approve/reject directly inside the unified `/seller/products` workspace (`All Catalog`, `Review Queue`, `My Packages` tabs). Includes persistent Cart, Save-for-Later, sequential `INV-YYYY-NNNNN` printable v3 invoices, automatic license entitlement issuance, and private artifact downloads. |
-| **Zero-Simulation Real Payments** | 5 real gateway drivers (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual Bank/MFS`), AES-256 encrypted database credentials with strict per-driver key allowlists, cryptographic webhook signature & `merchantId` verification, safe redirect origin checks, and strict default-disabled live posture (`is_enabled = false`, `mode = live`, zero mock/fake payment buttons). |
-| **Authentication & Password Recovery** | Argon2id password hashing with constant-time unknown-email login resistance, stateful SPA cookie sessions + finite-TTL Sanctum Bearer PATs (hard 10-token cap), **non-enumerating Forgot Password** (`/forgot-password`), **Password Reset** (`/reset-password/:token`), current-password check on email changes, automatic `remember_token` rotation + full Sanctum PAT & DB session revocation on password change/reset, and 4-level real-time password strength meter. |
-| **Modern UX & Accessibility** | Global `Cmd+K` / `Ctrl+K` RBAC-aware Command Palette with full arrow-key navigation, accessible `<ConfirmDialog />` modals on every destructive/financial action (zero native `window.confirm`), `<Breadcrumbs />`, `<Tabs />`, route-aware `<ErrorBoundary />`, `:focus-visible` emerald focus rings, warm paper-ivory light mode & obsidian-slate dark mode, skip-to-content landmark, and `prefers-reduced-motion` support. |
+| **100% DB-Driven Principal Portfolio & CMS** | Zero static copy in controllers — all 15+ year Principal Laravel Architect content (`PortfolioSeeder`), Why Hire Me ROI pillars, First 30/60/90 Days Impact Blueprint, Production Standards, Case Studies, Career Timeline, Capabilities Matrix, Engineering Principles, Hiring FAQs, and per-route SEO metadata live in normalized DB tables managed live via **Admin → Portfolio & SEO CMS** (`/admin/portfolio`). Includes 4-mode CV Manager with admin `?preview=1` counter bypass. |
+| **AI Project Concierge, Telegram Handoff & MCP** | Floating `<AiAssistantWidget />` powered by **`laravel/ai ^1.2`** (`ClientConciergeAgent` + 5 DB-backed `Tool` classes). When human consultation is requested, visitors grant explicit consent via the **Telegram Handoff Permission Card**; inquiries persist to CRM and push to Shamim's Telegram Bot (`TelegramBotService`). Replying directly in Telegram (`POST /webhooks/telegram`, secret + `admin_chat_id` verified) streams live back into the visitor's browser chat! Dual-transport JSON-RPC 2.0 **MCP Server** (`POST /api/v1/mcp` + `php artisan mcp:serve`). Zero-simulation: ships disabled until encrypted credentials are configured in `/admin/automation`. |
+| **Enterprise Technical SEO & Social Graph** | DB-backed `SeoResolver`, canonicals, `robots` directives (`noindex, follow` on filtered queries; `noindex, nofollow` on private workspaces), true HTTP `404` on invalid slugs/routes, Schema.org JSON-LD `@graph` (`Person`, `WebSite`, `ProfilePage`, `BlogPosting`, `SoftwareApplication`, `FAQPage`, `BreadcrumbList`), dynamic 1200×630 PNG OG cards (`/og/{type}/{slug}.png`), `<noscript>` semantic HTML, and dynamic `usePageMeta`. |
+| **Technical Publishing Studio** | Searchable `/blog` with topic + `#tag` chips, `<SocialShareBar />`, copyable code blocks, active TOC scroll-spy, reading progress bar, RSS (`/feed.xml`), XML sitemap (`/sitemap.xml`), **AI Co-Author Drawer** (`EditorAiController`), **Post SEO + Live SERP + Scheduled Publishing**, Trash & Restore, **Bulk Comment Moderation** + search, and **Inline Taxonomy Edit + Atomic Recount**. |
+| **Unified Adaptive Workspace, RBAC & Audit Trail** | Single capability-driven hub (`/dashboard`) with live sidebar badges, **Live RBAC Permission Rules Matrix**, **Immutable Governance Audit Log** (`AuditLogPanel`), **Admin User Provisioning & Immediate Suspension** (`EnsureNotSuspended`), **Active Browser Sessions** viewer/revoker, and expiring Sanctum Personal Access Tokens. |
+| **Zero-Simulation Digital Commerce & Storefront** | Unified Seller + Admin review queue (`/seller/products`) with Markdown live preview, `review_notes`, SEO fields, and artifact removal; B2B invoice billing fields; `<OrderDetailDrawer />` + formula-safe CSV export + refund/cancel reasons; 5 real AES-256 encrypted gateways (`Stripe`, `SSLCommerz`, `bKash`, `Nagad`, `Manual`) with copyable webhook/callback URLs and secret clearing. |
+| **Executive UX & WCAG AA Accessibility** | Uncluttered 5-link executive navbar (`Portfolio`, `About`, `Writing`, `Marketplace`, `Resume`), zero nested `<a><button>` tags (`<ButtonLink />`), valid `<h1>` hierarchy on every route, focus-trapped `<Modal />` & `<ConfirmDialog />`, `Cmd+K` Command Palette, dismissible toasts, and warm paper-ivory / obsidian-slate themes. |
 
 ---
 

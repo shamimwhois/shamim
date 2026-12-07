@@ -1,30 +1,69 @@
-import React, { Component, useEffect } from 'react';
+import React, { Component, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ChevronRight, X } from 'lucide-react';
 import { Button } from './Primitives';
 import type { PaginationMeta } from '@/types/api';
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   open,
   title,
   onClose,
+  maxWidth = 'md',
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  maxWidth?: 'md' | 'lg' | '2xl';
   children: React.ReactNode;
 }) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const panel = panelRef.current;
+    const focusables = panel ? Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)) : [];
+    (focusables[0] ?? panel)?.focus();
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panel) {
+        const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
     };
+
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const widthClass = { md: 'max-w-md', lg: 'max-w-lg', '2xl': 'max-w-2xl' }[maxWidth];
 
   return (
     <div
@@ -34,7 +73,11 @@ export function Modal({
       aria-label={title}
     >
       <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="df-card relative z-10 w-full max-w-md p-6 shadow-2xl">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className={`df-card relative z-10 max-h-[90vh] w-full overflow-y-auto p-6 shadow-2xl outline-none ${widthClass}`}
+      >
         <div className="mb-3 flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-[var(--text-primary)]">{title}</h3>
           <button

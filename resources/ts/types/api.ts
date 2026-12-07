@@ -8,6 +8,11 @@ export interface AuthUser {
   role: AccountRole;
   role_label: string;
   email_verified: boolean;
+  suspended?: boolean;
+  suspended_at?: string | null;
+  posts_count?: number;
+  products_count?: number;
+  orders_count?: number;
   created_at: string | null;
   permissions?: string[];
   dashboard_path?: string;
@@ -25,6 +30,14 @@ export interface SocialLink {
   label: string;
   url: string;
   handle: string | null;
+}
+
+export interface AssistantCapabilities {
+  ai_ready: boolean;
+  ai_provider: string;
+  telegram_ready: boolean;
+  telegram_bot_username: string | null;
+  mcp_public_enabled: boolean;
 }
 
 export interface SiteConfig {
@@ -46,6 +59,7 @@ export interface BootstrapPayload {
   user: AuthUser | null;
   cart_count: number;
   enabled_gateways_count: number;
+  assistant?: AssistantCapabilities;
 }
 
 export interface PaginationMeta {
@@ -75,6 +89,10 @@ export interface PostSummary {
   title: string;
   slug: string;
   excerpt: string | null;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  og_image_url?: string | null;
+  canonical_url?: string | null;
   status: 'draft' | 'published' | 'archived';
   status_label: string;
   reading_time: number;
@@ -82,6 +100,7 @@ export interface PostSummary {
   view_count: number;
   is_featured: boolean;
   published_at: string | null;
+  deleted_at?: string | null;
   created_at: string | null;
   updated_at: string | null;
   author: { id: number; name: string; initials: string } | null;
@@ -128,8 +147,11 @@ export interface Product {
   name: string;
   slug: string;
   tagline: string;
-  description: string;
-  description_html: string;
+  description?: string;
+  description_html?: string;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  review_notes?: string | null;
   pricing_model: 'free' | 'one_time' | 'subscription';
   price_cents: number;
   formatted_price: string;
@@ -182,6 +204,8 @@ export interface AdminGateway {
   secret_status: Record<string, boolean>;
   is_ready: boolean;
   readiness_errors: string[];
+  webhook_url?: string;
+  callback_url?: string;
   sort_order: number;
   last_verified_at: string | null;
 }
@@ -279,6 +303,22 @@ export interface CartResponse {
   };
 }
 
+export interface PortfolioHighlightItem {
+  id: number;
+  kind: 'why_hire_me' | 'impact_blueprint' | 'standard' | 'principle' | 'faq';
+  badge: string | null;
+  title: string;
+  label: string;
+  subtitle: string | null;
+  value: string;
+  metric: string | null;
+  detail: string;
+  summary: string;
+  details: string | null;
+  sort_order?: number;
+  is_published?: boolean;
+}
+
 export interface PortfolioPayload {
   author: {
     name: string;
@@ -297,10 +337,17 @@ export interface PortfolioPayload {
     cv_action: CvAction;
     links: Record<string, SocialLink>;
   };
-  engineering_standards: Array<{ label: string; value: string; detail: string }>;
-  expertise: Array<{ title: string; domain: string; description: string; icon: string; tags: string[] }>;
+  engineering_standards: PortfolioHighlightItem[];
+  why_hire_me: PortfolioHighlightItem[];
+  impact_blueprint: PortfolioHighlightItem[];
+  principles: PortfolioHighlightItem[];
+  hiring_faq?: PortfolioHighlightItem[];
+  faqs?: PortfolioHighlightItem[];
+  expertise: Array<{ id?: number; title: string; domain: string; description: string; icon: string; tags: string[] }>;
   projects: Array<{
+    id?: number;
     name: string;
+    slug?: string;
     role: string;
     metric: string;
     scale: string;
@@ -309,10 +356,18 @@ export interface PortfolioPayload {
     architecture_notes: string;
     stack: string[];
     url: string | null;
+    live_url?: string | null;
+    repo_url?: string | null;
   }>;
   experience: Array<{
+    id?: number;
     company: string;
+    role?: string;
+    location?: string | null;
     period: string;
+    summary?: string | null;
+    is_current?: boolean;
+    stack?: string[];
     roles: Array<{
       title: string;
       period: string;
@@ -322,6 +377,94 @@ export interface PortfolioPayload {
   stats: Array<{ label: string; value: string }>;
   featured_posts: PostSummary[];
   featured_products: Product[];
+}
+
+export interface PortfolioProfileRecord {
+  id: number;
+  name: string;
+  short_name: string;
+  role: string;
+  tagline: string;
+  location: string;
+  years_of_experience: number;
+  bio: string;
+  long_bio: string;
+  work_preference: string;
+  timezone: string;
+  response_sla: string;
+  availability_status: 'open' | 'consulting' | 'unavailable';
+  availability_text: string;
+  email: string | null;
+  github_url: string | null;
+  github_handle: string | null;
+  linkedin_url: string | null;
+  x_url: string | null;
+  x_handle: string | null;
+  default_seo_title: string | null;
+  default_seo_description: string | null;
+  default_seo_keywords: string | null;
+}
+
+export interface PortfolioExperienceRecord {
+  id: number;
+  company: string;
+  role: string;
+  location: string | null;
+  period: string;
+  summary: string | null;
+  highlights: Array<{ text: string; stack: string[] }>;
+  stack: string[];
+  is_current: boolean;
+  sort_order: number;
+  is_published: boolean;
+}
+
+export interface PortfolioProjectRecord {
+  id: number;
+  name: string;
+  slug: string;
+  role: string;
+  metric: string;
+  scale: string;
+  summary: string;
+  outcome: string;
+  architecture_notes: string | null;
+  stack: string[];
+  live_url: string | null;
+  repo_url: string | null;
+  is_featured: boolean;
+  sort_order: number;
+  is_published: boolean;
+}
+
+export interface PortfolioCapabilityRecord {
+  id: number;
+  title: string;
+  domain: string;
+  description: string;
+  icon: string;
+  tags: string[];
+  sort_order: number;
+  is_published: boolean;
+}
+
+export interface SeoPageRecord {
+  id: number;
+  route_key: string;
+  title: string;
+  description: string;
+  keywords: string | null;
+  og_type: 'website' | 'profile' | 'article';
+}
+
+export interface PortfolioCmsPayload {
+  profile: PortfolioProfileRecord;
+  experiences: PortfolioExperienceRecord[];
+  projects: PortfolioProjectRecord[];
+  capabilities: PortfolioCapabilityRecord[];
+  highlights: PortfolioHighlightItem[];
+  seo_pages: SeoPageRecord[];
+  highlight_kinds: string[];
 }
 
 export interface ContactInquiryRecord {
@@ -345,7 +488,16 @@ export interface PersonalToken {
   name: string;
   abilities: string[];
   last_used_at: string | null;
+  expires_at?: string | null;
   created_at: string | null;
+}
+
+export interface ActiveSessionItem {
+  id: string;
+  ip_address: string | null;
+  user_agent: string;
+  is_current: boolean;
+  last_active_at: string;
 }
 
 export interface AdminSettingsPayload {
@@ -371,7 +523,24 @@ export interface AdminSettingsPayload {
   invoice_footer: string;
 }
 
+export interface WorkspaceBadges {
+  pending_comments?: number;
+  pending_review_products?: number;
+  pending_manual_orders?: number;
+  unread_inquiries?: number;
+  active_handoffs?: number;
+}
+
+export interface WorkspaceAuditItem {
+  id: number;
+  action: string;
+  actor_name: string;
+  auditable_type: string | null;
+  created_at: string | null;
+}
+
 export interface WorkspaceOverviewPayload {
+  badges?: WorkspaceBadges;
   personal: {
     metrics: {
       total_posts: number;
@@ -415,12 +584,83 @@ export interface WorkspaceOverviewPayload {
       revenue_cents: number;
       formatted_revenue: string;
       enabled_gateways: number;
+      total_gateways?: number;
       unread_inquiries: number;
+      active_handoffs?: number;
       cv_downloads: number;
       php_version: string;
       laravel_version: string;
     };
+    recent_audit?: WorkspaceAuditItem[];
   } | null;
+}
+
+export interface AuditLogItem {
+  id: number;
+  action: string;
+  auditable_type: string | null;
+  auditable_id: string | null;
+  old_values: Record<string, unknown> | null;
+  new_values: Record<string, unknown> | null;
+  actor: { id: number; name: string; email: string } | null;
+  created_at: string | null;
+}
+
+export interface AiMessageItem {
+  id: number;
+  sender_type: 'visitor' | 'ai' | 'admin' | 'system';
+  sender_name: string | null;
+  body: string;
+  tool_calls: Array<{ tool: string }>;
+  suggests_human_handoff?: boolean;
+  created_at: string | null;
+}
+
+export interface AiConversationItem {
+  id?: number;
+  public_id: string;
+  short_ref: string;
+  status: 'ai_active' | 'awaiting_permission' | 'human_handoff' | 'resolved';
+  visitor_name: string | null;
+  visitor_email: string | null;
+  visitor_company: string | null;
+  project_type: string | null;
+  budget_range?: string | null;
+  timeline?: string | null;
+  handoff_reason: string | null;
+  handoff_approved_at?: string | null;
+  contact_inquiry_id?: number | null;
+  messages_count?: number;
+  last_message_at: string | null;
+  messages?: AiMessageItem[];
+}
+
+export interface AutomationConfigPayload {
+  ai_enabled: boolean;
+  ai_provider: string;
+  ai_model: string | null;
+  ai_base_url: string | null;
+  ai_has_api_key: boolean;
+  ai_playbook: string | null;
+  ai_ready: boolean;
+  ai_readiness_errors: string[];
+  ai_providers: string[];
+  telegram_enabled: boolean;
+  telegram_has_bot_token: boolean;
+  telegram_bot_username: string | null;
+  telegram_admin_chat_id: string | null;
+  telegram_ready: boolean;
+  telegram_readiness_errors: string[];
+  telegram_webhook_url: string;
+  mcp_public_enabled: boolean;
+  mcp_endpoint_url: string;
+}
+
+export interface McpToolDescriptor {
+  name: string;
+  scope?: 'public' | 'admin';
+  description: string;
+  inputSchema: Record<string, unknown>;
 }
 
 export interface RbacMatrixPayload {

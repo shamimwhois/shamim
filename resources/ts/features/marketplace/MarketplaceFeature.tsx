@@ -9,6 +9,7 @@ import {
   Badge,
   Breadcrumbs,
   Button,
+  ButtonLink,
   CardGridSkeleton,
   CopyButton,
   EmptyState,
@@ -25,7 +26,7 @@ function ProductCard({ product }: { product: Product }) {
         <Badge tone={product.is_free ? 'emerald' : 'neutral'}>{product.category?.name ?? 'Package'}</Badge>
         <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{product.formatted_price}</span>
       </div>
-      <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">{product.name}</h3>
+      <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">{product.name}</h2>
       <p className="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{product.tagline}</p>
       {product.composer_package && (
         <code className="mt-4 block truncate rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
@@ -67,6 +68,7 @@ export function MarketplacePage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
       <SectionHeader
+        as="h1"
         eyebrow="Engineering Packages"
         title="Marketplace"
         description="Production Laravel packages, API starter kits, and commerce modules built for PHP 8.5 deployments with verified licenses."
@@ -170,7 +172,7 @@ export function ProductDetailPage() {
         <EmptyState
           title="Package not found"
           description="This package may be unpublished or moved."
-          action={<Link to="/marketplace"><Button variant="secondary">Back to Marketplace</Button></Link>}
+          action={<ButtonLink to="/marketplace" variant="secondary">Back to Marketplace</ButtonLink>}
         />
       </div>
     );
@@ -254,26 +256,26 @@ export function ProductDetailPage() {
 
             <div className="mt-6 flex flex-wrap gap-3">
               {product.demo_url && (
-                <a href={product.demo_url} target="_blank" rel="noopener noreferrer">
-                  <Button variant="secondary" size="sm">Live Demo <ExternalLink className="h-3.5 w-3.5" /></Button>
-                </a>
+                <ButtonLink href={product.demo_url} external variant="secondary" size="sm">
+                  Live Demo <ExternalLink className="h-3.5 w-3.5" />
+                </ButtonLink>
               )}
               {product.docs_url && (
-                <a href={product.docs_url} target="_blank" rel="noopener noreferrer">
-                  <Button variant="secondary" size="sm">Documentation <ExternalLink className="h-3.5 w-3.5" /></Button>
-                </a>
+                <ButtonLink href={product.docs_url} external variant="secondary" size="sm">
+                  Documentation <ExternalLink className="h-3.5 w-3.5" />
+                </ButtonLink>
               )}
               {product.repo_url && (
-                <a href={product.repo_url} target="_blank" rel="noopener noreferrer">
-                  <Button variant="secondary" size="sm">Source Repository <ExternalLink className="h-3.5 w-3.5" /></Button>
-                </a>
+                <ButtonLink href={product.repo_url} external variant="secondary" size="sm">
+                  Source Repository <ExternalLink className="h-3.5 w-3.5" />
+                </ButtonLink>
               )}
             </div>
           </div>
 
           <div className="df-card p-6 sm:p-8">
             <h2 className="mb-4 text-lg font-bold text-[var(--text-primary)]">Technical Overview</h2>
-            <div className="df-prose" dangerouslySetInnerHTML={{ __html: product.description_html }} />
+            <div className="df-prose" dangerouslySetInnerHTML={{ __html: product.description_html ?? '' }} />
           </div>
 
           {product.changelog && (
@@ -335,9 +337,9 @@ export function ProductDetailPage() {
                 <p className="flex items-center gap-2 text-sm font-semibold text-[var(--accent-ink)]">
                   <CheckCircle2 className="h-4 w-4" /> Active license in your account
                 </p>
-                <Link to="/dashboard/orders" className="block">
-                  <Button variant="primary" className="w-full"><Download className="h-4 w-4" /> View License & Download</Button>
-                </Link>
+                <ButtonLink to="/dashboard/orders" variant="primary" className="w-full">
+                  <Download className="h-4 w-4" /> View License &amp; Download
+                </ButtonLink>
               </div>
             ) : product.is_free ? (
               <div className="space-y-2.5">

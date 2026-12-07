@@ -26,11 +26,14 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call(PaymentGatewaySeeder::class);
+        $this->call([
+            PaymentGatewaySeeder::class,
+            PortfolioSeeder::class,
+        ]);
 
         if (app()->isProduction()) {
             $this->command->info(sprintf(
-                'Production seed complete: %d real payment gateway profiles registered (all disabled until configured).',
+                'Production seed complete: %d real payment gateway profiles and dynamic portfolio profile registered.',
                 PaymentGateway::query()->count(),
             ));
 

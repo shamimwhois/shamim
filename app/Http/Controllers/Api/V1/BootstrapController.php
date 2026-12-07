@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\CartItem;
 use App\Models\User;
+use App\Services\AutomationSettings;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\SiteSettings;
 use App\Support\ApiPresenter;
@@ -17,15 +18,19 @@ class BootstrapController extends Controller
     {
         return response()->json([
             'status' => 'ok',
-            'version' => 'v3.0',
+            'version' => 'v3.3',
             'api_version' => 'v1',
             'php_version' => PHP_VERSION,
             'laravel_version' => app()->version(),
         ]);
     }
 
-    public function bootstrap(Request $request, SiteSettings $settings, PaymentGatewayManager $gateways): JsonResponse
-    {
+    public function bootstrap(
+        Request $request,
+        SiteSettings $settings,
+        PaymentGatewayManager $gateways,
+        AutomationSettings $automation,
+    ): JsonResponse {
         /** @var User|null $user */
         $user = $request->user();
         $cartCount = $user !== null
@@ -52,6 +57,7 @@ class BootstrapController extends Controller
             'user' => $user !== null ? ApiPresenter::user($user, includePermissions: true) : null,
             'cart_count' => $cartCount,
             'enabled_gateways_count' => $enabledGateways->count(),
+            'assistant' => $automation->publicCapabilities(),
         ]);
     }
 }

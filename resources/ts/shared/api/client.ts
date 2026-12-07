@@ -50,6 +50,7 @@ export async function apiRequest<T>(
     body?: unknown;
     formData?: FormData;
     signal?: AbortSignal;
+    headers?: Record<string, string>;
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
@@ -60,6 +61,7 @@ export async function apiRequest<T>(
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
+    ...(options.headers ?? {}),
   };
 
   if (isMutation) {
@@ -123,10 +125,16 @@ export async function apiRequest<T>(
 }
 
 export const api = {
-  get: <T>(path: string, signal?: AbortSignal) => apiRequest<T>(path, { method: 'GET', signal }),
-  post: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'POST', body }),
-  put: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PUT', body }),
-  patch: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PATCH', body }),
-  delete: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'DELETE', body }),
-  upload: <T>(path: string, formData: FormData) => apiRequest<T>(path, { method: 'POST', formData }),
+  get: <T>(path: string, signal?: AbortSignal, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: 'GET', signal, headers }),
+  post: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: 'POST', body, headers }),
+  put: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: 'PUT', body, headers }),
+  patch: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: 'PATCH', body, headers }),
+  delete: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: 'DELETE', body, headers }),
+  upload: <T>(path: string, formData: FormData, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: 'POST', formData, headers }),
 };

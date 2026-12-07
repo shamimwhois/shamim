@@ -28,6 +28,8 @@ final class ApiPresenter
      */
     public static function user(User $user, bool $includePermissions = false): array
     {
+        $attrs = $user->getAttributes();
+
         $payload = [
             'id' => $user->id,
             'name' => $user->name,
@@ -35,9 +37,17 @@ final class ApiPresenter
             'initials' => $user->initials(),
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
-            'email_verified' => $user->email_verified_at !== null,
-            'created_at' => $user->created_at?->toIso8601String(),
+            'email_verified' => array_key_exists('email_verified_at', $attrs) && $user->email_verified_at !== null,
+            'suspended' => $user->isSuspended(),
+            'suspended_at' => array_key_exists('suspended_at', $attrs) ? $user->suspended_at?->toIso8601String() : null,
+            'created_at' => array_key_exists('created_at', $attrs) ? $user->created_at?->toIso8601String() : null,
         ];
+
+        foreach (['posts_count', 'products_count', 'orders_count'] as $countAttr) {
+            if (array_key_exists($countAttr, $attrs) && $attrs[$countAttr] !== null) {
+                $payload[$countAttr] = (int) $attrs[$countAttr];
+            }
+        }
 
         if ($includePermissions) {
             $payload['permissions'] = array_map(
@@ -55,12 +65,14 @@ final class ApiPresenter
      */
     public static function category(Category $category): array
     {
+        $attrs = $category->getAttributes();
+
         return [
             'id' => $category->id,
             'name' => $category->name,
             'slug' => $category->slug,
-            'description' => $category->description,
-            'posts_count' => $category->posts_count,
+            'description' => array_key_exists('description', $attrs) ? $category->description : null,
+            'posts_count' => array_key_exists('posts_count', $attrs) ? $category->posts_count : 0,
         ];
     }
 
@@ -69,11 +81,13 @@ final class ApiPresenter
      */
     public static function tag(Tag $tag): array
     {
+        $attrs = $tag->getAttributes();
+
         return [
             'id' => $tag->id,
             'name' => $tag->name,
             'slug' => $tag->slug,
-            'posts_count' => $tag->posts_count,
+            'posts_count' => array_key_exists('posts_count', $attrs) ? $tag->posts_count : 0,
         ];
     }
 
@@ -87,6 +101,10 @@ final class ApiPresenter
             'title' => $post->title,
             'slug' => $post->slug,
             'excerpt' => $post->excerpt,
+            'meta_title' => $post->meta_title,
+            'meta_description' => $post->meta_description,
+            'og_image_url' => $post->og_image_url,
+            'canonical_url' => $post->canonical_url,
             'status' => $post->status->value,
             'status_label' => $post->status->label(),
             'reading_time' => $post->reading_time,
@@ -96,6 +114,7 @@ final class ApiPresenter
             'published_at' => $post->published_at?->toIso8601String(),
             'created_at' => $post->created_at?->toIso8601String(),
             'updated_at' => $post->updated_at?->toIso8601String(),
+            'deleted_at' => $post->deleted_at?->toIso8601String(),
             'author' => $post->relationLoaded('user') ? [
                 'id' => $post->user->id,
                 'name' => $post->user->name,
@@ -166,17 +185,21 @@ final class ApiPresenter
     }
 
     /**
+     * Compact listing projection omitting `longText` description columns.
+     *
      * @return array<string, mixed>
      */
-    public static function product(Product $product, bool $owned = false, bool $includeSellerFields = false): array
+    public static function productSummary(Product $product, bool $owned = false, bool $includeSellerFields = false): array
     {
         $data = [
             'id' => $product->id,
             'name' => $product->name,
             'slug' => $product->slug,
             'tagline' => $product->tagline,
-            'description' => $product->description,
-            'description_html' => $product->description_html,
+            'meta_title' => $product->meta_title,
+            'meta_description' => $product->meta_description,
+            'description' => '',
+            'description_html' => '',
             'pricing_model' => $product->pricing_model->value,
             'price_cents' => $product->price_cents,
             'formatted_price' => $product->isFree() ? 'Free' : Money::format($product->price_cents, $product->currency),
@@ -185,7 +208,7 @@ final class ApiPresenter
             'license_type' => $product->license_type->value,
             'license_label' => $product->license_type->label(),
             'version' => $product->version,
-            'changelog' => $product->changelog,
+            'changelog' => null,
             'demo_url' => $product->demo_url,
             'docs_url' => $product->docs_url,
             'repo_url' => $product->repo_url,
@@ -194,6 +217,7 @@ final class ApiPresenter
             'features' => $product->features_json ?? [],
             'status' => $product->status->value,
             'status_label' => $product->status->label(),
+            'review_notes' => $product->review_notes,
             'is_featured' => $product->is_featured,
             'downloads_count' => $product->downloads_count,
             'sales_count' => $product->sales_count,
@@ -202,6 +226,7 @@ final class ApiPresenter
             'artifact_size' => $product->artifact_size,
             'owned' => $owned,
             'published_at' => $product->published_at?->toIso8601String(),
+            'deleted_at' => $product->deleted_at?->toIso8601String(),
             'category' => $product->relationLoaded('category') && $product->category !== null
                 ? self::productCategory($product->category)
                 : null,
@@ -215,6 +240,19 @@ final class ApiPresenter
         if ($includeSellerFields) {
             $data['product_category_id'] = $product->product_category_id;
         }
+
+        return $data;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function product(Product $product, bool $owned = false, bool $includeSellerFields = false): array
+    {
+        $data = self::productSummary($product, $owned, $includeSellerFields);
+        $data['description'] = $product->description;
+        $data['description_html'] = $product->description_html;
+        $data['changelog'] = $product->changelog;
 
         return $data;
     }
@@ -266,6 +304,8 @@ final class ApiPresenter
             'secret_status' => $secretStatus,
             'is_ready' => $readinessErrors === [],
             'readiness_errors' => $readinessErrors,
+            'webhook_url' => $gateway->driver !== 'manual' ? route('webhooks.payments', ['driver' => $gateway->driver]) : null,
+            'callback_url' => $gateway->driver !== 'manual' ? route('payments.callback', ['driver' => $gateway->driver]) : null,
             'sort_order' => $gateway->sort_order,
             'last_verified_at' => $gateway->last_verified_at?->toIso8601String(),
         ];

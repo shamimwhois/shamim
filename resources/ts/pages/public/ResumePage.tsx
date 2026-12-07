@@ -1,7 +1,7 @@
 import { FileDown, Printer, RefreshCcw } from 'lucide-react';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
-import { Alert, Badge, Breadcrumbs, Button, TableSkeleton } from '@/design-system';
+import { Alert, Badge, Breadcrumbs, Button, ButtonLink, TableSkeleton } from '@/design-system';
 
 export function ResumePage() {
   useDocumentTitle('ATS Resume & CV');
@@ -37,15 +37,9 @@ export function ResumePage() {
         <Breadcrumbs items={[{ label: 'Portfolio', to: '/' }, { label: 'ATS Resume' }]} />
         <div className="flex flex-wrap gap-2">
           {cv.visible && cv.mode !== 'resume' && (
-            <a
-              href={cv.url}
-              target={cv.external ? '_blank' : undefined}
-              rel={cv.external ? 'noopener noreferrer' : undefined}
-            >
-              <Button variant="primary" size="sm">
-                <FileDown className="h-4 w-4" /> {cv.label}
-              </Button>
-            </a>
+            <ButtonLink href={cv.url} external={cv.external} variant="primary" size="sm">
+              <FileDown className="h-4 w-4" /> {cv.label}
+            </ButtonLink>
           )}
           <Button variant="secondary" size="sm" onClick={() => window.print()}>
             <Printer className="h-4 w-4" /> Print / Save PDF
@@ -60,12 +54,16 @@ export function ResumePage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h1 className="text-3xl font-bold tracking-[-0.025em] text-[var(--text-primary)]">{author.name}</h1>
-                <p className="mt-1 font-mono text-sm font-medium text-[var(--accent)]">{author.role}</p>
+                <p className="mt-1 font-mono text-sm font-medium text-[var(--accent)]">
+                  {author.role} · {author.years_of_experience}+ Years
+                </p>
               </div>
               <div className="space-y-0.5 text-left font-mono text-xs text-[var(--text-secondary)] sm:text-right">
                 <p>{author.location}</p>
                 <p>{author.work_preference} · {author.timezone}</p>
-                <p>{author.links.github?.url?.replace('https://', '')}</p>
+                {author.links.email && <p>{author.links.email.handle ?? author.links.email.url.replace('mailto:', '')}</p>}
+                {author.links.github && <p>{author.links.github.url.replace('https://', '')}</p>}
+                {author.links.linkedin && <p>{author.links.linkedin.url.replace('https://', '')}</p>}
               </div>
             </div>
             <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">{author.bio}</p>
@@ -77,7 +75,7 @@ export function ResumePage() {
             </h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {expertise.map((area) => (
-                <div key={area.title} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 p-3.5">
+                <div key={area.id ?? area.title} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 p-3.5">
                   <p className="text-xs font-semibold text-[var(--text-primary)]">{area.title}</p>
                   <p className="mt-1 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
                     {area.tags.join(' · ')}
@@ -93,7 +91,7 @@ export function ResumePage() {
             </h2>
             <div className="mt-4 space-y-6">
               {experience.map((exp) => (
-                <div key={exp.company}>
+                <div key={exp.id ?? exp.company}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="text-base font-bold text-[var(--text-primary)]">{exp.company}</h3>
                     <span className="font-mono text-xs text-[var(--text-muted)]">{exp.period}</span>
@@ -121,7 +119,7 @@ export function ResumePage() {
             </h2>
             <div className="mt-3 space-y-3">
               {projects.map((p) => (
-                <div key={p.name} className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                <div key={p.id ?? p.name} className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
                   <div>
                     <span className="font-semibold text-[var(--text-primary)]">{p.name}</span>
                     <span className="text-sm text-[var(--text-secondary)]"> — {p.outcome}</span>

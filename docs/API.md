@@ -1,6 +1,6 @@
 # DevFolio v3 JSON REST API (`/api/v1`)
 
-> **Status: LIVE & PRODUCTION-READY (v3.2.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Live RBAC Permission Rules).**
+> **Status: LIVE & PRODUCTION-READY (v3.3.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Telegram Bot Handoff + JSON-RPC 2.0 MCP Server).**
 > Every view in the React 19 + TypeScript SPA communicates exclusively through this versioned JSON REST API. External CLI tools, CI scripts, and mobile clients can consume the exact same endpoints using **Sanctum Personal Access Tokens** (`Authorization: Bearer <token>`).
 > A complete machine-readable **OpenAPI 3.1.0** specification covering every route is maintained at [`docs/openapi.yaml`](openapi.yaml).
 
@@ -114,21 +114,57 @@ Requires `permission:admin:access` plus fine-grained capability permissions conf
 
 | Method | Endpoint | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/admin/overview` | `admin:access` | Platform telemetry (revenue, gateways, users, CV downloads, PHP 8.5 version) |
-| `GET` / `PATCH` / `DELETE` | `/api/v1/admin/users/*` | `user:manage`, `role:manage` | Searchable user directory & role assignment (`UserPolicy` blocks self, peer admins, and last administrator) |
+| `GET` | `/api/v1/admin/overview` | `admin:access` | Platform telemetry (revenue, gateways, users, CV downloads, active handoffs, PHP 8.5 version) |
+| `GET` | `/api/v1/admin/audit-logs` | `user:manage`, `role:manage`, `settings:manage` | Paginated immutable governance audit trail (`?action=`) |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/v1/admin/users/*` | `user:manage`, `role:manage` | Searchable user directory, account creation (`POST`), suspension (`POST /{user}/suspend`), role assignment, soft-delete |
 | `GET` / `PUT` / `POST` | `/api/v1/admin/rbac`, `/rbac/roles/{role}`, `/rbac/reset` | `role:manage` | Inspect & edit live DB-backed RBAC permission rules per role (protects locked admin core keys) or restore enum defaults |
-| `GET` / `POST` | `/api/v1/admin/orders/*` | `sale:view-any`, `order:manage`, `refund:process` | Inspect orders, verify manual transfers (`verify-manual`), process refunds (auto-revokes licenses), cancel `pending`/`processing` orders |
-| `GET` / `PUT` | `/api/v1/admin/payments` & `/payments/{driver}` | `payment:configure` | Configure AES-256 encrypted credentials (strict per-driver key allowlists) for Stripe, SSLCommerz, bKash, Nagad, Manual |
-| `GET` / `PATCH` / `DELETE` | `/api/v1/admin/inquiries/*` | `inquiry:manage` | Triage recruiter & architecture consulting inquiries |
-| `GET` / `PUT` | `/api/v1/admin/settings` | `settings:manage` | Manage branding, availability, CV mode (`uploaded`, `external` HTTPS-only, `resume`, `hidden`), commerce billing |
-| `POST` / `DELETE` | `/api/v1/admin/settings/cv` | `settings:manage` | Upload genuine `%PDF-` resume to private storage or revert to web Resume mode |
+| `GET` / `POST` | `/api/v1/admin/orders/*` | `sale:view-any`, `order:manage`, `refund:process` | Inspect orders, formula-safe CSV export (`/export`), verify manual transfers, process refunds with reason, cancel orders |
+| `GET` / `PUT` | `/api/v1/admin/payments` & `/payments/{driver}` | `payment:configure` | Configure AES-256 encrypted credentials, copy webhook/callback URLs, and clear stored secrets (`clear_secrets`) |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/admin/inquiries/*` | `inquiry:manage` | Searchable CRM inbox (`?q=`, `?type=`, `?status=`) with private `admin_notes` |
+| `GET` / `PUT` / `POST` / `DELETE` | `/api/v1/admin/settings`, `/settings/cv`, `/cache/flush` | `settings:manage` | Manage branding, availability, 4-mode CV manager, commerce billing, and public content/SEO/OG cache flush |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/admin/portfolio/*` | `settings:manage` | 100% DB-backed Dynamic Portfolio CMS (`profile`, `highlights`, `projects`, `experiences`, `capabilities`, `seo/{routeKey}`) |
+| `GET` / `PUT` / `POST` / `PATCH` | `/api/v1/admin/automation/*` | `settings:manage` | Configure Laravel AI SDK + Two-Way Telegram Bot + MCP, register/test webhook, inspect live handoff inbox, reply live |
+
+---
+
+## AI Project Concierge & Two-Way Telegram Handoff (`/api/v1/assistant/*`)
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/assistant/status` | Public | Public AI & Telegram capability readiness and engineer SLA |
+| `POST` | `/api/v1/assistant/conversations` | Public (`throttle:public-writes`) | Start a session and receive a one-time `X-Assistant-Token` |
+| `GET` | `/api/v1/assistant/conversations/{publicId}` | `X-Assistant-Token` | Fetch transcript or incrementally poll (`?after_id=`) live Telegram/Admin human replies |
+| `POST` | `/api/v1/assistant/conversations/{publicId}/messages` | `X-Assistant-Token` | Send visitor message to `ClientConciergeAgent` (with 5 DB-backed Laravel AI SDK Tools) or forward directly to Telegram |
+| `POST` | `/api/v1/assistant/conversations/{publicId}/handoff` | `X-Assistant-Token` | Explicit-consent (`consent: true`) escalation to Shamim's Telegram Bot + CRM `ContactInquiry` persistence |
+
+---
+
+## Model Context Protocol (MCP) Server (`/api/v1/mcp` & `php artisan mcp:serve`)
+
+- **HTTP JSON-RPC 2.0:** `POST /api/v1/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`)
+- **CLI Stdio Transport:** `php artisan mcp:serve` (supports `--as=<email>` for local operator RBAC tools)
+- **Public Tools:** `list_portfolio_profile`, `search_packages`, `search_articles`, `capture_project_brief`
+- **Admin RBAC Tools (Sanctum Bearer Required):** `admin_platform_metrics`, `admin_list_inquiries`
+
+---
+
+## Additional Workspace & Account Endpoints (v3.3.0)
+
+- `GET /api/v1/account/sessions` & `DELETE /api/v1/account/sessions/{sessionId}` — Inspect active database browser sessions and revoke other devices
+- `POST /api/v1/account/tokens` — Now accepts optional `expires_in_days` (`7`, `30`, `90`, `365`)
+- `POST /api/v1/dashboard/posts/{postId}/restore` — Restore soft-deleted article from Trash (`?status=trashed`)
+- `POST /api/v1/dashboard/comments/bulk` — Bulk `approve`, `reject`, or `delete` moderated comments
+- `PUT /api/v1/dashboard/{categories,tags,product-categories}/{id}` & `POST /api/v1/dashboard/taxonomy/recount` — Inline taxonomy editing and atomic count recalculation
 
 ---
 
 ## Non-API Server Endpoints
 
-- `GET /feed.xml`, `GET /sitemap.xml`, `GET /robots.txt` — SEO & syndication feeds
-- `GET /cv/download` — Tracked private PDF download (CSP `sandbox`) or verified HTTPS external redirect
+- `GET /feed.xml`, `GET /sitemap.xml`, `GET /robots.txt` — Enterprise SEO & syndication feeds
+- `GET /og/{type}/{slug}.png` — Cached 1200×630 PNG OpenGraph social preview cards (`Cross-Origin-Resource-Policy: cross-origin`)
+- `GET /cv/download` — Tracked private PDF download (CSP `sandbox`) or verified HTTPS external redirect (`?preview=1` bypasses counter for authenticated Admin previews)
+- `GET /orders` — Redirects `302` to `/dashboard/orders`
 - `GET /orders/{order}/invoice` & `/download` — Printable/downloadable HTML invoice (v3 editorial design)
 - `GET /downloads/{entitlement}` — Entitled private artifact download
 - `POST /webhooks/payments/{driver}` & `GET|POST /payments/callback/{driver}` — Cryptographically verified payment provider webhooks & callbacks
+- `POST /webhooks/telegram` — Secret-verified (`X-Telegram-Bot-Api-Secret-Token` + `admin_chat_id`) two-way Telegram Bot inbound webhook

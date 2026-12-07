@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Enums\AvailabilityStatus;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\SiteSettings;
+use App\Support\ContentCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -45,7 +47,7 @@ class SettingsController extends Controller
         ]);
     }
 
-    public function update(Request $request, SiteSettings $settings): JsonResponse
+    public function update(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -107,13 +109,19 @@ class SettingsController extends Controller
             'commerce.invoice_footer' => is_string($validated['invoice_footer'] ?? null) ? $validated['invoice_footer'] : '',
         ], 'commerce', $actor->id);
 
+        $audit->record($actor, 'settings.updated', 'SiteSettings', 'global', null, [
+            'brand_name' => $validated['brand_name'],
+            'cv_mode' => $validated['cv_mode'],
+            'currency' => strtoupper((string) $validated['currency']),
+        ], $request);
+
         return response()->json([
             'message' => 'Platform and portfolio settings saved.',
             'cv_action' => $settings->cvAction(),
         ]);
     }
 
-    public function uploadCv(Request $request, SiteSettings $settings): JsonResponse
+    public function uploadCv(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -152,6 +160,10 @@ class SettingsController extends Controller
             'cv.mode' => 'uploaded',
         ], 'cv', $actor->id);
 
+        $audit->record($actor, 'settings.cv_uploaded', 'SiteSettings', 'cv', null, [
+            'file_name' => $file->getClientOriginalName(),
+        ], $request);
+
         return response()->json([
             'message' => 'CV PDF uploaded and set as active download.',
             'cv_file_name' => $settings->cvFileName(),
@@ -159,7 +171,7 @@ class SettingsController extends Controller
         ], 201);
     }
 
-    public function deleteCv(Request $request, SiteSettings $settings): JsonResponse
+    public function deleteCv(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -174,9 +186,33 @@ class SettingsController extends Controller
             'cv.mode' => 'resume',
         ], 'cv', $actor->id);
 
+        $audit->record($actor, 'settings.cv_deleted', 'SiteSettings', 'cv', null, null, $request);
+
         return response()->json([
             'message' => 'Uploaded CV removed; reverted to web Resume mode.',
             'cv_action' => $settings->cvAction(),
+        ]);
+    }
+
+    public function flushCache(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        ContentCache::flush();
+        $settings->forgetMemo();
+
+        if (Storage::disk('local')->exists('og-cache')) {
+            Storage::disk('local')->deleteDirectory('og-cache');
+        }
+
+        $audit->record($actor, 'system.cache_flushed', 'ContentCache', (string) ContentCache::version(), null, [
+            'version' => ContentCache::version(),
+        ], $request);
+
+        return response()->json([
+            'message' => 'Public content, SEO, sitemap, and OG caches flushed cleanly.',
+            'cache_version' => ContentCache::version(),
         ]);
     }
 }

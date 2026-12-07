@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { ArrowRight, Briefcase, FileDown, MapPin, RefreshCcw } from 'lucide-react';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
@@ -7,6 +6,7 @@ import {
   Badge,
   Breadcrumbs,
   Button,
+  ButtonLink,
   SectionHeader,
   StatCard,
   StatGridSkeleton,
@@ -14,7 +14,7 @@ import {
 } from '@/design-system';
 
 export function AboutPage() {
-  useDocumentTitle('About & Experience');
+  useDocumentTitle('About & 15+ Years Engineering Leadership');
   const { data, loading, error, reload } = useResource<PortfolioPayload>('/portfolio');
 
   if (loading) {
@@ -39,14 +39,16 @@ export function AboutPage() {
     );
   }
 
-  const { author, experience, expertise, stats } = data;
+  const { author, experience, expertise, stats, principles = [] } = data;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6">
       <Breadcrumbs items={[{ label: 'Portfolio', to: '/' }, { label: 'About' }]} className="mb-8" />
 
       <div className="max-w-3xl">
-        <p className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">Engineering Profile</p>
+        <p className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">
+          Principal Engineering Profile · {author.years_of_experience}+ Years
+        </p>
         <h1 className="mt-2 text-4xl font-bold tracking-[-0.03em] text-[var(--text-primary)]">{author.name}</h1>
         <p className="mt-1.5 font-mono text-sm text-[var(--text-muted)]">
           {author.role} · <MapPin className="inline h-3.5 w-3.5" /> {author.location}
@@ -58,26 +60,19 @@ export function AboutPage() {
         </div>
         <div className="mt-7 flex flex-wrap gap-3">
           {author.cv_action.visible && author.cv_action.mode !== 'resume' && (
-            <a
-              href={author.cv_action.url}
-              target={author.cv_action.external ? '_blank' : undefined}
-              rel={author.cv_action.external ? 'noopener noreferrer' : undefined}
-            >
-              <Button variant="primary">
-                <FileDown className="h-4 w-4" /> {author.cv_action.label}
-              </Button>
-            </a>
+            <ButtonLink href={author.cv_action.url} external={author.cv_action.external} variant="primary">
+              <FileDown className="h-4 w-4" /> {author.cv_action.label}
+            </ButtonLink>
           )}
-          <Link to="/resume">
-            <Button variant={author.cv_action.visible && author.cv_action.mode !== 'resume' ? 'secondary' : 'primary'}>
-              View ATS Resume
-            </Button>
-          </Link>
-          <Link to="/#hire-me">
-            <Button variant="secondary">
-              Contact Directly <ArrowRight className="h-4 w-4" />
-            </Button>
-          </Link>
+          <ButtonLink
+            to="/resume"
+            variant={author.cv_action.visible && author.cv_action.mode !== 'resume' ? 'secondary' : 'primary'}
+          >
+            View ATS Resume
+          </ButtonLink>
+          <ButtonLink to="/#hire-me" variant="secondary">
+            Contact Directly <ArrowRight className="h-4 w-4" />
+          </ButtonLink>
         </div>
       </div>
 
@@ -87,6 +82,27 @@ export function AboutPage() {
         ))}
       </div>
 
+      {principles.length > 0 && (
+        <section className="mt-16">
+          <SectionHeader
+            eyebrow="Architectural Philosophy"
+            title="Engineering Principles"
+            description="Operating tenets developed over fifteen years of shipping revenue-critical PHP, Laravel, and TypeScript systems."
+          />
+          <div className="grid gap-4 md:grid-cols-3">
+            {principles.map((pr, idx) => (
+              <div key={pr.id} className="df-card p-5">
+                <span className="font-mono text-[11px] font-semibold text-[var(--accent)]">
+                  {pr.badge ?? `0${idx + 1}`}
+                </span>
+                <h3 className="mt-2 text-base font-bold text-[var(--text-primary)]">{pr.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{pr.summary}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="mt-16">
         <SectionHeader
           eyebrow="Career History"
@@ -95,7 +111,7 @@ export function AboutPage() {
         />
         <div className="relative space-y-6 before:absolute before:top-6 before:bottom-6 before:left-5 before:hidden before:w-px before:bg-[var(--border-hairline)] sm:before:block">
           {experience.map((exp) => (
-            <div key={exp.company} className="relative sm:pl-14">
+            <div key={exp.id ?? exp.company} className="relative sm:pl-14">
               <span
                 aria-hidden="true"
                 className="absolute top-6 left-[15px] hidden h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent)] sm:block"
@@ -140,7 +156,7 @@ export function AboutPage() {
         <SectionHeader eyebrow="Stack Depth" title="Focus Areas" />
         <div className="grid gap-4 md:grid-cols-2">
           {expertise.map((item) => (
-            <div key={item.title} className="df-card p-5">
+            <div key={item.id ?? item.title} className="df-card p-5">
               <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
               <h3 className="mt-1 font-semibold text-[var(--text-primary)]">{item.title}</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>

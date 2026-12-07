@@ -3,20 +3,26 @@
 namespace App\Http\Controllers\Portfolio;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Services\SiteSettings;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CvDownloadController extends Controller
 {
-    public function __invoke(SiteSettings $settings): StreamedResponse|RedirectResponse
+    public function __invoke(Request $request, SiteSettings $settings): StreamedResponse|RedirectResponse
     {
         $mode = $settings->cvMode();
 
         if ($mode === 'hidden') {
             abort(404);
         }
+
+        /** @var User|null $actor */
+        $actor = $request->user('web') ?? $request->user('sanctum');
+        $isAdminPreview = $request->boolean('preview') && $actor !== null && $actor->isAdmin();
 
         if ($mode === 'uploaded' && $settings->hasUploadedCv()) {
             $path = (string) $settings->cvFilePath();
@@ -31,7 +37,9 @@ class CvDownloadController extends Controller
                 $safeName .= '.pdf';
             }
 
-            $settings->incrementCvDownloads();
+            if (! $isAdminPreview) {
+                $settings->incrementCvDownloads();
+            }
 
             return Storage::disk('local')->download($path, $safeName, [
                 'Content-Type' => 'application/pdf',
@@ -45,7 +53,9 @@ class CvDownloadController extends Controller
             $url = $settings->cvExternalUrl();
 
             if ($url !== null && str_starts_with($url, 'https://')) {
-                $settings->incrementCvDownloads();
+                if (! $isAdminPreview) {
+                    $settings->incrementCvDownloads();
+                }
 
                 return redirect()->away($url);
             }

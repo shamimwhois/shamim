@@ -8,6 +8,7 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonLink,
   ConfirmDialog,
   CopyButton,
   EmptyState,
@@ -38,6 +39,9 @@ export function CartPage() {
   const { data: cart, loading, error, reload } = useResource<CartResponse>('/cart');
   const [busy, setBusy] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const [billingCompany, setBillingCompany] = useState('');
+  const [billingAddress, setBillingAddress] = useState('');
+  const [billingNotes, setBillingNotes] = useState('');
 
   useEffect(() => {
     if (cart) setCartCount(cart.summary.count);
@@ -86,7 +90,12 @@ export function CartPage() {
   const checkout = async (flow: 'cart' | 'pay_later') => {
     setBusy(true);
     try {
-      const res = await api.post<{ message: string; order: OrderRecord }>('/orders', { flow });
+      const res = await api.post<{ message: string; order: OrderRecord }>('/orders', {
+        flow,
+        billing_company: billingCompany.trim() || null,
+        billing_address: billingAddress.trim() || null,
+        notes: billingNotes.trim() || null,
+      });
       setCartCount(0);
       notify(res.message);
       navigate(`/checkout/${res.order.order_number}`);
@@ -109,9 +118,10 @@ export function CartPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
       <SectionHeader
+        as="h1"
         eyebrow="Commerce"
         title="Shopping Cart"
-        description="Review selected packages, move items to Saved for Later, or issue an official invoice."
+        description="Review selected packages, add optional B2B invoice billing details, or issue an official invoice."
         action={
           <div className="flex items-center gap-2">
             {cart.items.length > 0 && (
@@ -119,7 +129,7 @@ export function CartPage() {
                 <Trash2 className="h-3.5 w-3.5" /> Clear Cart
               </Button>
             )}
-            <Link to="/marketplace"><Button variant="secondary" size="sm">Continue Browsing</Button></Link>
+            <ButtonLink to="/marketplace" variant="secondary" size="sm">Continue Browsing</ButtonLink>
           </div>
         }
       />
@@ -128,7 +138,7 @@ export function CartPage() {
         <EmptyState
           title="Your cart is empty"
           description="Explore Laravel packages and starter kits in the Marketplace."
-          action={<Link to="/marketplace"><Button variant="primary">Browse Marketplace</Button></Link>}
+          action={<ButtonLink to="/marketplace" variant="primary">Browse Marketplace</ButtonLink>}
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
@@ -148,11 +158,40 @@ export function CartPage() {
                 </div>
               </div>
             ))}
+
+            <div className="df-card space-y-3 p-5">
+              <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Optional B2B Invoice Details
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  value={billingCompany}
+                  onChange={(e) => setBillingCompany(e.target.value)}
+                  placeholder="Company / Organization (optional)"
+                  aria-label="Billing company"
+                  className="df-input text-xs"
+                />
+                <input
+                  value={billingAddress}
+                  onChange={(e) => setBillingAddress(e.target.value)}
+                  placeholder="Billing Address / Tax Ref (optional)"
+                  aria-label="Billing address"
+                  className="df-input text-xs"
+                />
+              </div>
+              <input
+                value={billingNotes}
+                onChange={(e) => setBillingNotes(e.target.value)}
+                placeholder="PO Number or Invoice Note (optional)"
+                aria-label="Invoice note"
+                className="df-input text-xs"
+              />
+            </div>
           </div>
 
           <div className="lg:col-span-4">
             <div className="df-card space-y-4 p-6">
-              <h3 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Order Summary</h3>
+              <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Order Summary</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between text-[var(--text-secondary)]"><span>Subtotal ({cart.summary.count})</span><span className="font-mono">{cart.summary.formatted_subtotal}</span></div>
                 <div className="flex justify-between text-[var(--text-secondary)]"><span>Tax ({(cart.summary.tax_rate_bps / 100).toFixed(2)}%)</span><span className="font-mono">{cart.summary.formatted_tax}</span></div>
@@ -169,7 +208,7 @@ export function CartPage() {
 
       {cart.saved_items.length > 0 && (
         <div className="mt-10">
-          <h3 className="mb-3 text-base font-bold text-[var(--text-primary)]">Saved for Later</h3>
+          <h2 className="mb-3 text-base font-bold text-[var(--text-primary)]">Saved for Later</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {cart.saved_items.map((item) => (
               <div key={item.id} className="df-card flex items-center justify-between gap-3 p-4">
@@ -230,7 +269,7 @@ export function CheckoutPage() {
         <EmptyState
           title="Order not found"
           description="You do not have access to this order or it does not exist."
-          action={<Link to="/dashboard/orders"><Button variant="secondary">My Orders</Button></Link>}
+          action={<ButtonLink to="/dashboard/orders" variant="secondary">My Orders</ButtonLink>}
         />
       </div>
     );
@@ -283,18 +322,18 @@ export function CheckoutPage() {
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="font-mono text-xs uppercase text-[var(--accent)]">Order & Invoice</p>
+          <p className="font-mono text-xs uppercase text-[var(--accent)]">Order &amp; Invoice</p>
           <h1 className="mt-1 font-mono text-2xl font-bold text-[var(--text-primary)]">{order.order_number}</h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">Invoice {order.invoice_number} · Issued {formatDate(order.created_at)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={statusTone(order.status)}>{order.status_label}</Badge>
-          <a href={order.invoice_url} target="_blank" rel="noopener noreferrer">
-            <Button variant="secondary" size="sm"><FileText className="h-3.5 w-3.5" /> Printable Invoice</Button>
-          </a>
-          <a href={order.invoice_download_url}>
-            <Button variant="ghost" size="sm"><Download className="h-3.5 w-3.5" /> Download HTML</Button>
-          </a>
+          <ButtonLink href={order.invoice_url} external variant="secondary" size="sm">
+            <FileText className="h-3.5 w-3.5" /> Printable Invoice
+          </ButtonLink>
+          <ButtonLink href={order.invoice_download_url} variant="ghost" size="sm">
+            <Download className="h-3.5 w-3.5" /> Download HTML
+          </ButtonLink>
         </div>
       </div>
 
@@ -323,7 +362,7 @@ export function CheckoutPage() {
           {order.entitlements.length > 0 && (
             <div className="df-card p-6">
               <h2 className="mb-4 flex items-center gap-2 text-sm font-bold tracking-wide uppercase text-[var(--accent-ink)]">
-                <KeyRound className="h-4 w-4 text-[var(--accent)]" /> Issued Licenses & Downloads
+                <KeyRound className="h-4 w-4 text-[var(--accent)]" /> Issued Licenses &amp; Downloads
               </h2>
               <div className="space-y-3">
                 {order.entitlements.map((ent) => (
@@ -335,7 +374,9 @@ export function CheckoutPage() {
                     <div className="flex shrink-0 items-center gap-2">
                       <CopyButton text={ent.license_key} label="Key" />
                       {ent.status === 'active' ? (
-                        <a href={ent.download_url}><Button size="sm" variant="primary"><Download className="h-3.5 w-3.5" /> Download</Button></a>
+                        <ButtonLink href={ent.download_url} size="sm" variant="primary">
+                          <Download className="h-3.5 w-3.5" /> Download
+                        </ButtonLink>
                       ) : (
                         <Badge tone="danger">{ent.status}</Badge>
                       )}
@@ -355,7 +396,7 @@ export function CheckoutPage() {
                 <h2 className="text-base font-bold text-[var(--text-primary)]">Payment Settled</h2>
               </div>
               <p className="text-sm text-[var(--text-secondary)]">Paid on {formatDate(order.paid_at)}. Your licenses are active in My Orders.</p>
-              <Link to="/dashboard/orders" className="block pt-2"><Button variant="secondary" className="w-full">Go to My Orders</Button></Link>
+              <ButtonLink to="/dashboard/orders" variant="secondary" className="w-full">Go to My Orders</ButtonLink>
             </div>
           ) : order.is_payable ? (
             <div className="df-card space-y-5 p-6">
@@ -451,17 +492,22 @@ export function BuyerOrdersPage() {
   return (
     <div>
       <SectionHeader
+        as="h1"
         eyebrow="Buyer Portal"
         title="My Orders & Licenses"
         description="Download purchased artifacts, copy license keys, view invoices, or settle pay-later orders."
-        action={<Link to="/marketplace"><Button variant="secondary" size="sm"><Package className="h-3.5 w-3.5" /> Marketplace</Button></Link>}
+        action={
+          <ButtonLink to="/marketplace" variant="secondary" size="sm">
+            <Package className="h-3.5 w-3.5" /> Marketplace
+          </ButtonLink>
+        }
       />
 
       {orders.length === 0 ? (
         <EmptyState
           title="No orders yet"
           description="Packages you claim or purchase will appear here with instant license keys and invoices."
-          action={<Link to="/marketplace"><Button variant="primary">Browse Packages</Button></Link>}
+          action={<ButtonLink to="/marketplace" variant="primary">Browse Packages</ButtonLink>}
         />
       ) : (
         <>
@@ -481,9 +527,13 @@ export function BuyerOrdersPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <a href={order.invoice_url} target="_blank" rel="noopener noreferrer"><Button variant="secondary" size="sm">Invoice</Button></a>
-                    <a href={order.invoice_download_url}><Button variant="ghost" size="sm"><Download className="h-3.5 w-3.5" /></Button></a>
-                    {order.is_payable && <Link to={`/checkout/${order.order_number}`}><Button variant="primary" size="sm">Pay Now</Button></Link>}
+                    <ButtonLink href={order.invoice_url} external variant="secondary" size="sm">Invoice</ButtonLink>
+                    <ButtonLink href={order.invoice_download_url} variant="ghost" size="sm" ariaLabel={`Download invoice ${order.invoice_number}`}>
+                      <Download className="h-3.5 w-3.5" />
+                    </ButtonLink>
+                    {order.is_payable && (
+                      <ButtonLink to={`/checkout/${order.order_number}`} variant="primary" size="sm">Pay Now</ButtonLink>
+                    )}
                   </div>
                 </div>
 
@@ -498,7 +548,9 @@ export function BuyerOrdersPage() {
                         <div className="flex items-center gap-2">
                           <CopyButton text={ent.license_key} label="Key" />
                           {ent.status === 'active' ? (
-                            <a href={ent.download_url}><Button variant="secondary" size="sm"><Download className="h-3.5 w-3.5" /> Download</Button></a>
+                            <ButtonLink href={ent.download_url} variant="secondary" size="sm">
+                              <Download className="h-3.5 w-3.5" /> Download
+                            </ButtonLink>
                           ) : (
                             <Badge tone="danger">{ent.status}</Badge>
                           )}

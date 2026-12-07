@@ -1,13 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bot,
   Command,
   CreditCard,
   FileText,
   FolderTree,
   Inbox,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -22,13 +24,21 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
+import { api } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { Badge, Breadcrumbs, CommandPalette } from '@/design-system';
 import { useKeyboardShortcut } from '@/shared/hooks/useAsync';
+import type { WorkspaceBadges, WorkspaceOverviewPayload } from '@/types/api';
 
 interface NavGroup {
   heading: string;
-  items: Array<{ to: string; label: string; icon: React.ComponentType<{ className?: string }>; end?: boolean }>;
+  items: Array<{
+    to: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    end?: boolean;
+    badgeCount?: number;
+  }>;
 }
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -42,22 +52,50 @@ const ROUTE_LABELS: Record<string, string> = {
   '/seller/products': 'Packages & Review Queue',
   '/seller/products/new': 'Create Package',
   '/admin': 'Workspace Hub',
-  '/admin/users': 'Users & Permission Rules',
+  '/admin/portfolio': 'Portfolio & SEO CMS',
+  '/admin/automation': 'AI Concierge, Telegram & MCP',
+  '/admin/users': 'Users, RBAC & Audit Logs',
   '/admin/orders': 'Orders & Refunds',
   '/admin/payments': 'Payment Gateways',
   '/admin/inquiries': 'Hire Inquiries',
   '/admin/settings': 'Site & CV Manager',
-  '/settings': 'Profile & API Tokens',
+  '/settings': 'Profile, Sessions & API Tokens',
 };
 
 export function WorkspaceLayout() {
   const { user, site, theme, toggleTheme, hasPermission, hasAnyPermission, logout } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [badges, setBadges] = useState<WorkspaceBadges>({});
   const navigate = useNavigate();
   const location = useLocation();
 
   useKeyboardShortcut('k', () => setPaletteOpen((v) => !v), { metaOrCtrl: true });
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    api
+      .get<WorkspaceOverviewPayload>('/workspace/overview')
+      .then((res) => {
+        if (active && res.badges) setBadges(res.badges);
+      })
+      .catch(() => {
+        // Non-blocking badge telemetry
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, location.pathname]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sidebarOpen]);
 
   const breadcrumbs = useMemo(() => {
     const exact = ROUTE_LABELS[location.pathname];
@@ -101,7 +139,12 @@ export function WorkspaceLayout() {
     publishingItems.push({ to: '/dashboard/posts', label: 'Articles', icon: FileText });
   }
   if (hasPermission('comment:moderate')) {
-    publishingItems.push({ to: '/dashboard/comments', label: 'Moderation', icon: MessageSquare });
+    publishingItems.push({
+      to: '/dashboard/comments',
+      label: 'Moderation',
+      icon: MessageSquare,
+      badgeCount: badges.pending_comments,
+    });
   }
   if (hasPermission('taxonomy:manage')) {
     publishingItems.push({ to: '/dashboard/taxonomy', label: 'Taxonomy', icon: FolderTree });
@@ -116,10 +159,16 @@ export function WorkspaceLayout() {
       to: '/seller/products',
       label: hasAnyPermission('product:manage-any', 'product:review') ? 'Packages & Review' : 'My Packages',
       icon: Package,
+      badgeCount: badges.pending_review_products,
     });
   }
   if (hasPermission('sale:view-any')) {
-    commerceItems.push({ to: '/admin/orders', label: 'Orders & Refunds', icon: Receipt });
+    commerceItems.push({
+      to: '/admin/orders',
+      label: 'Orders & Refunds',
+      icon: Receipt,
+      badgeCount: badges.pending_manual_orders,
+    });
   }
   if (hasPermission('payment:configure')) {
     commerceItems.push({ to: '/admin/payments', label: 'Payment Gateways', icon: CreditCard });
@@ -129,17 +178,31 @@ export function WorkspaceLayout() {
   }
 
   const governanceItems: NavGroup['items'] = [];
+  if (hasPermission('settings:manage')) {
+    governanceItems.push({ to: '/admin/portfolio', label: 'Portfolio & SEO CMS', icon: Layers });
+    governanceItems.push({
+      to: '/admin/automation',
+      label: 'AI & Telegram',
+      icon: Bot,
+      badgeCount: badges.active_handoffs,
+    });
+  }
   if (hasAnyPermission('user:manage', 'role:manage')) {
     governanceItems.push({ to: '/admin/users', label: 'Users & Permissions', icon: ShieldCheck });
   }
   if (hasPermission('inquiry:manage')) {
-    governanceItems.push({ to: '/admin/inquiries', label: 'Hire Inquiries', icon: Inbox });
+    governanceItems.push({
+      to: '/admin/inquiries',
+      label: 'Hire Inquiries',
+      icon: Inbox,
+      badgeCount: badges.unread_inquiries,
+    });
   }
   if (hasPermission('settings:manage')) {
     governanceItems.push({ to: '/admin/settings', label: 'Site & CV Manager', icon: Settings });
   }
   if (governanceItems.length > 0) {
-    groups.push({ heading: 'Governance', items: governanceItems });
+    groups.push({ heading: 'Governance & Automation', items: governanceItems });
   }
 
   groups.push({
@@ -165,7 +228,7 @@ export function WorkspaceLayout() {
           type="button"
           onClick={() => setSidebarOpen(false)}
           aria-label="Close navigation menu"
-          className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] lg:hidden"
+          className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] lg:hidden"
         >
           <X className="h-4 w-4" />
         </button>
@@ -187,15 +250,22 @@ export function WorkspaceLayout() {
                     end={item.end}
                     onClick={() => setSidebarOpen(false)}
                     className={({ isActive }) =>
-                      `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                      `flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
                         isActive
                           ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                       }`
                     }
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
+                      <span className="rounded-full bg-[var(--amber-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--amber-ink)]">
+                        {item.badgeCount}
+                      </span>
+                    )}
                   </NavLink>
                 );
               })}
@@ -258,7 +328,7 @@ export function WorkspaceLayout() {
 
       {/* Mobile Drawer */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Workspace navigation">
           <div className="fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
           <aside className="relative z-10 w-68 max-w-[82vw] bg-[var(--bg-surface)] shadow-xl">
             {sidebarContent}
@@ -274,7 +344,8 @@ export function WorkspaceLayout() {
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open workspace menu"
-              className="inline-flex items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] lg:hidden"
+              aria-expanded={sidebarOpen}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] lg:hidden"
             >
               <Menu className="h-4 w-4" /> Menu
             </button>

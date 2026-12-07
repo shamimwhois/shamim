@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import {
   Command,
@@ -13,16 +13,19 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
-import { Button, CommandPalette } from '@/design-system';
+import { ButtonLink, CommandPalette } from '@/design-system';
+import { AiAssistantWidget } from '@/components/assistant/AiAssistantWidget';
 import { useKeyboardShortcut } from '@/shared/hooks/useAsync';
 
+/**
+ * Executive 5-link public navigation — uncluttered, balanced, and WCAG AA accessible.
+ */
 const navLinks = [
   { to: '/', label: 'Portfolio', end: true },
   { to: '/about', label: 'About' },
-  { to: '/resume', label: 'Resume' },
-  { to: '/blog', label: 'Blog' },
-  { to: '/social', label: 'Social' },
+  { to: '/blog', label: 'Writing' },
   { to: '/marketplace', label: 'Marketplace' },
+  { to: '/resume', label: 'Resume' },
 ];
 
 export function PublicLayout() {
@@ -32,9 +35,19 @@ export function PublicLayout() {
 
   useKeyboardShortcut('k', () => setPaletteOpen((open) => !open), { metaOrCtrl: true });
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen]);
+
   const brandMark = site?.brand_mark ?? 'shamim';
-  const brandName = site?.brand_name ?? 'DevFolio';
+  const brandName = site?.brand_name ?? 'Md. Shamim Hossain';
   const cv = site?.cv_action;
+  const showCart = Boolean(user) || cartCount > 0;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -45,7 +58,7 @@ export function PublicLayout() {
         Skip to content
       </a>
 
-      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-8">
             <Link to="/" className="flex items-center gap-2 font-mono text-sm font-semibold tracking-tight text-[var(--text-primary)]">
@@ -53,9 +66,6 @@ export function PublicLayout() {
                 <Terminal className="h-4 w-4" />
               </span>
               <span>{brandMark}</span>
-              <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)] sm:inline">
-                v3 · PHP {site?.php_version ?? '8.5'}
-              </span>
             </Link>
 
             <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
@@ -88,72 +98,59 @@ export function PublicLayout() {
               <Command className="h-3.5 w-3.5" />K
             </button>
 
-            {cv?.visible && (
-              cv.mode === 'resume' ? (
-                <Link
-                  to="/resume"
-                  className="hidden items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] lg:inline-flex"
-                >
-                  <FileDown className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  {cv.label}
-                </Link>
-              ) : (
-                <a
-                  href={cv.url}
-                  target={cv.external ? '_blank' : undefined}
-                  rel={cv.external ? 'noopener noreferrer' : undefined}
-                  className="hidden items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] lg:inline-flex"
-                >
-                  <FileDown className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  {cv.label}
-                </a>
-              )
+            {showCart && (
+              <Link
+                to="/cart"
+                aria-label={`Shopping cart${cartCount > 0 ? ` (${cartCount} items)` : ''}`}
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold text-white dark:text-slate-950">
+                    {cartCount}
+                  </span>
+                )}
+              </Link>
             )}
-
-            <Link
-              to="/cart"
-              aria-label="Shopping cart"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            >
-              <ShoppingCart className="h-4 w-4" />
-              {cartCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold text-white dark:text-slate-950">
-                  {cartCount}
-                </span>
-              )}
-            </Link>
 
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label="Toggle color theme"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
+            {cv?.visible && !user && (
+              cv.mode === 'resume' ? (
+                <ButtonLink to="/resume" size="sm" variant="primary" className="hidden lg:inline-flex">
+                  <FileDown className="h-3.5 w-3.5" /> {cv.label}
+                </ButtonLink>
+              ) : (
+                <ButtonLink href={cv.url} external={cv.external} size="sm" variant="primary" className="hidden lg:inline-flex">
+                  <FileDown className="h-3.5 w-3.5" /> {cv.label}
+                </ButtonLink>
+              )
+            )}
+
             {user ? (
-              <Link to={user.dashboard_path ?? '/dashboard'}>
-                <Button size="sm" variant="primary">
-                  <LayoutDashboard className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Workspace</span>
-                </Button>
-              </Link>
+              <ButtonLink to={user.dashboard_path ?? '/dashboard'} size="sm" variant="primary">
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Workspace</span>
+              </ButtonLink>
             ) : (
-              <div className="hidden items-center gap-2 sm:flex">
-                <Link to="/login">
-                  <Button size="sm" variant="ghost">Sign in</Button>
-                </Link>
-                <Link to="/register">
-                  <Button size="sm" variant="primary">Get started</Button>
-                </Link>
-              </div>
+              <ButtonLink to="/login" size="sm" variant="ghost" className="hidden sm:inline-flex">
+                Sign in
+              </ButtonLink>
             )}
 
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
-              aria-label="Toggle menu"
+              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-public-nav"
               className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] md:hidden"
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -162,7 +159,7 @@ export function PublicLayout() {
         </div>
 
         {mobileOpen && (
-          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 md:hidden">
+          <div id="mobile-public-nav" className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 md:hidden">
             <div className="flex flex-col gap-1">
               {navLinks.map((item) => (
                 <NavLink
@@ -204,12 +201,12 @@ export function PublicLayout() {
               )}
               {!user && (
                 <div className="mt-2 flex gap-2 border-t border-[var(--border-hairline)] pt-3">
-                  <Link to="/login" onClick={() => setMobileOpen(false)} className="flex-1">
-                    <Button variant="secondary" className="w-full">Sign in</Button>
-                  </Link>
-                  <Link to="/register" onClick={() => setMobileOpen(false)} className="flex-1">
-                    <Button variant="primary" className="w-full">Register</Button>
-                  </Link>
+                  <ButtonLink to="/login" onClick={() => setMobileOpen(false)} variant="secondary" className="flex-1">
+                    Sign in
+                  </ButtonLink>
+                  <ButtonLink to="/register" onClick={() => setMobileOpen(false)} variant="primary" className="flex-1">
+                    Register
+                  </ButtonLink>
                 </div>
               )}
             </div>
@@ -221,6 +218,7 @@ export function PublicLayout() {
         <Outlet />
       </main>
 
+      <AiAssistantWidget />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 
       <footer className="no-print mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -228,7 +226,7 @@ export function PublicLayout() {
           <div>
             <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">{brandName}</p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Laravel 13 JSON REST API · PHP {site?.php_version ?? '8.5'} · React 19 + TypeScript
+              Laravel 13 JSON REST API & MCP · PHP {site?.php_version ?? '8.5'} · React 19 + TypeScript
             </p>
           </div>
 

@@ -44,6 +44,10 @@ class UpdatePost
                         'title' => array_key_exists('title', $data) ? (string) $data['title'] : $post->title,
                         'body' => $body,
                         'excerpt' => $derived['excerpt'],
+                        'meta_title' => array_key_exists('meta_title', $data) ? $data['meta_title'] : $post->meta_title,
+                        'meta_description' => array_key_exists('meta_description', $data) ? $data['meta_description'] : $post->meta_description,
+                        'og_image_url' => array_key_exists('og_image_url', $data) ? $data['og_image_url'] : $post->og_image_url,
+                        'canonical_url' => array_key_exists('canonical_url', $data) ? $data['canonical_url'] : $post->canonical_url,
                     ]);
 
                     if (array_key_exists('slug', $data) && is_string($data['slug']) && trim($data['slug']) !== '') {
@@ -91,6 +95,10 @@ class UpdatePost
                                 PostStatus::Archived => $this->archivePost->handle($post),
                             };
                         }
+                    }
+
+                    if (array_key_exists('published_at', $data) && $post->status === PostStatus::Published && $data['published_at'] !== null) {
+                        $post->forceFill(['published_at' => $data['published_at']])->save();
                     }
 
                     return $post->refresh();

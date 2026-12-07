@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\ProductStatus;
 use App\Models\Post;
 use App\Models\Product;
 use App\Support\ContentCache;
@@ -28,16 +27,25 @@ class SitemapController extends Controller
 
             $products = Schema::hasTable('products')
                 ? Product::query()
-                    ->where('status', ProductStatus::Published)
+                    ->published()
                     ->orderByDesc('is_featured')
                     ->orderByDesc('updated_at')
                     ->select(['id', 'slug', 'is_featured', 'updated_at', 'published_at'])
                     ->get()
                 : collect();
 
+            $firstPost = $posts->first();
+            $firstProduct = $products->first();
+            $latestPost = $firstPost !== null ? ($firstPost->updated_at ?? $firstPost->published_at) : null;
+            $latestProduct = $firstProduct !== null ? ($firstProduct->updated_at ?? $firstProduct->published_at) : null;
+            $staticLastMod = $latestPost && $latestProduct
+                ? ($latestPost->greaterThan($latestProduct) ? $latestPost : $latestProduct)
+                : ($latestPost ?? $latestProduct);
+
             return view('sitemap', [
                 'posts' => $posts,
                 'products' => $products,
+                'staticLastMod' => $staticLastMod,
             ])->render();
         });
 

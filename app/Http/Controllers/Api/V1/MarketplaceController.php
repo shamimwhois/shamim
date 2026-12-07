@@ -27,6 +27,7 @@ class MarketplaceController extends Controller
 
         $query = Product::query()
             ->published()
+            ->cardColumns()
             ->with(['category', 'seller']);
 
         if ($search !== '') {
@@ -59,7 +60,7 @@ class MarketplaceController extends Controller
             ? $user->entitlements()->active()->pluck('product_id')->all()
             : [];
 
-        $categories = ContentCache::flexible('api.v1.marketplace.categories', 180, 900, function (): array {
+        $categories = ContentCache::flexible('api.v1.marketplace.categories', 180, 900, static function (): array {
             return ProductCategory::query()
                 ->orderBy('sort_order')
                 ->orderBy('name')
@@ -71,7 +72,7 @@ class MarketplaceController extends Controller
 
         return response()->json([
             'data' => collect($paginator->items())
-                ->map(fn (Product $product): array => ApiPresenter::product(
+                ->map(fn (Product $product): array => ApiPresenter::productSummary(
                     $product,
                     owned: in_array($product->id, $ownedIds, true),
                 ))

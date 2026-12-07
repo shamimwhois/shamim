@@ -31,11 +31,10 @@ class CommerceController extends Controller
 
         $items = CartItem::query()
             ->where('user_id', $user->id)
+            ->whereHas('product', fn ($q) => $q->published())
             ->with(['product.category', 'product.seller'])
             ->latest()
-            ->get()
-            ->filter(fn (CartItem $item): bool => $item->product->isPublished())
-            ->values();
+            ->get();
 
         $activeItems = $items->where('list_type', CartItem::LIST_CART)->values();
         $savedItems = $items->where('list_type', CartItem::LIST_SAVED)->values();
@@ -50,7 +49,7 @@ class CommerceController extends Controller
             'id' => $item->id,
             'product_id' => $item->product_id,
             'saved_for_later' => $item->list_type === CartItem::LIST_SAVED,
-            'product' => ApiPresenter::product($item->product),
+            'product' => ApiPresenter::productSummary($item->product),
         ];
 
         return response()->json([

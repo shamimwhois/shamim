@@ -1,12 +1,16 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\AuditLogController as AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\AutomationController as AdminAutomationController;
 use App\Http\Controllers\Api\V1\Admin\InquiryController as AdminInquiryController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\OverviewController as AdminOverviewController;
 use App\Http\Controllers\Api\V1\Admin\PaymentGatewayController as AdminPaymentGatewayController;
+use App\Http\Controllers\Api\V1\Admin\PortfolioCmsController as AdminPortfolioCmsController;
 use App\Http\Controllers\Api\V1\Admin\RbacController as AdminRbacController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Api\V1\AssistantController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BlogController;
 use App\Http\Controllers\Api\V1\BootstrapController;
@@ -15,6 +19,7 @@ use App\Http\Controllers\Api\V1\Dashboard\CommentModerationController;
 use App\Http\Controllers\Api\V1\Dashboard\PostController as DashboardPostController;
 use App\Http\Controllers\Api\V1\Dashboard\TaxonomyController;
 use App\Http\Controllers\Api\V1\MarketplaceController;
+use App\Http\Controllers\Api\V1\McpController;
 use App\Http\Controllers\Api\V1\PortfolioController;
 use App\Http\Controllers\Api\V1\SellerController;
 use App\Http\Controllers\Api\V1\WorkspaceOverviewController;
@@ -32,7 +37,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
     /*
     |--------------------------------------------------------------------------
-    | Public Portfolio, Social Hub, Blog & Marketplace
+    | Public Portfolio, Social Hub, Blog, Marketplace, AI Concierge & MCP
     |--------------------------------------------------------------------------
     */
     Route::get('/portfolio', [PortfolioController::class, 'show'])->name('api.v1.portfolio');
@@ -47,6 +52,25 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
     Route::get('/products', [MarketplaceController::class, 'index'])->name('api.v1.products.index');
     Route::get('/products/{product:slug}', [MarketplaceController::class, 'show'])->name('api.v1.products.show');
     Route::get('/gateways', [CommerceController::class, 'gateways'])->name('api.v1.gateways.index');
+
+    Route::prefix('assistant')->group(function (): void {
+        Route::get('/status', [AssistantController::class, 'status'])->name('api.v1.assistant.status');
+        Route::post('/conversations', [AssistantController::class, 'createConversation'])
+            ->middleware('throttle:public-writes')
+            ->name('api.v1.assistant.conversations.store');
+        Route::get('/conversations/{publicId}', [AssistantController::class, 'showConversation'])
+            ->name('api.v1.assistant.conversations.show');
+        Route::post('/conversations/{publicId}/messages', [AssistantController::class, 'sendMessage'])
+            ->middleware('throttle:public-writes')
+            ->name('api.v1.assistant.messages.store');
+        Route::post('/conversations/{publicId}/handoff', [AssistantController::class, 'approveHandoff'])
+            ->middleware('throttle:public-writes')
+            ->name('api.v1.assistant.handoff');
+    });
+
+    Route::post('/mcp', McpController::class)
+        ->middleware('throttle:api')
+        ->name('api.v1.mcp');
 
     /*
     |--------------------------------------------------------------------------
@@ -74,7 +98,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             ->middleware('throttle:public-writes')
             ->name('api.v1.posts.comments.store');
 
-        // Account Settings & Sanctum Personal Access Tokens
+        // Account Settings, Active Sessions & Sanctum Personal Access Tokens
         Route::prefix('account')->group(function (): void {
             Route::put('/profile', [AuthController::class, 'updateProfile'])->name('api.v1.account.profile');
             Route::put('/password', [AuthController::class, 'updatePassword'])->name('api.v1.account.password');
@@ -83,6 +107,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::delete('/tokens/{tokenId}', [AuthController::class, 'revokeToken'])
                 ->whereNumber('tokenId')
                 ->name('api.v1.account.tokens.destroy');
+            Route::get('/sessions', [AuthController::class, 'listSessions'])->name('api.v1.account.sessions.index');
+            Route::delete('/sessions/{sessionId}', [AuthController::class, 'revokeSession'])->name('api.v1.account.sessions.destroy');
             Route::delete('/', [AuthController::class, 'destroyAccount'])->name('api.v1.account.destroy');
         });
 
@@ -115,6 +141,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                 ->middleware('permission:post:publish')
                 ->name('api.v1.dashboard.posts.unpublish');
             Route::post('/posts/{post:id}/archive', [DashboardPostController::class, 'archive'])->name('api.v1.dashboard.posts.archive');
+            Route::post('/posts/{postId}/restore', [DashboardPostController::class, 'restore'])
+                ->whereNumber('postId')
+                ->name('api.v1.dashboard.posts.restore');
             Route::delete('/posts/{post:id}', [DashboardPostController::class, 'destroy'])->name('api.v1.dashboard.posts.destroy');
 
             Route::post('/editor/preview', [DashboardPostController::class, 'preview'])->name('api.v1.dashboard.editor.preview');
@@ -134,6 +163,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::middleware('permission:comment:moderate')->group(function (): void {
                 Route::get('/comments', [CommentModerationController::class, 'index'])->name('api.v1.dashboard.comments.index');
+                Route::post('/comments/bulk', [CommentModerationController::class, 'bulk'])->name('api.v1.dashboard.comments.bulk');
                 Route::post('/comments/{comment}/approve', [CommentModerationController::class, 'approve'])->name('api.v1.dashboard.comments.approve');
                 Route::post('/comments/{comment}/reject', [CommentModerationController::class, 'reject'])->name('api.v1.dashboard.comments.reject');
                 Route::delete('/comments/{comment}', [CommentModerationController::class, 'destroy'])->name('api.v1.dashboard.comments.destroy');
@@ -142,19 +172,25 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/taxonomy', [TaxonomyController::class, 'index'])->name('api.v1.dashboard.taxonomy.index');
             Route::middleware('permission:taxonomy:manage')->group(function (): void {
                 Route::post('/categories', [TaxonomyController::class, 'storeCategory'])->name('api.v1.dashboard.categories.store');
+                Route::put('/categories/{category:id}', [TaxonomyController::class, 'updateCategory'])->name('api.v1.dashboard.categories.update');
                 Route::delete('/categories/{category:id}', [TaxonomyController::class, 'destroyCategory'])->name('api.v1.dashboard.categories.destroy');
                 Route::post('/tags', [TaxonomyController::class, 'storeTag'])->name('api.v1.dashboard.tags.store');
+                Route::put('/tags/{tag:id}', [TaxonomyController::class, 'updateTag'])->name('api.v1.dashboard.tags.update');
                 Route::delete('/tags/{tag:id}', [TaxonomyController::class, 'destroyTag'])->name('api.v1.dashboard.tags.destroy');
                 Route::post('/product-categories', [TaxonomyController::class, 'storeProductCategory'])->name('api.v1.dashboard.product-categories.store');
+                Route::put('/product-categories/{productCategory:id}', [TaxonomyController::class, 'updateProductCategory'])->name('api.v1.dashboard.product-categories.update');
                 Route::delete('/product-categories/{productCategory:id}', [TaxonomyController::class, 'destroyProductCategory'])->name('api.v1.dashboard.product-categories.destroy');
+                Route::post('/taxonomy/recount', [TaxonomyController::class, 'recount'])->name('api.v1.dashboard.taxonomy.recount');
             });
         });
 
         // Unified Storefront Packages & Review Queue (Seller + Admin)
-        Route::prefix('seller')->middleware('permission:product:create')->group(function (): void {
+        Route::prefix('seller')->middleware('permission:product:create,product:manage-any,product:review')->group(function (): void {
             Route::get('/overview', [SellerController::class, 'overview'])->name('api.v1.seller.overview');
             Route::get('/products', [SellerController::class, 'products'])->name('api.v1.seller.products.index');
-            Route::post('/products', [SellerController::class, 'storeProduct'])->name('api.v1.seller.products.store');
+            Route::post('/products', [SellerController::class, 'storeProduct'])
+                ->middleware('permission:product:create')
+                ->name('api.v1.seller.products.store');
             Route::get('/products/{product:id}', [SellerController::class, 'showProduct'])->name('api.v1.seller.products.show');
             Route::post('/products/{product:id}', [SellerController::class, 'updateProduct'])->name('api.v1.seller.products.update');
             Route::put('/products/{product:id}', [SellerController::class, 'updateProduct']);
@@ -164,15 +200,20 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::delete('/products/{product:id}', [SellerController::class, 'destroyProduct'])->name('api.v1.seller.products.destroy');
         });
 
-        // Platform Governance & RBAC Rules Console
+        // Platform Governance, Dynamic Portfolio CMS & AI/Telegram/MCP Automation Console
         Route::prefix('admin')->middleware('permission:admin:access')->group(function (): void {
             Route::get('/overview', AdminOverviewController::class)->name('api.v1.admin.overview');
+            Route::get('/audit-logs', [AdminAuditLogController::class, 'index'])
+                ->middleware('permission:user:manage,role:manage,settings:manage')
+                ->name('api.v1.admin.audit-logs.index');
 
             Route::middleware('permission:user:manage')->group(function (): void {
                 Route::get('/users', [AdminUserController::class, 'index'])->name('api.v1.admin.users.index');
+                Route::post('/users', [AdminUserController::class, 'store'])->name('api.v1.admin.users.store');
                 Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole'])
                     ->middleware('permission:role:manage')
                     ->name('api.v1.admin.users.role');
+                Route::post('/users/{user}/suspend', [AdminUserController::class, 'toggleSuspend'])->name('api.v1.admin.users.suspend');
                 Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('api.v1.admin.users.destroy');
             });
 
@@ -184,6 +225,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::middleware('permission:sale:view-any')->group(function (): void {
                 Route::get('/orders', [AdminOrderController::class, 'index'])->name('api.v1.admin.orders.index');
+                Route::get('/orders/export', [AdminOrderController::class, 'exportCsv'])->name('api.v1.admin.orders.export');
                 Route::post('/orders/{order:order_number}/verify-manual', [AdminOrderController::class, 'verifyManual'])
                     ->middleware('permission:order:manage')
                     ->name('api.v1.admin.orders.verify');
@@ -211,6 +253,42 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                 Route::put('/settings', [AdminSettingsController::class, 'update'])->name('api.v1.admin.settings.update');
                 Route::post('/settings/cv', [AdminSettingsController::class, 'uploadCv'])->name('api.v1.admin.settings.cv.upload');
                 Route::delete('/settings/cv', [AdminSettingsController::class, 'deleteCv'])->name('api.v1.admin.settings.cv.delete');
+                Route::post('/cache/flush', [AdminSettingsController::class, 'flushCache'])->name('api.v1.admin.cache.flush');
+
+                // Dynamic Portfolio & SEO CMS
+                Route::prefix('portfolio')->group(function (): void {
+                    Route::get('/', [AdminPortfolioCmsController::class, 'index'])->name('api.v1.admin.portfolio.index');
+                    Route::put('/profile', [AdminPortfolioCmsController::class, 'updateProfile'])->name('api.v1.admin.portfolio.profile');
+
+                    Route::post('/highlights', [AdminPortfolioCmsController::class, 'storeHighlight'])->name('api.v1.admin.portfolio.highlights.store');
+                    Route::put('/highlights/{highlight}', [AdminPortfolioCmsController::class, 'updateHighlight'])->name('api.v1.admin.portfolio.highlights.update');
+                    Route::delete('/highlights/{highlight}', [AdminPortfolioCmsController::class, 'destroyHighlight'])->name('api.v1.admin.portfolio.highlights.destroy');
+
+                    Route::post('/projects', [AdminPortfolioCmsController::class, 'storeProject'])->name('api.v1.admin.portfolio.projects.store');
+                    Route::put('/projects/{project}', [AdminPortfolioCmsController::class, 'updateProject'])->name('api.v1.admin.portfolio.projects.update');
+                    Route::delete('/projects/{project}', [AdminPortfolioCmsController::class, 'destroyProject'])->name('api.v1.admin.portfolio.projects.destroy');
+
+                    Route::post('/experiences', [AdminPortfolioCmsController::class, 'storeExperience'])->name('api.v1.admin.portfolio.experiences.store');
+                    Route::put('/experiences/{experience}', [AdminPortfolioCmsController::class, 'updateExperience'])->name('api.v1.admin.portfolio.experiences.update');
+                    Route::delete('/experiences/{experience}', [AdminPortfolioCmsController::class, 'destroyExperience'])->name('api.v1.admin.portfolio.experiences.destroy');
+
+                    Route::post('/capabilities', [AdminPortfolioCmsController::class, 'storeCapability'])->name('api.v1.admin.portfolio.capabilities.store');
+                    Route::put('/capabilities/{capability}', [AdminPortfolioCmsController::class, 'updateCapability'])->name('api.v1.admin.portfolio.capabilities.update');
+                    Route::delete('/capabilities/{capability}', [AdminPortfolioCmsController::class, 'destroyCapability'])->name('api.v1.admin.portfolio.capabilities.destroy');
+
+                    Route::put('/seo/{routeKey}', [AdminPortfolioCmsController::class, 'updateSeoPage'])->name('api.v1.admin.portfolio.seo.update');
+                });
+
+                // AI Concierge, Telegram Bot & MCP Automation Console
+                Route::prefix('automation')->group(function (): void {
+                    Route::get('/', [AdminAutomationController::class, 'show'])->name('api.v1.admin.automation.show');
+                    Route::put('/config', [AdminAutomationController::class, 'updateConfig'])->name('api.v1.admin.automation.config');
+                    Route::post('/telegram/register-webhook', [AdminAutomationController::class, 'registerTelegramWebhook'])->name('api.v1.admin.automation.telegram.webhook');
+                    Route::post('/telegram/test', [AdminAutomationController::class, 'sendTelegramTest'])->name('api.v1.admin.automation.telegram.test');
+                    Route::get('/conversations', [AdminAutomationController::class, 'conversations'])->name('api.v1.admin.automation.conversations.index');
+                    Route::post('/conversations/{conversation:public_id}/reply', [AdminAutomationController::class, 'replyConversation'])->name('api.v1.admin.automation.conversations.reply');
+                    Route::patch('/conversations/{conversation:public_id}/status', [AdminAutomationController::class, 'updateConversationStatus'])->name('api.v1.admin.automation.conversations.status');
+                });
             });
         });
     });

@@ -4,9 +4,9 @@
      xmlns:content="http://purl.org/rss/1.0/modules/content/"
      xmlns:dc="http://purl.org/dc/elements/1.1/">
     <channel>
-        <title>{{ config('app.name') }} — Writing</title>
+        <title>{{ $brandName ?? config('app.name') }} — Writing</title>
         <link>{{ route('blog.index') }}</link>
-        <description>{{ config('portfolio.author.tagline') }}</description>
+        <description>{{ $tagline ?? config('portfolio.author.tagline') }}</description>
         <language>{{ str_replace('_', '-', app()->getLocale()) }}</language>
         <lastBuildDate>{{ now()->toRfc2822String() }}</lastBuildDate>
 

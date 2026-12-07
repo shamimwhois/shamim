@@ -50,14 +50,35 @@ export function useDebouncedValue<T>(value: T, delayMs = 250): T {
   return debounced;
 }
 
-export function useDocumentTitle(title: string) {
+export function usePageMeta(title: string, description?: string, brand = 'Md. Shamim Hossain') {
   useEffect(() => {
-    const previous = document.title;
-    document.title = title ? `${title} · DevFolio` : 'DevFolio';
+    const previousTitle = document.title;
+    const resolvedBrand = document.documentElement.dataset.brandName || brand;
+    document.title = title ? `${title} · ${resolvedBrand}` : resolvedBrand;
+
+    if (description) {
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'description';
+        document.head.appendChild(meta);
+      }
+      meta.content = description;
+    }
+
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonical && typeof window !== 'undefined') {
+      canonical.href = `${window.location.origin}${window.location.pathname}`;
+    }
+
     return () => {
-      document.title = previous;
+      document.title = previousTitle;
     };
-  }, [title]);
+  }, [title, description, brand]);
+}
+
+export function useDocumentTitle(title: string, description?: string) {
+  usePageMeta(title, description);
 }
 
 export function useKeyboardShortcut(key: string, onTrigger: () => void, opts: { metaOrCtrl?: boolean } = {}) {

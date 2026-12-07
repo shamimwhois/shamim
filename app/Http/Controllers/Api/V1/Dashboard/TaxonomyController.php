@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1\Dashboard;
 
+use App\Actions\Posts\SyncTaxonomyCounts;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Tag;
 use App\Support\ApiPresenter;
@@ -54,6 +56,34 @@ class TaxonomyController extends Controller
         ], 201);
     }
 
+    public function updateCategory(Request $request, Category $category): JsonResponse
+    {
+        /** @var array{name: string, description?: string|null} $validated */
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:80', Rule::unique(Category::class, 'name')->ignore($category->id)],
+            'description' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $slug = Str::slug($validated['name']);
+        if ($slug === '' || Category::query()->where('slug', $slug)->where('id', '!=', $category->id)->exists()) {
+            throw ValidationException::withMessages([
+                'name' => ['A category with an equivalent URL slug already exists.'],
+            ]);
+        }
+
+        $category->update([
+            'name' => trim($validated['name']),
+            'slug' => $slug,
+            'description' => $validated['description'] ?? null,
+        ]);
+        ContentCache::flush();
+
+        return response()->json([
+            'message' => 'Category updated.',
+            'category' => ApiPresenter::category($category->fresh() ?? $category),
+        ]);
+    }
+
     public function destroyCategory(Category $category): JsonResponse
     {
         $category->delete();
@@ -87,6 +117,32 @@ class TaxonomyController extends Controller
             'message' => 'Tag created.',
             'tag' => ApiPresenter::tag($tag),
         ], 201);
+    }
+
+    public function updateTag(Request $request, Tag $tag): JsonResponse
+    {
+        /** @var array{name: string} $validated */
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:60', Rule::unique(Tag::class, 'name')->ignore($tag->id)],
+        ]);
+
+        $slug = Str::slug($validated['name']);
+        if ($slug === '' || Tag::query()->where('slug', $slug)->where('id', '!=', $tag->id)->exists()) {
+            throw ValidationException::withMessages([
+                'name' => ['A tag with an equivalent URL slug already exists.'],
+            ]);
+        }
+
+        $tag->update([
+            'name' => trim($validated['name']),
+            'slug' => $slug,
+        ]);
+        ContentCache::flush();
+
+        return response()->json([
+            'message' => 'Tag updated.',
+            'tag' => ApiPresenter::tag($tag->fresh() ?? $tag),
+        ]);
     }
 
     public function destroyTag(Tag $tag): JsonResponse
@@ -126,11 +182,48 @@ class TaxonomyController extends Controller
         ], 201);
     }
 
+    public function updateProductCategory(Request $request, ProductCategory $productCategory): JsonResponse
+    {
+        /** @var array{name: string, description?: string|null} $validated */
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:80', Rule::unique(ProductCategory::class, 'name')->ignore($productCategory->id)],
+            'description' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $slug = Str::slug($validated['name']);
+        if ($slug === '' || ProductCategory::query()->where('slug', $slug)->where('id', '!=', $productCategory->id)->exists()) {
+            throw ValidationException::withMessages([
+                'name' => ['A marketplace category with an equivalent URL slug already exists.'],
+            ]);
+        }
+
+        $productCategory->update([
+            'name' => trim($validated['name']),
+            'slug' => $slug,
+            'description' => $validated['description'] ?? null,
+        ]);
+        ContentCache::flush();
+
+        return response()->json([
+            'message' => 'Marketplace category updated.',
+            'product_category' => ApiPresenter::productCategory($productCategory->fresh() ?? $productCategory),
+        ]);
+    }
+
     public function destroyProductCategory(ProductCategory $productCategory): JsonResponse
     {
         $productCategory->delete();
         ContentCache::flush();
 
         return response()->json(['message' => 'Marketplace category deleted.']);
+    }
+
+    public function recount(SyncTaxonomyCounts $sync): JsonResponse
+    {
+        $sync->handleAll();
+        Product::recountAllCategories();
+        ContentCache::flush();
+
+        return response()->json(['message' => 'Taxonomy counters synchronized.']);
     }
 }
