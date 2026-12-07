@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-07
+
+### Added
+
+- **Zero-Trust Standalone Telegram Admin Mini App (`/tg-admin`) & Dual-Transport Two-Way Bot Sync**:
+  - Built `App\Services\Telegram\TelegramMiniAppAuth` implementing Telegram's official WebApp `initData` HMAC-SHA256 signature verification (`WebAppData`, `hash_equals()`, `auth_date` 1-hour replay protection, and strict `user.id === telegram_admin_chat_id` owner identity lock) plus `AuthenticateTelegramMiniApp` middleware supporting Admin Sanctum session preview.
+  - Added mobile-first **Telegram Admin Mini App** (`resources/ts/pages/telegram/TelegramMiniAppPage.tsx` + `TelegramMiniAppController` under `/api/v1/telegram-mini-app/*`) with Telegram WebApp SDK hooks (`expand`, `BackButton`, `HapticFeedback`), 3-tab mobile navigation (`Inbox`, `AI Brain`, `Bot Status`), live reply composer + 1-tap quick replies, USD/BDT pricing cards, private client doc downloads, AI Brain Approve/Quarantine moderation, and 1-tap self-training.
+  - Added dual-transport Telegram update receiver: HTTPS signed push webhooks (`POST /webhooks/telegram`) in production + automatic 3-second lock-throttled `getUpdates` polling (`TelegramBotService::syncUpdatesIfPollingMode()`), on-demand `POST /api/v1/admin/automation/telegram/sync`, `POST /api/v1/admin/automation/telegram/setup-mini-app`, and CLI command `php artisan telegram:poll [--once]`.
+  - Added interactive Telegram inline keyboard buttons (`✅ Resolve`, `🤖 Resume AI`, `📋 Brief`, and `📱 Open Admin Mini App` on HTTPS) handled via `callback_query`, plus `/ai`, `/brief`, `/status`, `/help`, `/start` bot commands.
+- **Self-Learning & Data-Tuning AI Brain (`OWASP ASI06` Hardened), Private Client Document Upload & Dynamic USD/BDT Pricing**:
+  - Added schema (`2026_12_08_000001_create_ai_learning_and_attachment_tables.php`) and models (`AiKnowledgeEntry`, `AiLearningRun`, `AiAttachment`, plus `ai_messages.feedback`).
+  - Built `AiBrainSelfLearningService`, daily scheduled `php artisan ai:self-train` (`04:15`), `AiBrainPricingEngine` (itemized USD + BDT estimates, module/integration/platform/urgency multipliers, bounded `0.85x–1.35x` Admin calibration, immutable `$800` floor), `AiBrainAdaptiveConsultant`, and pure-PHP `AiDocumentParser` (`PDF`, `DOCX`, `TXT`, `MD`, images — zero `exec()`).
+  - Built Admin **Self-Learning & Tuning Studio** (`BrainLearningStudioTab.tsx`) with 5 KPI cards, manual tuning CRUD, Approve/Quarantine moderation, one-click `Train AI Brain Now`, and autonomous run audit history.
+  - Upgraded `<AiAssistantWidget />` with private document attachments (`POST /api/v1/assistant/conversations/{publicId}/attachments`, 5 docs max, stored on private `local` disk), live itemized USD/BDT pricing breakdown, 👍/👎 reinforcement voting, and proactive `3s`/`7s` live polling.
+- **Interactive Eurorack Signal Patch-Bay Studio & Website/Theme Builder Presets**:
+  - Built interactive hardware-synth Patch-Bay Showcase (`ArchitecturePatchBay.tsx`) featuring dot-matrix Dark/Light canvas, animated `SRC 00 · ALWAYS ON` oscilloscope, glowing multi-strand SVG cables with traveling signal beads, drag-a-jack rubber-band patching, click-a-cable pull/reconnect, `Ctrl/⌘ + wheel` zoom, bottom-left `MAP` minimap, single-line HUD with `? for keys`, and split dual-pane `OUT · MONITOR` with `FRAME IT` prompt bar, clickable device mockup, and live AST spec console.
+  - Shipped **Website & Theme Builder Studio** (`WebsiteBuilderPanel.tsx`) with 4 landing layout presets (`Patch-Bay Studio`, `Visual Portrait Hero`, `3D Blueprint Architect`, `Bento Command Matrix`) and 6 WCAG AA dual-axis color themes.
+- **Enterprise Admin Analytics, 12-Month Revenue Reports, Media Gallery & System Diagnostics**:
+  - Added 30-day interactive animated spline charts (`AdminCharts.tsx`), 4 order status pipeline tiles, multi-currency financial summaries, **12-Month Revenue Reports** (`AdminReportsPage.tsx`), **Media Gallery** (`AdminMediaPage.tsx`), **System Diagnostics & Cron Console**, and live **Announcement Banner** manager.
+  - Added **River AI** (`https://api.river.ai/v1`) OpenAI-compatible 9-model preset in `LlmProviderRegistryCard.tsx` and grounded `ClientConciergeAgent` with live DB packages, active gateways, and approved AI Brain memory.
+- **Automated Regression & Bug-Bounty Test Suites (`179 passed / 1,485 assertions`)**:
+  - Added `BugBountyHardeningTest`, `SelfLearningAndDocumentUploadTest`, `TelegramTwoWayAndMiniAppTest`, `AiBrainIntakeAndSupportTest`, `WebsiteBuilderPresetsTest`, and `EnterpriseAdminModulesTest`.
+
+### Security
+
+- **Zero-Trust File Upload Anti-Tampering (`SecureFileUploadGuard`)**: Enforced `finfo` magic-byte inspection, double-extension & null-byte blocking, pre-storage `getimagesize()` (`6000×6000` cap), PHP/HTML/SVG polyglot scanning, PDF active-script (`/JavaScript`, `/JS`, `/OpenAction`, `/Launch`, `/XFA`, `/EmbeddedFile`) blocking, ZIP/DOCX Zip-Slip (`..`, absolute paths) & Zip-Bomb blocking, and DOCX XXE (`<!DOCTYPE`/`<!ENTITY`) rejection across Assistant Docs, Seller Artifacts, Admin Media, and CV uploads.
+- **DNS-Resolving SSRF Guard (`SafeOutboundUrlValidator`)**: Blocks cloud metadata (`169.254.169.254`, `100.100.100.200`, `fd00:ec2::254`, `metadata.google.internal`), IPv6-mapped IPv4 (`::ffff:169.254.169.254`), decimal/hex/octal IPs, RFC1918, and DB/cache ports while explicitly allowing local Ollama/LM Studio/vLLM ports (`>= 1024`) on local inference drivers.
+- **OWASP LLM01 / ASI06 Prompt & Memory Poisoning Defense (`AiPromptSafetyGuard`)**: Strips zero-width/bidi obfuscation, neutralizes delimiter spoofing tags, quarantines high-risk prompt/pricing-poisoning docs and conversations, and scrubs PII & API keys before memory persistence.
+- **Scoped Mini App CSP & SEO Isolation**: `SecurityHeaders` permits Telegram WebApp iframe `frame-ancestors` and `telegram-web-app.js` strictly on `/tg-admin` (`noindex, nofollow` via `SeoResolver`), keeping strict `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every other route.
+
+### Fixed
+
+- Fixed swipe-reply routing on Telegram follow-up visitor messages by saving `telegram_message_id` on forwarded visitor messages and Admin web/Mini-App echoes, plus triple-redundant `HandleTelegramWebhook::resolveTargetConversation()` matching.
+- Fixed Admin private attachment downloads returning `401` on new-tab `noreferrer` navigation by switching to authenticated Sanctum/TMA blob downloads (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`).
+- Fixed `/dashboard` `SectionHeader` heading squishing and right-edge button clipping on narrow laptop/tablet viewports (`Primitives.tsx`, `UnifiedWorkspaceHub.tsx`, `WorkspaceLayout.tsx`) and mobile `390px` card alignment in `ArchitecturePatchBay.tsx`.
+- Polished Dark Mode studio portrait backdrop honoring native WebP alpha transparency (`HeroPortraitShowcase.tsx`).
+
 ## [3.3.2] - 2026-12-07
 
 ### Added

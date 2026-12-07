@@ -1,13 +1,15 @@
 openapi: 3.1.0
 info:
-  title: DevFolio v3 REST API & MCP Platform
-  version: 3.3.0
+  title: DevFolio v3 REST API, AI Brain, Telegram Mini App & MCP Platform
+  version: 3.8.0
   description: >
-    Complete JSON REST API & JSON-RPC 2.0 MCP Server powering the DevFolio v3 React 19 + TypeScript SPA,
-    100% database-driven Principal Portfolio CMS, Laravel AI SDK Client Concierge with explicit-consent
-    two-way Telegram Bot human handoff, and zero-simulation digital commerce platform.
-    Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token)
-    with a live database-backed RBAC Permission Rules engine (PermissionRegistry).
+    Complete JSON REST API & JSON-RPC 2.0 MCP Server powering the DevFolio v3.8 React 19 + TypeScript SPA,
+    100% database-driven Principal Portfolio CMS, Website & Theme Builder Studio, Self-Learning AI Brain
+    (OWASP ASI06 guarded) with zero-trust private client document uploads and dynamic USD/BDT pricing,
+    two-way Telegram Bot human handoff with standalone HMAC-SHA256 Telegram Admin Mini App (/tg-admin),
+    and zero-simulation digital commerce platform.
+    Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token),
+    Telegram WebApp HMAC-SHA256 initData (X-Telegram-Init-Data), and live RBAC Permission Rules (PermissionRegistry).
 servers:
   - url: /api/v1
     description: Relative v1 API base path
