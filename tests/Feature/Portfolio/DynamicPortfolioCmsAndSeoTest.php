@@ -24,7 +24,10 @@ test('PortfolioSeeder hydrates 15+ year Principal Architect dynamic tables and s
     expect($response->json('engineering_standards'))->toHaveCount(4);
     expect($response->json('principles'))->toHaveCount(4);
     expect($response->json('hiring_faq'))->toHaveCount(5);
-    expect($response->json('projects'))->toHaveCount(4);
+    expect($response->json('ecosystem'))->toHaveCount(8);
+    expect($response->json('projects'))->toHaveCount(12);
+    expect(collect($response->json('projects'))->pluck('repo_url')->all())
+        ->toContain('https://github.com/shamimwhois/storix', 'https://github.com/shamimwhois/auth', 'https://github.com/pkgmcp/breach-php');
     expect($response->json('experience'))->toHaveCount(4);
     expect($response->json('expertise'))->toHaveCount(6);
 });

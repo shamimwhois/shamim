@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, ExternalLink, Package, RefreshCcw, Rss } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, GitBranch, Package, RefreshCcw, Rss } from 'lucide-react';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
-import type { PostSummary, Product, SocialLink } from '@/types/api';
+import type { PortfolioHighlightItem, PostSummary, Product, SocialLink } from '@/types/api';
 import { Alert, Badge, Breadcrumbs, Button, CardGridSkeleton, formatDate } from '@/design-system';
 
 interface SocialPayload {
@@ -14,12 +14,13 @@ interface SocialPayload {
     links: Record<string, SocialLink>;
     feed_url: string;
   };
+  ecosystem?: PortfolioHighlightItem[];
   dispatches: PostSummary[];
   recent_releases: Product[];
 }
 
 export function SocialHubPage() {
-  useDocumentTitle('Social Hub & Dispatches');
+  useDocumentTitle('Social Hub & GitHub Ecosystem');
   const { data, loading, error, reload } = useResource<SocialPayload>('/social');
 
   if (loading) {
@@ -43,7 +44,7 @@ export function SocialHubPage() {
     );
   }
 
-  const { profile, dispatches, recent_releases } = data;
+  const { profile, ecosystem = [], dispatches, recent_releases } = data;
   const channels = Object.entries(profile.links);
 
   return (
@@ -107,32 +108,77 @@ export function SocialHubPage() {
           )}
         </aside>
 
-        <section className="space-y-4 lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-4">
-            <div>
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent)]">Dispatches</p>
-              <h2 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">Engineering Dispatches</h2>
+        <section className="space-y-8 lg:col-span-8">
+          {ecosystem.length > 0 && (
+            <div className="space-y-4">
+              <div className="border-b border-[var(--border-hairline)] pb-4">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent)]">Verified Network</p>
+                <h2 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                  GitHub Accounts &amp; Open-Source Ecosystem
+                </h2>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {ecosystem.map((item) => {
+                  const href = item.subtitle?.startsWith('http') ? item.subtitle : null;
+                  const inner = (
+                    <div className="df-card df-card-hover flex h-full min-w-0 flex-col justify-between overflow-hidden p-5">
+                      <div className="min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                            {item.badge ?? 'Account'}
+                          </span>
+                          {item.metric && <Badge tone="emerald" className="shrink-0">{item.metric}</Badge>}
+                        </div>
+                        <div className="mt-2 flex min-w-0 items-start justify-between gap-2">
+                          <h3 className="flex min-w-0 items-start gap-1.5 text-sm font-bold leading-snug text-[var(--text-primary)]">
+                            <GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                            <span className="break-words">{item.title}</span>
+                          </h3>
+                          {href && <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
+                        </div>
+                        <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
+                      </div>
+                    </div>
+                  );
+                  return href ? (
+                    <a key={item.id ?? item.title} href={href} target="_blank" rel="noopener noreferrer" className="block min-w-0">
+                      {inner}
+                    </a>
+                  ) : (
+                    <div key={item.id ?? item.title} className="min-w-0">{inner}</div>
+                  );
+                })}
+              </div>
             </div>
-            <a href={profile.feed_url} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-xs text-[var(--accent)] hover:border-[var(--accent)]">
-              <Rss className="h-3.5 w-3.5" /> Subscribe RSS
-            </a>
-          </div>
+          )}
 
-          {dispatches.map((post) => (
-            <Link key={post.id} to={`/blog/${post.slug}`} className="df-card df-card-hover group block p-6">
-              <div className="flex items-center justify-between gap-2 font-mono text-xs text-[var(--text-muted)]">
-                <span className="text-[var(--accent)]">{post.category?.name ?? 'Dispatch'}</span>
-                <span>{formatDate(post.published_at)} · {post.reading_time} min</span>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-4">
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent)]">Dispatches</p>
+                <h2 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">Engineering Dispatches</h2>
               </div>
-              <div className="mt-2 flex items-start justify-between gap-3">
-                <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">
-                  {post.title}
-                </h3>
-                <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--accent)]" />
-              </div>
-              {post.excerpt && <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{post.excerpt}</p>}
-            </Link>
-          ))}
+              <a href={profile.feed_url} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-xs text-[var(--accent)] hover:border-[var(--accent)]">
+                <Rss className="h-3.5 w-3.5" /> Subscribe RSS
+              </a>
+            </div>
+
+            {dispatches.map((post) => (
+              <Link key={post.id} to={`/blog/${post.slug}`} className="df-card df-card-hover group block p-6">
+                <div className="flex items-center justify-between gap-2 font-mono text-xs text-[var(--text-muted)]">
+                  <span className="text-[var(--accent)]">{post.category?.name ?? 'Dispatch'}</span>
+                  <span>{formatDate(post.published_at)} · {post.reading_time} min</span>
+                </div>
+                <div className="mt-2 flex items-start justify-between gap-3">
+                  <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">
+                    {post.title}
+                  </h3>
+                  <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--accent)]" />
+                </div>
+                {post.excerpt && <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{post.excerpt}</p>}
+              </Link>
+            ))}
+          </div>
         </section>
       </div>
     </div>

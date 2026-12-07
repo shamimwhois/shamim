@@ -63,6 +63,7 @@ class PortfolioController extends Controller
             'engineering_standards' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_STANDARD),
             'principles' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_PRINCIPLE),
             'hiring_faq' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_FAQ),
+            'ecosystem' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_ECOSYSTEM),
             'expertise' => $portfolio->formattedCapabilities(),
             'projects' => $portfolio->formattedProjects(),
             'experience' => $portfolio->formattedExperiences(),
@@ -111,6 +112,7 @@ class PortfolioController extends Controller
                 'links' => $author['links'],
                 'feed_url' => route('feed'),
             ],
+            'ecosystem' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_ECOSYSTEM),
             'dispatches' => $dispatches,
             'recent_releases' => $recentReleases,
         ]);

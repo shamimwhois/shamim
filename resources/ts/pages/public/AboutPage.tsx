@@ -1,6 +1,7 @@
 import { ArrowRight, Briefcase, FileDown, MapPin, RefreshCcw } from 'lucide-react';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
+import { EcosystemSection } from '@/components/portfolio/PortfolioSections';
 import {
   Alert,
   Badge,
@@ -39,7 +40,7 @@ export function AboutPage() {
     );
   }
 
-  const { author, experience, expertise, stats, principles = [] } = data;
+  const { author, experience, expertise, stats, principles = [], ecosystem = [] } = data;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6">
@@ -89,7 +90,7 @@ export function AboutPage() {
             title="Engineering Principles"
             description="Operating tenets developed over fifteen years of shipping revenue-critical PHP, Laravel, and TypeScript systems."
           />
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             {principles.map((pr, idx) => (
               <div key={pr.id} className="df-card p-5">
                 <span className="font-mono text-[11px] font-semibold text-[var(--accent)]">
@@ -101,6 +102,12 @@ export function AboutPage() {
             ))}
           </div>
         </section>
+      )}
+
+      {ecosystem.length > 0 && (
+        <div className="mt-16">
+          <EcosystemSection items={ecosystem} />
+        </div>
       )}
 
       <section className="mt-16">

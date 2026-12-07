@@ -62,6 +62,10 @@ class SearchPortfolioKnowledgeTool implements Tool
             $payload['faqs'] = $this->portfolio->formattedHighlights(PortfolioHighlight::KIND_FAQ);
         }
 
+        if ($section === 'all' || $section === 'ecosystem') {
+            $payload['ecosystem'] = $this->portfolio->formattedHighlights(PortfolioHighlight::KIND_ECOSYSTEM);
+        }
+
         return (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
@@ -72,7 +76,7 @@ class SearchPortfolioKnowledgeTool implements Tool
     {
         return [
             'section' => $schema->string()
-                ->enum(['all', 'why_hire', 'projects', 'experience', 'capabilities', 'faq'])
+                ->enum(['all', 'why_hire', 'projects', 'experience', 'capabilities', 'faq', 'ecosystem'])
                 ->description('Portfolio knowledge slice to retrieve.'),
         ];
     }

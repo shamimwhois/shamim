@@ -288,7 +288,7 @@ I write here because writing is how I test whether I actually understand a syste
         'links' => [
             'email' => [
                 'label' => 'Email',
-                'url' => env('PORTFOLIO_AUTHOR_EMAIL', 'mailto:hello@shamimwhois.dev'),
+                'url' => env('PORTFOLIO_AUTHOR_EMAIL', 'mailto:shamimstack@gmail.com'),
                 'handle' => null,
             ],
             'github' => [
@@ -298,7 +298,7 @@ I write here because writing is how I test whether I actually understand a syste
             ],
             'linkedin' => [
                 'label' => 'LinkedIn',
-                'url' => env('PORTFOLIO_AUTHOR_LINKEDIN', 'https://linkedin.com/in/shamimwhois'),
+                'url' => env('PORTFOLIO_AUTHOR_LINKEDIN', 'https://www.linkedin.com/in/shamimwhois'),
                 'handle' => null,
             ],
             'x' => [

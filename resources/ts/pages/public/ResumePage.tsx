@@ -115,13 +115,27 @@ export function ResumePage() {
 
           <section className="mt-8 border-t border-[var(--border-hairline)] pt-6">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-              Selected Architecture Impact
+              Selected Open-Source &amp; Production Systems
             </h2>
             <div className="mt-3 space-y-3">
-              {projects.map((p) => (
+              {(projects.filter((p) => p.is_featured !== false).length > 0
+                ? projects.filter((p) => p.is_featured !== false)
+                : projects
+              ).map((p) => (
                 <div key={p.id ?? p.name} className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
                   <div>
-                    <span className="font-semibold text-[var(--text-primary)]">{p.name}</span>
+                    {p.repo_url ? (
+                      <a
+                        href={p.repo_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-[var(--text-primary)] underline-offset-2 hover:text-[var(--accent)] hover:underline"
+                      >
+                        {p.name}
+                      </a>
+                    ) : (
+                      <span className="font-semibold text-[var(--text-primary)]">{p.name}</span>
+                    )}
                     <span className="text-sm text-[var(--text-secondary)]"> — {p.outcome}</span>
                   </div>
                   <Badge tone="emerald" className="shrink-0">{p.metric}</Badge>

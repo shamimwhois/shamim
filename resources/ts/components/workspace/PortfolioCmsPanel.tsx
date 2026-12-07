@@ -443,7 +443,7 @@ export function AdminPortfolioPage() {
               variant="primary"
               onClick={() =>
                 setEditingHighlight({
-                  kind: (highlightKindFilter === 'all' ? 'why_hire_me' : highlightKindFilter) as PortfolioHighlightItem['kind'],
+                  kind: (highlightKindFilter === 'all' ? 'why_hire' : highlightKindFilter) as PortfolioHighlightItem['kind'],
                   title: '',
                   summary: '',
                   badge: '',

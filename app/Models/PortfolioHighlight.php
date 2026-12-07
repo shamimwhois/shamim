@@ -51,6 +51,8 @@ class PortfolioHighlight extends Model
 
     public const string KIND_FAQ = 'faq';
 
+    public const string KIND_ECOSYSTEM = 'ecosystem';
+
     /** @var list<string> */
     public const array KINDS = [
         self::KIND_STAT,
@@ -59,6 +61,7 @@ class PortfolioHighlight extends Model
         self::KIND_IMPACT_STEP,
         self::KIND_PRINCIPLE,
         self::KIND_FAQ,
+        self::KIND_ECOSYSTEM,
     ];
 
     protected static function booted(): void

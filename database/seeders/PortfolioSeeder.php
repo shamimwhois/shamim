@@ -24,6 +24,7 @@ class PortfolioSeeder extends Seeder
     {
         $this->seedProfile();
         $this->seedHighlights();
+        $this->seedEcosystem();
         $this->seedExperiences();
         $this->seedProjects();
         $this->seedCapabilities();
@@ -32,7 +33,16 @@ class PortfolioSeeder extends Seeder
 
     private function seedProfile(): void
     {
-        if (PortfolioProfile::query()->exists()) {
+        $existing = PortfolioProfile::query()->first();
+
+        if ($existing !== null) {
+            if ($existing->email === 'hello@shamimwhois.dev') {
+                $existing->forceFill([
+                    'email' => 'shamimstack@gmail.com',
+                    'linkedin_url' => 'https://www.linkedin.com/in/shamimwhois',
+                ])->save();
+            }
+
             return;
         }
 
@@ -43,22 +53,22 @@ class PortfolioSeeder extends Seeder
             'tagline' => '15+ years architecting high-throughput Laravel platforms, resilient relational data models, and bank-grade payment & queue pipelines — building production systems engineering teams trust in year five.',
             'location' => (string) config('portfolio.author.location', 'Dhaka, Bangladesh'),
             'years_of_experience' => 15,
-            'bio' => 'Principal-level Laravel & PHP 8.5 systems architect with 15+ years of production engineering across distributed REST APIs, double-entry payment ledgers, PostgreSQL/MySQL query performance, and React/TypeScript interfaces. I specialize in the architectural backbone that keeps businesses fast and calm under load: explicit domain boundaries, reversible migrations, bounded queries, idempotent queues, and live RBAC security.',
-            'long_bio' => "Over the past 15+ years, I have architected, scaled, and rescued mission-critical web platforms across fintech ledgers, multi-tenant SaaS, digital marketplaces, and developer tooling — primarily across Laravel, PHP 8.5, PostgreSQL, MySQL, Redis, React, TypeScript, and containerized cloud infrastructure.\n\nMost of my leverage lives in the high-stakes layer between business velocity and system reliability: designing schemas that survive five years of product evolution, turning multi-hour batch jobs into sub-minute event-driven projections, eliminating recurring N+1 and queue-stall incidents before merge, and empowering teams with clear ADRs, PHPStan Level 7–9 pipelines, and zero-downtime deployments.\n\nI write technical architecture notes and build open-source packages because shipping real, verifiable engineering artifacts is the clearest proof of craft.",
+            'bio' => 'Principal-level Laravel & PHP 8.5 systems architect with 15+ years of production engineering across distributed REST APIs, multi-gateway payment engines, security & identity platforms, PostgreSQL/MySQL query performance, and React/TypeScript interfaces. Creator of Storix, ShamimStack Auth, BreachPHP, AssetShield, Laravel Local LLM SDK, and Zenith Framework.',
+            'long_bio' => "Over the past 15+ years, I have architected, scaled, and rescued mission-critical web platforms across fintech ledgers, multi-tenant SaaS, digital marketplaces, authentication & security libraries, and AI developer tooling — primarily across Laravel, PHP 8.5, PostgreSQL, MySQL, Redis, React, TypeScript, and containerized cloud infrastructure.\n\nAcross my public GitHub ecosystem (@shamimwhois, @shamimlaravel, @pkgmcp, @laravelgpt, @ZenithFramework, and @gsmui), I design and ship complete, test-verified open-source packages including Storix (unified resilient storage), ShamimStack Auth (enterprise identity), BreachPHP (HIBP k-Anonymity guard), AssetShield (signed Vite asset protection), Laravel Local LLM SDK (PHPStan Level 9 private AI), WwwPay/Hadi Payment, and the universal Laravel 13 multi-IDE agent skills suite.\n\nI write technical architecture notes and publish verifiable repositories because shipping real, tested engineering artifacts is the clearest proof of craft.",
             'work_preference' => 'Remote Worldwide / Advisory',
             'timezone' => 'UTC+6 (EU/UK & US East Overlap)',
             'response_sla' => 'Within 1 business day',
             'availability_status' => 'open',
             'availability_text' => 'Open to Principal / Staff Laravel Roles & Architecture Consulting',
-            'email' => str_replace('mailto:', '', (string) config('portfolio.author.links.email.url', 'hello@shamimwhois.dev')),
+            'email' => str_replace('mailto:', '', (string) config('portfolio.author.links.email.url', 'shamimstack@gmail.com')),
             'github_url' => (string) config('portfolio.author.links.github.url', 'https://github.com/shamimwhois'),
             'github_handle' => (string) config('portfolio.author.links.github.handle', 'shamimwhois'),
-            'linkedin_url' => (string) config('portfolio.author.links.linkedin.url', 'https://linkedin.com/in/shamimwhois'),
+            'linkedin_url' => (string) config('portfolio.author.links.linkedin.url', 'https://www.linkedin.com/in/shamimwhois'),
             'x_url' => (string) config('portfolio.author.links.x.url', 'https://x.com/shamimwhois'),
             'x_handle' => (string) config('portfolio.author.links.x.handle', '@shamimwhois'),
             'default_seo_title' => 'Shamim Hossain — Principal Laravel Architect & Systems Engineer (15+ Years)',
-            'default_seo_description' => 'Principal Laravel & PHP 8.5 systems architect with 15+ years designing high-throughput APIs, MySQL/PostgreSQL data models, real multi-gateway payment engines, and React/TypeScript platforms.',
-            'default_seo_keywords' => 'Principal Laravel Architect, Senior Laravel Developer, PHP 8.5, Laravel 13, Systems Architecture, Payment Gateway Engineering, PostgreSQL Performance, MySQL Optimization, React TypeScript, Staff Backend Engineer',
+            'default_seo_description' => 'Principal Laravel & PHP 8.5 systems architect with 15+ years designing high-throughput APIs, MySQL/PostgreSQL data models, real multi-gateway payment engines, security packages, and AI/MCP automation.',
+            'default_seo_keywords' => 'Principal Laravel Architect, Senior Laravel Developer, PHP 8.5, Laravel 13, Systems Architecture, Payment Gateway Engineering, Storix, BreachPHP, AssetShield, React TypeScript, MCP',
         ]);
     }
 
@@ -284,6 +294,94 @@ class PortfolioSeeder extends Seeder
         }
     }
 
+    private function seedEcosystem(): void
+    {
+        $entries = [
+            [
+                'badge' => 'GitHub · Primary',
+                'title' => '@shamimwhois',
+                'subtitle' => 'https://github.com/shamimwhois',
+                'metric' => '51 Public Repos',
+                'summary' => 'Main engineering identity hosting DevFolio v3, Storix, ShamimStack Auth, Laravel 13 Plugin (v5.0), Laravel Security Guard, StyleX Modern Auth, and GWT ADB/Fastboot.',
+                'details' => 'Verified primary GitHub profile with automated GitHub Actions profile CI and live API telemetry.',
+                'sort_order' => 1,
+            ],
+            [
+                'badge' => 'GitHub · Packages',
+                'title' => '@shamimlaravel',
+                'subtitle' => 'https://github.com/shamimlaravel',
+                'metric' => '38 Public Repos',
+                'summary' => 'Dedicated Laravel ecosystem organization for AssetShield, Laravel Local LLM SDK (PHPStan Lv 9), WwwPay (33+ gateways), TGSDK Telegram Storage, ServerTheme, and Laravel CMS Installer.',
+                'details' => 'Focused on reusable Composer packages, AI SDKs, and production Laravel middleware.',
+                'sort_order' => 2,
+            ],
+            [
+                'badge' => 'GitHub · Security & MCP',
+                'title' => '@pkgmcp',
+                'subtitle' => 'https://github.com/pkgmcp',
+                'metric' => '13 Public Repos',
+                'summary' => 'Home of BreachPHP (HIBP k-Anonymity guard), Hadi Payment (multi-gateway architecture), Android PHP SDK (pure-PHP ADB/Fastboot), and HADI-AGENT MCP orchestration.',
+                'details' => 'Security-first PHP 8.4+ libraries, protocol SDKs, and Model Context Protocol tooling.',
+                'sort_order' => 3,
+            ],
+            [
+                'badge' => 'GitHub · AI & Auth',
+                'title' => '@laravelgpt',
+                'subtitle' => 'https://github.com/laravelgpt',
+                'metric' => '144 Public Repos',
+                'summary' => 'AI automation, GhostAuth v2 (PSR-compliant PHP authentication), BD Payments, DhruFusion API integrations, multi-vendor auth kits, and developer labs.',
+                'details' => 'Cross-stack R&D hub covering Laravel, TypeScript, Python automation, and agent tooling.',
+                'sort_order' => 4,
+            ],
+            [
+                'badge' => 'PHP 8.5 Framework',
+                'title' => '@ZenithFramework',
+                'subtitle' => 'https://github.com/zenithframework/zenithframework',
+                'metric' => 'v3.0 Enterprise',
+                'summary' => 'Backend-first PHP 8.5+ web framework built from scratch featuring PHP 8.5 attribute routing, native Server-Sent Events (SSE), dynamic UI system, and enterprise security primitives.',
+                'details' => 'Web property: zenithframework.com · Open-source PHP framework & compiler exploration.',
+                'sort_order' => 5,
+            ],
+            [
+                'badge' => 'GitHub · SaaS & Licensing',
+                'title' => '@gsmui',
+                'subtitle' => 'https://github.com/gsmui',
+                'metric' => 'Quad-Lock SaaS',
+                'summary' => 'Maintains GSMSERVER Enterprise License Manager (Quad-Lock AES-256 Domain/IP/Bearer guard), Laravel 13 Fullstack MCP Server, and UI component systems.',
+                'details' => 'Software distribution, cryptographic license enforcement, and seller SaaS architecture.',
+                'sort_order' => 6,
+            ],
+            [
+                'badge' => 'Web Brand & Identity',
+                'title' => 'shamimstack.com & LinkedIn',
+                'subtitle' => 'https://www.shamimstack.com',
+                'metric' => 'Verified Brand',
+                'summary' => 'Official developer brand and production showcase (shamimstack.com / shamimhossain.dev) paired with verified professional profile at linkedin.com/in/shamimwhois and shamimstack@gmail.com.',
+                'details' => 'Canonical identity links across technical writing, open-source releases, and consulting.',
+                'sort_order' => 7,
+            ],
+            [
+                'badge' => 'OSS Security Contributions',
+                'title' => 'Heyosseus/sloppy PR #51 & dev-null.sh Audit',
+                'subtitle' => 'https://github.com/Heyosseus/sloppy/pull/51',
+                'metric' => 'Merged PR · White-Box Audit',
+                'summary' => 'Merged security hardening PR #51 into Heyosseus/sloppy (escaping generated config paths, directory hardening, git guards) and authored a full CVSS-scored white-box security remediation plan for dev-null.sh (#1197).',
+                'details' => 'Verified public upstream contributions to the wider Laravel and PHP security community.',
+                'sort_order' => 8,
+            ],
+        ];
+
+        foreach ($entries as $entry) {
+            PortfolioHighlight::query()->firstOrCreate(
+                [
+                    'kind' => PortfolioHighlight::KIND_ECOSYSTEM,
+                    'title' => $entry['title'],
+                ],
+                array_merge(['is_published' => true], $entry),
+            );
+        }
+    }
+
     private function seedExperiences(): void
     {
         if (PortfolioExperience::query()->exists()) {
@@ -388,68 +486,203 @@ class PortfolioSeeder extends Seeder
 
     private function seedProjects(): void
     {
-        if (PortfolioProject::query()->exists()) {
-            return;
-        }
+        // Retire legacy placeholder slugs on upgrades without touching any custom Admin projects.
+        PortfolioProject::query()
+            ->whereIn('slug', ['atlas-ledger', 'meridian-api-platform', 'queuelens-forge-cli'])
+            ->delete();
 
         $projects = [
             [
-                'name' => 'Atlas Ledger',
-                'slug' => 'atlas-ledger',
-                'role' => 'Principal Laravel Architect',
-                'metric' => '6h → 11m recon',
-                'scale' => 'Multi-currency settlement core',
-                'summary' => 'Double-entry accounting and multi-currency settlement engine powering high-volume marketplace payouts.',
-                'outcome' => 'Cut month-end financial reconciliation from 6 hours to 11 minutes by replacing fragile cron batches with an event-sourced, row-locked projection pipeline.',
-                'architecture_notes' => 'Append-only balanced journal tables in PostgreSQL, integer minor-unit arithmetic, serializable row-level locking via lockForUpdate(), cryptographic webhook idempotency keys, and deterministic projection replay commands.',
-                'stack' => ['Laravel 13', 'PHP 8.5', 'PostgreSQL', 'Redis', 'Horizon'],
+                'name' => 'DevFolio v3 — Commerce, CMS & AI Platform',
+                'slug' => 'devfolio-v3-commerce-ai',
+                'role' => 'Creator & Principal Architect',
+                'metric' => 'v3.3 · 148 Tests · 0 Sim',
+                'scale' => 'PHP 8.5 · Laravel 13 · React 19 · MCP',
+                'summary' => 'Decoupled Laravel 13 JSON REST API + React 19 TypeScript SPA featuring a 100% DB-driven Portfolio CMS, zero-simulation real payment engine (5 gateways), live RBAC rules, and autonomous AI + Telegram concierge.',
+                'outcome' => 'Production flagship verified across 148 Pest tests (1,088 assertions), Larastan Level 7 (0 errors), strict TypeScript, OpenAPI 3.1.0 (107 paths), and atomic zero-downtime GitHub Actions deployment.',
+                'architecture_notes' => 'Pure-array ContentCache safe for Laravel 13 serializable_classes=false, Sanctum SPA + expiring PAT auth, HMAC/RSA-2048 payment verification, Laravel AI SDK tool-calling agent with explicit-consent Telegram Bot webhooks, and JSON-RPC 2.0 MCP Server.',
+                'stack' => ['Laravel 13', 'PHP 8.5', 'React 19', 'TypeScript', 'Laravel AI SDK', 'MCP'],
+                'repo_url' => 'https://github.com/shamimwhois/shamim',
+                'live_url' => 'https://www.shamimstack.com',
                 'is_featured' => true,
                 'sort_order' => 1,
             ],
             [
-                'name' => 'Meridian API Platform',
-                'slug' => 'meridian-api-platform',
-                'role' => 'Backend Systems Architect',
-                'metric' => '840ms → 190ms p95',
-                'scale' => '60M+ requests / month',
-                'summary' => 'Versioned JSON REST API platform serving web, mobile, and partner integrations across three product teams.',
-                'outcome' => 'Slashed p95 latency by 77% and permanently eliminated timeout cascades by introducing CI query-budget enforcement and covering composite indexes.',
-                'architecture_notes' => 'Strict Eloquent eager-loading assertions in CI, composite covering indexes verified via EXPLAIN ANALYZE, OpenTelemetry distributed trace correlation, and dedicated webhook fan-out queues.',
-                'stack' => ['Laravel', 'MySQL 8', 'Sanctum', 'OpenTelemetry', 'Kubernetes'],
+                'name' => 'Storix — Unified Storage & Resilient Transfer Layer',
+                'slug' => 'storix-storage-transfer-layer',
+                'role' => 'Author & Lead Architect',
+                'metric' => '61 Src · 22 Test Suites',
+                'scale' => 'shamimstack/storix · Multipart & Recovery',
+                'summary' => 'API-first, provider-neutral file storage and resilient transfer engine for Laravel built around capability-aware replaceable drivers, streaming I/O, and large-file chunking.',
+                'outcome' => 'Delivers one consistent storage contract across E01–E08 milestones: persistence layer, local/pluggable drivers, verified multipart chunk transfers, idempotent resume, and automated recovery/retry pipelines.',
+                'architecture_notes' => 'Strict capability contracts, streaming checksum integrity verification, tenant-aware access boundaries, transfer state persistence, and GitHub Actions CI matrix verification.',
+                'stack' => ['PHP 8.4+', 'Laravel', 'Streaming I/O', 'Multipart Chunking', 'PHPUnit', 'GitHub Actions'],
+                'repo_url' => 'https://github.com/shamimwhois/storix',
+                'live_url' => 'https://shamimwhois.github.io/storix/',
                 'is_featured' => true,
                 'sort_order' => 2,
             ],
             [
-                'name' => 'DevFolio v3 Commerce & AI Core',
-                'slug' => 'devfolio-v3-commerce-ai',
-                'role' => 'Creator & Lead Architect',
-                'metric' => '0 Sim · 5 Real Gateways',
-                'scale' => 'Decoupled PHP 8.5 + React 19 + MCP',
-                'summary' => 'Production-grade decoupled Laravel 13 API, live DB-backed RBAC rules engine, zero-simulation real payment platform, and tool-calling Laravel AI SDK + Telegram concierge.',
-                'outcome' => 'Demonstrates live verifiable engineering craft: Larastan Level 7 (0 errors), strict TypeScript, AES-256 secret vaults, MCP JSON-RPC server, and atomic zero-downtime CI/CD.',
-                'architecture_notes' => '100% database-driven content models, Sanctum SPA + PAT auth, HMAC/RSA-2048 payment verification, Laravel AI SDK tool-calling agent with explicit Telegram handoff webhooks, and immutable governance audit logging.',
-                'stack' => ['Laravel 13', 'PHP 8.5', 'React 19', 'TypeScript', 'Laravel AI SDK', 'MCP'],
-                'repo_url' => 'https://github.com/shamimwhois/shamim',
+                'name' => 'ShamimStack Auth — Enterprise Laravel Identity Platform',
+                'slug' => 'shamimstack-auth-platform',
+                'role' => 'Creator & Security Architect',
+                'metric' => '89 Src · 29 Test Suites',
+                'scale' => 'shamimstack/auth · OAuth2 · SAML2 · WebAuthn',
+                'summary' => 'Modular, driver-based, configuration-first authentication and identity platform for Laravel 13+ unifying Fortify, Sanctum, and Socialite with enterprise MFA and real-time risk scoring.',
+                'outcome' => 'Consolidates Database, LDAP, OAuth2, SAML2, and OIDC identity drivers with TOTP/WebAuthn hardware keys, multi-channel OTP (Email, SMS, Telegram, WhatsApp), IP binding, and device fingerprinting.',
+                'architecture_notes' => 'Driver-based auth pipeline, configurable brute-force & risk scoring engine, Livewire 4 SFC integration, PHPStan strict static analysis, and automated CI test suite.',
+                'stack' => ['Laravel 13', 'PHP 8.4+', 'Sanctum', 'Socialite', 'SAML2 / OIDC', 'WebAuthn'],
+                'repo_url' => 'https://github.com/shamimwhois/auth',
+                'live_url' => null,
                 'is_featured' => true,
                 'sort_order' => 3,
             ],
             [
-                'name' => 'QueueLens & Forge CLI',
-                'slug' => 'queuelens-forge-cli',
+                'name' => 'Laravel 13 Plugin — Universal Multi-IDE Agent Skills Suite',
+                'slug' => 'laravel-13-plugin-agent-skills',
                 'role' => 'Author & Maintainer',
-                'metric' => '2 wks → <1 hr setup',
-                'scale' => 'Adopted across 12+ internal services',
-                'summary' => 'Developer platform CLI and Horizon queue observability exporter turning queue wait-time telemetry into Prometheus burn-rate SLO alerts.',
-                'outcome' => 'Compressed new-service scaffolding from two weeks of manual copy-paste to under an hour while achieving zero silent queue stalls across four product teams.',
-                'architecture_notes' => 'Symfony Console service generator shipping pre-wired PHPStan, Pint, Pest, Docker multi-stage builds, health checks, and bounded-cardinality Prometheus queue metrics.',
-                'stack' => ['PHP 8.5', 'Symfony Console', 'Prometheus', 'Redis Streams', 'GitHub Actions'],
+                'metric' => 'v5.0 · 36 Skills · 19 Guards',
+                'scale' => 'Cursor · Claude Code · Codex · Antigravity · 79+ Agents',
+                'summary' => 'Universal cross-IDE AI engineering skills and polyglot architecture package (npx skills add) standardizing Laravel 13, PHP 8.5/8.6, AI SDK 1.x, Inertia v3, Pest 4, Go, Rust, and Modern TypeScript.',
+                'outcome' => 'Ships 36 reusable engineering skills, 36 deep architecture guides, 30 coding rules, and a 19-point Laravel/PHP Security Guard validated across 4 automated GitHub Actions workflows.',
+                'architecture_notes' => 'Modular agent skill bundles, PreToolUse security scanner hooks covering OWASP Top 10 + IDOR/SSRF/Mass-Assignment, MySQL 8.4 online DDL patterns, and selective CLI installation.',
+                'stack' => ['Laravel 13', 'PHP 8.5/8.6', 'AI Agents', 'Security Guard', 'Pest 4', 'TypeScript'],
+                'repo_url' => 'https://github.com/shamimwhois/laravel-13-plugin',
+                'live_url' => 'https://github.com/shamimwhois/laravel-13-plugin#readme',
                 'is_featured' => true,
                 'sort_order' => 4,
+            ],
+            [
+                'name' => 'BreachPHP — HIBP k-Anonymity Password Breach Guard',
+                'slug' => 'breach-php-hibp-guard',
+                'role' => 'Creator & Security Engineer',
+                'metric' => '93 Src · 34 Test Suites',
+                'scale' => 'shamimstack/breach-php · Zero Plaintext Leakage',
+                'summary' => 'Enterprise PHP 8.4+ and Laravel 13+ password breach detection package leveraging the Have I Been Pwned (HIBP) k-Anonymity SHA-1 prefix protocol so raw passwords never leave the application server.',
+                'outcome' => 'Delivers framework-agnostic PSR-18 HTTP and PSR-16 cache integration, native Laravel validation rules, breach telemetry hooks, and 34 automated test suites with PHPStan + Pint gates.',
+                'architecture_notes' => '5-character SHA-1 prefix k-Anonymity lookup with constant-time suffix matching, pluggable cache TTLs, graceful network-failure fallbacks, and clean Composer package architecture.',
+                'stack' => ['PHP 8.4+', 'Laravel 13', 'PSR-18', 'HIBP k-Anonymity', 'PHPStan', 'PHPUnit'],
+                'repo_url' => 'https://github.com/pkgmcp/breach-php',
+                'live_url' => 'https://pkgmcp.github.io/breach-php/',
+                'is_featured' => true,
+                'sort_order' => 5,
+            ],
+            [
+                'name' => 'Laravel Local LLM SDK — Multi-Driver Private AI',
+                'slug' => 'laravel-local-llm-sdk',
+                'role' => 'Creator & AI Systems Engineer',
+                'metric' => 'PHPStan Lv 9 · 61 Src',
+                'scale' => 'laravel-local-llm/sdk · Failover-Ready Ollama',
+                'summary' => 'Modern, multi-driver, failover-ready local Large Language Model integration SDK for Laravel enabling privacy-preserving on-premise inference via Ollama and compatible local runtimes.',
+                'outcome' => 'Enforces PHPStan Level 9 maximum strictness across 61 source files and 13 test suites, giving Laravel teams resilient local AI routing with zero external data exfiltration.',
+                'architecture_notes' => 'Driver-based LLM manager with automatic health-checked failover chains, typed response DTOs, streaming support, Laravel Pint style enforcement, and GitHub Actions CI.',
+                'stack' => ['PHP 8.4+', 'Laravel 12+', 'Ollama', 'PHPStan Lv 9', 'Local AI', 'Driver Pattern'],
+                'repo_url' => 'https://github.com/shamimlaravel/Laravel-Local-LLM-SDK',
+                'live_url' => 'https://shamimlaravel.github.io/Laravel-Local-LLM-SDK/',
+                'is_featured' => true,
+                'sort_order' => 6,
+            ],
+            [
+                'name' => 'AssetShield — Laravel Signed Vite Asset Protection',
+                'slug' => 'asset-shield-laravel-vite',
+                'role' => 'Author & Security Architect',
+                'metric' => '39 Src · 26 Test Suites',
+                'scale' => 'shamimstack/asset-shield · Opaque Expiring URLs',
+                'summary' => 'Laravel-native asset protection layer for Vite-powered apps that moves compiled frontend bundles outside the public web root and serves them behind opaque, HMAC-signed, expiring URLs.',
+                'outcome' => 'Strips production source maps, protects proprietary frontend bundles behind short-lived signed routes, and provides vendor-safe JS obfuscation backed by 26 test suites.',
+                'architecture_notes' => 'Custom Vite build pipeline hooks, Laravel signed-route streaming controller with cache-control isolation, manifest remapping, and configurable per-asset TTL policies.',
+                'stack' => ['Laravel', 'PHP', 'Vite', 'HMAC Signed URLs', 'Frontend Security', 'PHPUnit'],
+                'repo_url' => 'https://github.com/shamimlaravel/AssetShield',
+                'live_url' => 'https://shamimlaravel.github.io/AssetShield/',
+                'is_featured' => false,
+                'sort_order' => 7,
+            ],
+            [
+                'name' => 'WwwPay — All-in-One Multi-Gateway Payment Engine',
+                'slug' => 'wwwpay-laravel-payment-engine',
+                'role' => 'Creator & Payments Architect',
+                'metric' => '33+ Gateways · 89 Tests · 4 CI',
+                'scale' => 'shamimstack/wwwpay · Global, Crypto & Regional MFS',
+                'summary' => 'Unified Laravel payment gateway package abstracting 33+ international, regional, and crypto payment providers (Stripe, PayPal, bKash, Nagad, SSLCommerz, Binance) behind one fluent contract.',
+                'outcome' => 'Verified across 86 source files, 17 test suites (89 passing tests), Dockerized dev environment, Postman collections, and 4 GitHub Actions workflows — complemented by Hadi Payment (139 src files) for 195-country gateway cataloging.',
+                'architecture_notes' => 'Unified initialize/process/verify/refund driver architecture, bcmath precision arithmetic, JWT & webhook verification adapters, and clean configuration-driven provider switching.',
+                'stack' => ['Laravel', 'PHP', 'Stripe', 'PayPal', 'bKash / Nagad', 'Docker', 'CI/CD'],
+                'repo_url' => 'https://github.com/shamimlaravel/wwwpay',
+                'live_url' => 'https://shamimlaravel.github.io/wwwpay/',
+                'is_featured' => false,
+                'sort_order' => 8,
+            ],
+            [
+                'name' => 'TGSDK — Laravel Telegram Hybrid Cloud Storage',
+                'slug' => 'tgsdk-telegram-hybrid-storage',
+                'role' => 'Creator & Distributed Systems Engineer',
+                'metric' => 'Flysystem · Redis · Pyrogram',
+                'scale' => 'shamimstack/tgsdk · Chunked Multi-Channel I/O',
+                'summary' => 'Custom Laravel Flysystem driver backed by Telegram channels with asynchronous Python (Pyrogram) upload workers over Redis queues, unlimited chunking beyond 2–4 GB limits, and streaming proxy downloads.',
+                'outcome' => 'Exposes standard Storage::disk("telegram") operations while supporting round-robin/capacity-aware channel rotation, multi-account session pooling, and optional CDN delivery.',
+                'architecture_notes' => 'League Flysystem adapter in PHP paired with an async MTProto Pyrogram worker via Redis queue bridges, ordered multipart chunk reassembly, and CI test suite.',
+                'stack' => ['Laravel', 'Flysystem', 'Redis Queue', 'Python', 'Pyrogram MTProto', 'Streaming'],
+                'repo_url' => 'https://github.com/shamimlaravel/tgsdk',
+                'live_url' => 'https://shamimlaravel.github.io/tgsdk/',
+                'is_featured' => false,
+                'sort_order' => 9,
+            ],
+            [
+                'name' => 'Zenith Framework v3 — Backend-First PHP 8.5 Framework',
+                'slug' => 'zenith-framework-v3-php85',
+                'role' => 'Founder & Core Architect',
+                'metric' => 'PHP 8.5+ · Native SSE · 15 Tests',
+                'scale' => 'zenithframework/framework · Custom Framework Core',
+                'summary' => 'Clean, modern, backend-first PHP 8.5+ web framework engineered from first principles with PHP 8.5 attribute routing, native Server-Sent Events (SSE) streaming, dynamic UI rendering, and strict security defaults.',
+                'outcome' => 'Demonstrates deep runtime mastery beyond framework consumption: custom HTTP kernel, attribute route compiler, SSE streaming primitives, CLI toolchain, SSR guide, and 15 test suites.',
+                'architecture_notes' => 'Zero heavy framework dependencies (ext-pdo, ext-openssl, ext-curl), inline PHP 8.5 attributes, real-time SSE without WebSocket broker overhead, and modular architecture documentation.',
+                'stack' => ['PHP 8.5+', 'Custom Framework', 'Native SSE', 'Attributes', 'SSR', 'PDO'],
+                'repo_url' => 'https://github.com/zenithframework/zenithframework',
+                'live_url' => 'https://zenithframework.com',
+                'is_featured' => false,
+                'sort_order' => 10,
+            ],
+            [
+                'name' => 'Android PHP SDK — Pure-PHP ADB & Fastboot Protocols',
+                'slug' => 'android-php-sdk-adb-fastboot',
+                'role' => 'Author & Systems Engineer',
+                'metric' => 'v1.0 · 170 Tests · Pure PHP',
+                'scale' => 'pkgmcp/android-php-sdk · Zero External Binaries',
+                'summary' => 'Complete pure-PHP 8.3+ implementation of Android Debug Bridge (ADB) and Fastboot wire protocols — porting adbkit and fastboot.js into strongly typed PHP packages with 89–95% test coverage.',
+                'outcome' => 'Shipped v1.0.0 with 27 test files (170 passing tests), dedicated adb-php and fastboot-php sub-packages, interactive demos, and full GitHub Pages protocol documentation.',
+                'architecture_notes' => 'Low-level binary packet framing, RSA device authentication, chunked sparse-image flashing protocol state machines, and pure-PHP stream sockets.',
+                'stack' => ['PHP 8.3+', 'ADB Protocol', 'Fastboot', 'Binary Framing', '170 Tests', 'Systems'],
+                'repo_url' => 'https://github.com/pkgmcp/android-php-sdk',
+                'live_url' => 'https://pkgmcp.github.io/android-php-sdk/',
+                'is_featured' => false,
+                'sort_order' => 11,
+            ],
+            [
+                'name' => 'StyleX + Livewire Modern Auth Suite',
+                'slug' => 'stylex-livewire-modern-auth',
+                'role' => 'Creator & Full-Stack Security Engineer',
+                'metric' => '84 Src · 32 Test Suites',
+                'scale' => 'Laravel 13 · Fortify · WebAuthn · StyleX',
+                'summary' => 'Production-grade Laravel 13 authentication showcase pairing Livewire, Laravel Fortify, and Meta StyleX atomic CSS with WebAuthn passkeys, TOTP MFA, OTP/magic links, pwned-password checks, RBAC, and IP whitelisting.',
+                'outcome' => 'Verified across 32 automated test suites covering social login (GitHub, Google, Facebook, Apple), per-event authentication audit trails, and role-based admin governance.',
+                'architecture_notes' => 'Atomic compile-time StyleX tokens, Fortify security pipeline extensions, WebAuthn ceremony verification, Socialite multi-provider adapters, and structured audit logging.',
+                'stack' => ['Laravel 13', 'Livewire', 'Fortify', 'WebAuthn Passkeys', 'StyleX', 'RBAC'],
+                'repo_url' => 'https://github.com/shamimwhois/stylexjs-with-livewire-modern-auth',
+                'live_url' => null,
+                'is_featured' => false,
+                'sort_order' => 12,
             ],
         ];
 
         foreach ($projects as $project) {
-            PortfolioProject::query()->create(array_merge(['is_published' => true], $project));
+            $record = PortfolioProject::query()->firstOrCreate(
+                ['slug' => $project['slug']],
+                array_merge(['is_published' => true], $project),
+            );
+
+            if ($record->slug === 'devfolio-v3-commerce-ai' && $record->live_url === null) {
+                $record->forceFill(['live_url' => $project['live_url'], 'sort_order' => 1])->save();
+            }
         }
     }
 

@@ -6,7 +6,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Code2,
+  ExternalLink,
   FileDown,
+  GitBranch,
   Globe,
   Mail,
   MapPin,
@@ -201,28 +204,61 @@ export function EngineeringStandardsSection({ items }: { items: PortfolioHighlig
 }
 
 export function CaseStudiesSection({ projects }: { projects: PortfolioPayload['projects'] }) {
+  const [view, setView] = useState<'featured' | 'all'>('featured');
   if (projects.length === 0) return null;
 
+  const featured = projects.filter((p) => p.is_featured !== false);
+  const hasMore = featured.length > 0 && featured.length < projects.length;
+  const visible = view === 'featured' && hasMore ? featured : projects;
+
   return (
-    <section className="border-t border-[var(--border-hairline)] py-16">
+    <section id="projects" className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
-        eyebrow="Selected Systems"
-        title="Production Architecture Case Studies"
-        description="Outcome first, mechanism second — real throughput, latency, payment integrity, and reliability engineering."
+        eyebrow="Verified GitHub Systems & Open Source"
+        title="Production Architecture & Shipped Repositories"
+        description="Complete, test-verified repositories across PHP 8.5, Laravel 13, security libraries, multi-gateway payments, AI SDKs, and systems tooling."
         action={
-          <ButtonLink to="/about" variant="secondary" size="sm">
-            Full Experience <ArrowRight className="h-3.5 w-3.5" />
-          </ButtonLink>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasMore && (
+              <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setView('featured')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 font-mono text-xs transition-colors ${
+                    view === 'featured'
+                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-ink)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Flagship ({featured.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView('all')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 font-mono text-xs transition-colors ${
+                    view === 'all'
+                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-ink)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  All Verified ({projects.length})
+                </button>
+              </div>
+            )}
+            <ButtonLink to="/about" variant="secondary" size="sm">
+              Full Experience <ArrowRight className="h-3.5 w-3.5" />
+            </ButtonLink>
+          </div>
         }
       />
       <div className="grid gap-6 md:grid-cols-2">
-        {projects.map((project, idx) => (
+        {visible.map((project, idx) => (
           <article key={project.id ?? project.name} className="df-card df-card-hover flex flex-col justify-between p-6 sm:p-7">
             <div>
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                    Case Study 0{idx + 1} · {project.scale}
+                    Project {String(idx + 1).padStart(2, '0')} · {project.scale}
                   </p>
                   <h3 className="mt-1 text-lg font-bold tracking-tight text-[var(--text-primary)]">{project.name}</h3>
                   <p className="mt-0.5 font-mono text-xs text-[var(--accent)]">{project.role}</p>
@@ -237,13 +273,101 @@ export function CaseStudiesSection({ projects }: { projects: PortfolioPayload['p
                 )}
               </div>
             </div>
-            <div className="mt-5 flex flex-wrap gap-1.5 border-t border-[var(--border-hairline)] pt-4">
-              {project.stack.map((tech) => (
-                <Badge key={tech}>{tech}</Badge>
-              ))}
+
+            <div className="mt-5 space-y-3 border-t border-[var(--border-hairline)] pt-4">
+              <div className="flex flex-wrap gap-1.5">
+                {project.stack.map((tech) => (
+                  <Badge key={tech}>{tech}</Badge>
+                ))}
+              </div>
+              {(project.repo_url || project.live_url) && (
+                <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-xs">
+                  {project.repo_url && (
+                    <a
+                      href={project.repo_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
+                    >
+                      <Code2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Source Code
+                      <ArrowUpRight className="h-3 w-3 opacity-70" />
+                    </a>
+                  )}
+                  {project.live_url && (
+                    <a
+                      href={project.live_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Live / Docs
+                      <ArrowUpRight className="h-3 w-3 opacity-70" />
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           </article>
         ))}
+      </div>
+    </section>
+  );
+}
+
+export function EcosystemSection({ items }: { items: PortfolioHighlightItem[] }) {
+  if (items.length === 0) return null;
+
+  return (
+    <section className="border-t border-[var(--border-hairline)] py-16">
+      <SectionHeader
+        eyebrow="Verified Accounts & Open Source"
+        title="GitHub Ecosystem & Upstream Contributions"
+        description="Active GitHub identities, package organizations, developer brands, and verified upstream security work across the PHP/Laravel community."
+        action={
+          <ButtonLink to="/social" variant="secondary" size="sm">
+            Social Hub <ArrowRight className="h-3.5 w-3.5" />
+          </ButtonLink>
+        }
+      />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {items.map((item) => {
+          const href = item.subtitle?.startsWith('http') ? item.subtitle : null;
+          const card = (
+            <div className="df-card df-card-hover flex h-full min-w-0 flex-col justify-between overflow-hidden p-5">
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    {item.badge ?? 'Account'}
+                  </span>
+                  {item.metric && <Badge tone="emerald" className="shrink-0">{item.metric}</Badge>}
+                </div>
+                <div className="mt-2.5 flex min-w-0 items-start justify-between gap-2">
+                  <h3 className="flex min-w-0 items-start gap-1.5 text-sm font-bold leading-snug text-[var(--text-primary)]">
+                    <GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <span className="break-words">{item.title}</span>
+                  </h3>
+                  {href && <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
+              </div>
+              {href && (
+                <p className="mt-3 truncate border-t border-[var(--border-hairline)] pt-2.5 font-mono text-[10px] text-[var(--accent)]">
+                  {href.replace(/^https?:\/\//, '')}
+                </p>
+              )}
+            </div>
+          );
+
+          return href ? (
+            <a key={item.id ?? item.title} href={href} target="_blank" rel="noopener noreferrer" className="block min-w-0">
+              {card}
+            </a>
+          ) : (
+            <div key={item.id ?? item.title} className="min-w-0">{card}</div>
+          );
+        })}
       </div>
     </section>
   );

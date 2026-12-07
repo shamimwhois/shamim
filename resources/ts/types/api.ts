@@ -305,7 +305,7 @@ export interface CartResponse {
 
 export interface PortfolioHighlightItem {
   id: number;
-  kind: 'why_hire_me' | 'impact_blueprint' | 'standard' | 'principle' | 'faq';
+  kind: 'stat' | 'why_hire' | 'why_hire_me' | 'impact_step' | 'impact_blueprint' | 'standard' | 'principle' | 'faq' | 'ecosystem';
   badge: string | null;
   title: string;
   label: string;
@@ -343,6 +343,7 @@ export interface PortfolioPayload {
   principles: PortfolioHighlightItem[];
   hiring_faq?: PortfolioHighlightItem[];
   faqs?: PortfolioHighlightItem[];
+  ecosystem?: PortfolioHighlightItem[];
   expertise: Array<{ id?: number; title: string; domain: string; description: string; icon: string; tags: string[] }>;
   projects: Array<{
     id?: number;
@@ -358,6 +359,7 @@ export interface PortfolioPayload {
     url: string | null;
     live_url?: string | null;
     repo_url?: string | null;
+    is_featured?: boolean;
   }>;
   experience: Array<{
     id?: number;

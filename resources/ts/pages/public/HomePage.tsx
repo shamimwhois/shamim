@@ -8,6 +8,7 @@ import { Alert, Button, CardGridSkeleton, Skeleton, StatGridSkeleton } from '@/d
 import {
   CapabilitiesSection,
   CaseStudiesSection,
+  EcosystemSection,
   EngineeringStandardsSection,
   FeaturedPackagesStrip,
   HeroSection,
@@ -75,6 +76,7 @@ export function HomePage() {
       <ImpactBlueprintSection items={data.impact_blueprint ?? []} />
       <EngineeringStandardsSection items={data.engineering_standards ?? []} />
       <CaseStudiesSection projects={data.projects ?? []} />
+      <EcosystemSection items={data.ecosystem ?? []} />
       <CapabilitiesSection expertise={data.expertise ?? []} />
       <FeaturedPackagesStrip products={data.featured_products ?? []} />
       <LatestArticlesStrip posts={data.featured_posts ?? []} />

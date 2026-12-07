@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-07
+
+### Added
+
+- **12 Verified Real GitHub Projects & 8 Ecosystem Accounts in `PortfolioSeeder`**:
+  - Audited all public repositories across `@shamimwhois`, `@shamimlaravel`, `@pkgmcp`, `@laravelgpt`, `@ZenithFramework`, and `@gsmui` and replaced legacy placeholder case studies with 12 complete, test-verified repositories (`DevFolio v3`, `Storix`, `ShamimStack Auth`, `Laravel 13 Plugin v5.0`, `BreachPHP`, `Laravel Local LLM SDK`, `AssetShield`, `WwwPay`, `TGSDK`, `Zenith Framework v3`, `Android PHP SDK`, and `StyleX + Livewire Modern Auth`).
+  - Added `PortfolioHighlight::KIND_ECOSYSTEM` (`ecosystem`) storing 8 verified GitHub accounts, official developer brand (`shamimstack.com`), and upstream open-source security contributions (`Heyosseus/sloppy` PR #51 & `dev-null.sh` white-box security assessment #1197), editable live in `/admin/portfolio` and exposed to both the AI Concierge and JSON-RPC 2.0 MCP Server.
+  - Upgraded `CaseStudiesSection` with a **Flagship (6) / All Verified (12)** filter toggle plus clickable **Source Code** and **Live / Docs** links, added `<EcosystemSection />` across `/`, `/about`, and `/social`, updated verified contacts (`shamimstack@gmail.com`, `www.linkedin.com/in/shamimwhois`), and added clickable GitHub repository links to `/resume`.
+
 ## [3.3.0] - 2026-12-07
 
 ### Added

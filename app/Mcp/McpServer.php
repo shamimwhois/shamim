@@ -82,7 +82,7 @@ class McpServer
                     'properties' => [
                         'section' => [
                             'type' => 'string',
-                            'enum' => ['all', 'why_hire', 'projects', 'experience', 'capabilities', 'faq'],
+                            'enum' => ['all', 'why_hire', 'projects', 'experience', 'capabilities', 'faq', 'ecosystem'],
                         ],
                     ],
                 ],
