@@ -42,7 +42,7 @@ return [
     |
     */
 
-    'default' => env('AI_PROVIDER', 'openai'),
+    'default' => env('AI_PROVIDER', 'gemini'),
     'default_for_images' => env('AI_IMAGE_PROVIDER', 'openai'),
     'default_for_audio' => 'openai',
     'default_for_transcription' => 'openai',

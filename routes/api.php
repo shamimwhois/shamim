@@ -279,10 +279,17 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                     Route::put('/seo/{routeKey}', [AdminPortfolioCmsController::class, 'updateSeoPage'])->name('api.v1.admin.portfolio.seo.update');
                 });
 
-                // AI Concierge, Telegram Bot & MCP Automation Console
+                // AI Concierge, Multi-LLM Registry, Telegram Bot & MCP Automation Console
                 Route::prefix('automation')->group(function (): void {
                     Route::get('/', [AdminAutomationController::class, 'show'])->name('api.v1.admin.automation.show');
                     Route::put('/config', [AdminAutomationController::class, 'updateConfig'])->name('api.v1.admin.automation.config');
+
+                    Route::post('/providers', [AdminAutomationController::class, 'storeProvider'])->name('api.v1.admin.automation.providers.store');
+                    Route::put('/providers/{provider}', [AdminAutomationController::class, 'updateProvider'])->name('api.v1.admin.automation.providers.update');
+                    Route::post('/providers/{provider}/default', [AdminAutomationController::class, 'setDefaultProvider'])->name('api.v1.admin.automation.providers.default');
+                    Route::post('/providers/{provider}/test', [AdminAutomationController::class, 'testProvider'])->name('api.v1.admin.automation.providers.test');
+                    Route::delete('/providers/{provider}', [AdminAutomationController::class, 'destroyProvider'])->name('api.v1.admin.automation.providers.destroy');
+
                     Route::post('/telegram/register-webhook', [AdminAutomationController::class, 'registerTelegramWebhook'])->name('api.v1.admin.automation.telegram.webhook');
                     Route::post('/telegram/test', [AdminAutomationController::class, 'sendTelegramTest'])->name('api.v1.admin.automation.telegram.test');
                     Route::get('/conversations', [AdminAutomationController::class, 'conversations'])->name('api.v1.admin.automation.conversations.index');

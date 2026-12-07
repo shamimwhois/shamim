@@ -161,6 +161,7 @@ if [ "$PHASE" = "activate" ]; then
   # Strictly idempotent core seeders (preserves live admin edits while hydrating new records)
   "$PHP_BIN" artisan db:seed --class=PaymentGatewaySeeder --force --no-interaction || true
   "$PHP_BIN" artisan db:seed --class=PortfolioSeeder --force --no-interaction || true
+  "$PHP_BIN" artisan db:seed --class=LlmProviderSeeder --force --no-interaction || true
 
   "$PHP_BIN" artisan config:clear || true
   "$PHP_BIN" artisan route:clear || true

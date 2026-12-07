@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-07
+
+### Added
+
+- **Multi-LLM Provider Registry — Built-In Defaults (Google DeepMind Gemini #1, OpenAI #2) + Unlimited Custom LLM Configuration**:
+  - Added `llm_providers` migration (`2026_12_07_000002_create_llm_providers_table.php`), `App\Models\LlmProvider` (AES-256 `encrypted` API keys & `encrypted:array` custom headers, hidden from JSON, pure-array `ContentCache` safe under `serializable_classes => false`), and idempotent `Database\Seeders\LlmProviderSeeder` preloading **Google DeepMind Gemini** (`gemini-2.5-flash` primary default), **OpenAI** (`gpt-4.1-mini` secondary default), **Anthropic Claude**, and **Ollama (Local / Private)** in strict zero-simulation state.
+  - Upgraded `AutomationSettings`, `ClientConciergeAgent` (`temperature()`, `maxTokens()`), `ProcessVisitorMessage`, and `EditorAiService` to dynamically resolve the active default built-in or custom LLM (`custom_<slug>` runtime config with `AiManager::forgetInstance()` live hot-swap, custom headers, and `models.text.default` for `openai-compatible` gateways) powering both the Client Concierge Agent and Post AI Co-Author.
+  - Added RBAC-protected Admin API endpoints (`POST /api/v1/admin/automation/providers`, `PUT /providers/{provider}`, `POST /providers/{provider}/default`, `POST /providers/{provider}/test`, `DELETE /providers/{provider}`) with SSRF cloud-metadata URL blocking, reserved-header blocking, built-in/active-default delete protection, zero-simulation activation checks, genuine live connectivity probe with latency telemetry, and immutable `AuditLog` entries.
+  - Built `resources/ts/components/workspace/LlmProviderRegistryCard.tsx` inside `/admin/automation` featuring built-in & custom provider cards, clickable model presets, one-click **Set Default**, **Test Live**, accessible **Add / Configure Custom LLM** modal with 8 starter templates (OpenAI-Compatible vLLM/LM Studio/LiteLLM, OpenRouter, Groq, DeepSeek, Mistral, xAI Grok, Custom Gemini, Custom OpenAI), and `<ConfirmDialog>` deletion.
+  - Added `tests/Feature/Ai/LlmProviderConfigurationTest.php` verifying default seeding, database cache safety, AES-256 encryption at rest, SSRF/header guards, default switching, runtime agent parameters, Editor AI activation, live connectivity probes, and RBAC.
+
+### Fixed
+
+- **Hostinger Two-Phase Auto-Deploy Hardening**: Split `deploy/hostinger-deploy.sh` into `prepare` (pre-swap) and `activate` (post-swap in the final live path) with PHP 8.5 CLI auto-detection and `HOSTINGER_PHP_BIN` support so `config:cache`, `view:cache`, `storage:link`, and idempotent core seeders (`PaymentGatewaySeeder`, `PortfolioSeeder`, `LlmProviderSeeder`) never bake `.incoming` paths.
+
 ## [3.3.1] - 2026-12-07
 
 ### Added

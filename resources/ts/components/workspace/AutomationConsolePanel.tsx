@@ -34,6 +34,7 @@ import type {
   McpToolDescriptor,
   PaginationMeta,
 } from '@/types/api';
+import { LlmProviderRegistryCard } from './LlmProviderRegistryCard';
 
 type AutomationTab = 'config' | 'inbox' | 'mcp';
 
@@ -48,11 +49,6 @@ export function AdminAutomationPage() {
 
   // Config form state
   const [aiEnabled, setAiEnabled] = useState(false);
-  const [aiProvider, setAiProvider] = useState('gemini');
-  const [aiModel, setAiModel] = useState('');
-  const [aiBaseUrl, setAiBaseUrl] = useState('');
-  const [aiApiKey, setAiApiKey] = useState('');
-  const [clearAiKey, setClearAiKey] = useState(false);
   const [aiPlaybook, setAiPlaybook] = useState('');
 
   const [tgEnabled, setTgEnabled] = useState(false);
@@ -78,9 +74,6 @@ export function AdminAutomationPage() {
   const syncForm = (cfg: AutomationConfigPayload) => {
     setConfig(cfg);
     setAiEnabled(cfg.ai_enabled);
-    setAiProvider(cfg.ai_provider);
-    setAiModel(cfg.ai_model ?? '');
-    setAiBaseUrl(cfg.ai_base_url ?? '');
     setAiPlaybook(cfg.ai_playbook ?? '');
     setTgEnabled(cfg.telegram_enabled);
     setTgBotUsername(cfg.telegram_bot_username ?? '');
@@ -136,11 +129,6 @@ export function AdminAutomationPage() {
     try {
       const res = await api.put<{ message: string; config: AutomationConfigPayload }>('/admin/automation/config', {
         ai_enabled: aiEnabled,
-        ai_provider: aiProvider,
-        ai_model: aiModel.trim() || null,
-        ai_base_url: aiBaseUrl.trim() || null,
-        ai_api_key: aiApiKey.trim() || null,
-        clear_ai_api_key: clearAiKey,
         ai_playbook: aiPlaybook.trim() || null,
         telegram_enabled: tgEnabled,
         telegram_bot_token: tgBotToken.trim() || null,
@@ -150,9 +138,7 @@ export function AdminAutomationPage() {
         mcp_public_enabled: mcpPublic,
       });
       syncForm(res.config);
-      setAiApiKey('');
       setTgBotToken('');
-      setClearAiKey(false);
       setClearTgToken(false);
       notify(res.message);
       await refreshBootstrap();
@@ -226,112 +212,74 @@ export function AdminAutomationPage() {
       <SectionHeader
         as="h1"
         eyebrow="Autonomous Client Operations"
-        title="AI Concierge, Telegram Bot & MCP Console"
-        description="Configure your Laravel AI SDK autonomous agent, explicit-consent two-way Telegram human handoff, live support inbox, and Model Context Protocol (MCP) tools."
+        title="AI Concierge, Multi-LLM Registry, Telegram Bot & MCP Console"
+        description="Manage Google DeepMind Gemini, OpenAI, and custom LLM providers with AES-256 encrypted keys, plus explicit-consent two-way Telegram human handoff and Model Context Protocol (MCP) tools."
       />
 
       <Tabs<AutomationTab>
         value={tab}
         onChange={setTab}
         items={[
-          { value: 'config', label: 'AI & Telegram Setup' },
+          { value: 'config', label: 'LLM & Telegram Setup', count: config.llm_providers?.length },
           { value: 'inbox', label: 'Live Handoff Inbox' },
           { value: 'mcp', label: 'MCP Server & Tools', count: mcpTools.length },
         ]}
       />
 
       {tab === 'config' && (
-        <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-6">
-          {/* Laravel AI SDK Card */}
-          <div className="df-card space-y-4 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
-              <div className="flex items-center gap-2.5">
-                <Bot className="h-5 w-5 text-[var(--accent)]" />
-                <div>
-                  <h2 className="text-base font-bold text-[var(--text-primary)]">Laravel AI SDK Client Concierge</h2>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Uses 5 live DB-backed <code className="font-mono">Laravel\Ai\Contracts\Tool</code> classes with zero-simulation guardrails.
+        <div className="space-y-6">
+          {/* Multi-LLM Provider Registry (Built-In Defaults: Google DeepMind Gemini, OpenAI + Custom LLMs) */}
+          <LlmProviderRegistryCard
+            config={config}
+            notify={notify}
+            onConfigUpdated={async (nextCfg) => {
+              syncForm(nextCfg);
+              await refreshBootstrap();
+            }}
+          />
+
+          <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-6">
+            {/* Laravel AI SDK Concierge Activation & Playbook Card */}
+            <div className="df-card space-y-4 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+                <div className="flex items-center gap-2.5">
+                  <Bot className="h-5 w-5 text-[var(--accent)]" />
+                  <div>
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">Laravel AI SDK Client Concierge</h2>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Active Default LLM:{' '}
+                      <strong className="text-[var(--text-primary)]">{config.ai_provider_name ?? config.ai_provider}</strong>{' '}
+                      (<code className="font-mono">{config.ai_model ?? config.ai_provider}</code>) · Uses 5 live DB-backed{' '}
+                      <code className="font-mono">Laravel\Ai\Contracts\Tool</code> classes.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Badge tone={config.ai_ready ? 'emerald' : 'amber'}>{config.ai_ready ? 'AI Live Ready' : 'Disabled'}</Badge>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={aiEnabled}
+                      onChange={(e) => setAiEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                    Enable AI Agent
+                  </label>
+                </div>
+              </div>
+
+              {config.ai_readiness_errors.length > 0 && (
+                <div className="rounded-lg border border-amber-500/30 bg-[var(--amber-soft)] p-3 text-xs text-[var(--amber-ink)]">
+                  <p className="mb-1 flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Required before activating AI Concierge (configure your active Default LLM above):
                   </p>
+                  <ul className="list-disc pl-4">
+                    {config.ai_readiness_errors.map((e, idx) => <li key={idx}>{e}</li>)}
+                  </ul>
                 </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <Badge tone={config.ai_ready ? 'emerald' : 'amber'}>{config.ai_ready ? 'AI Live Ready' : 'Disabled'}</Badge>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={aiEnabled}
-                    onChange={(e) => setAiEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[var(--accent)]"
-                  />
-                  Enable AI Agent
-                </label>
-              </div>
-            </div>
+              )}
 
-            {config.ai_readiness_errors.length > 0 && (
-              <div className="rounded-lg border border-amber-500/30 bg-[var(--amber-soft)] p-3 text-xs text-[var(--amber-ink)]">
-                <p className="mb-1 flex items-center gap-1.5 font-semibold">
-                  <AlertTriangle className="h-3.5 w-3.5" /> Required before activating AI Concierge:
-                </p>
-                <ul className="list-disc pl-4">
-                  {config.ai_readiness_errors.map((e, idx) => <li key={idx}>{e}</li>)}
-                </ul>
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">AI Provider</label>
-                <select value={aiProvider} onChange={(e) => setAiProvider(e.target.value)} className="df-input">
-                  {config.ai_providers.map((p) => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Model Override (optional)</label>
-                <input
-                  value={aiModel}
-                  onChange={(e) => setAiModel(e.target.value)}
-                  placeholder="e.g. gemini-2.5-flash, gpt-4o-mini, claude-sonnet-4"
-                  className="df-input font-mono text-xs"
-                />
-              </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
-                    <Lock className="h-3 w-3 text-[var(--accent)]" /> Provider API Key (AES-256)
-                  </label>
-                  <Badge tone={config.ai_has_api_key ? 'emerald' : 'neutral'}>
-                    {config.ai_has_api_key ? 'Stored (Encrypted)' : 'Not Set'}
-                  </Badge>
-                </div>
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={aiApiKey}
-                  onChange={(e) => setAiApiKey(e.target.value)}
-                  placeholder={config.ai_has_api_key ? '•••••••• (leave blank to keep stored key)' : 'Paste real API key...'}
-                  className="df-input font-mono text-xs"
-                />
-                {config.ai_has_api_key && (
-                  <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--danger-ink)]">
-                    <input type="checkbox" checked={clearAiKey} onChange={(e) => setClearAiKey(e.target.checked)} />
-                    Clear stored API key on save
-                  </label>
-                )}
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Base URL (Ollama / Custom Gateway)</label>
-                <input
-                  type="url"
-                  value={aiBaseUrl}
-                  onChange={(e) => setAiBaseUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:11434 (optional)"
-                  className="df-input font-mono text-xs"
-                />
-              </div>
-              <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                   Custom Engagement Playbook / Pricing Guardrails
                 </label>
@@ -344,7 +292,6 @@ export function AdminAutomationPage() {
                 />
               </div>
             </div>
-          </div>
 
           {/* Two-Way Telegram Bot Card */}
           <div className="df-card space-y-4 p-6">
@@ -460,7 +407,8 @@ export function AdminAutomationPage() {
               <Save className="h-4 w-4" /> Save Automation Config
             </Button>
           </div>
-        </form>
+          </form>
+        </div>
       )}
 
       {tab === 'inbox' && (

@@ -6,22 +6,45 @@ use App\Http\Controllers\Controller;
 use App\Mcp\McpServer;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\LlmProvider;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\AutomationSettings;
 use App\Services\SiteSettings;
 use App\Services\Telegram\TelegramBotService;
+use App\Support\ContentCache;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Laravel\Ai\AnonymousAgent;
 use Throwable;
 
 /**
- * Admin console for Laravel AI SDK Concierge, Two-Way Telegram Bot Handoff,
+ * Admin console for Multi-LLM Provider Registry (Google DeepMind Gemini, OpenAI
+ * & Custom LLMs), Laravel AI SDK Concierge, Two-Way Telegram Bot Handoff,
  * MCP Server inspection, and live human-support inbox replies.
  */
 class AutomationController extends Controller
 {
+    /** @var list<string> */
+    private const array BLOCKED_HOSTS = [
+        '169.254.169.254',
+        '169.254.170.2',
+        'metadata.google.internal',
+        'metadata.goog',
+        'fd00:ec2::254',
+    ];
+
+    /** @var list<string> */
+    private const array FORBIDDEN_HEADER_NAMES = [
+        'host',
+        'content-length',
+        'transfer-encoding',
+        'cookie',
+    ];
+
     public function show(
         Request $request,
         AutomationSettings $automation,
@@ -48,8 +71,8 @@ class AutomationController extends Controller
         $validated = $request->validate([
             'ai_enabled' => ['sometimes', 'boolean'],
             'ai_provider' => ['sometimes', 'string', Rule::in(AutomationSettings::AI_PROVIDERS)],
-            'ai_model' => ['nullable', 'string', 'max:120'],
-            'ai_base_url' => ['nullable', 'url', 'max:255'],
+            'ai_model' => ['nullable', 'string', 'max:140'],
+            'ai_base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule()],
             'ai_api_key' => ['nullable', 'string', 'max:512'],
             'clear_ai_api_key' => ['sometimes', 'boolean'],
             'ai_playbook' => ['nullable', 'string', 'max:3000'],
@@ -79,6 +102,26 @@ class AutomationController extends Controller
             $settings->set('automation.ai.playbook', $validated['ai_playbook'] ? trim((string) $validated['ai_playbook']) : null, 'automation', $actor->id);
         }
 
+        // Keep the active LlmProvider registry record in sync with quick-setup fields.
+        if (
+            array_key_exists('ai_provider', $validated)
+            || array_key_exists('ai_model', $validated)
+            || array_key_exists('ai_base_url', $validated)
+            || array_key_exists('ai_api_key', $validated)
+            || ! empty($validated['clear_ai_api_key'])
+        ) {
+            $automation->syncProviderFromLegacyConfig(
+                driver: array_key_exists('ai_provider', $validated) ? (string) $validated['ai_provider'] : null,
+                model: array_key_exists('ai_model', $validated) && is_string($validated['ai_model']) ? $validated['ai_model'] : null,
+                hasModelKey: array_key_exists('ai_model', $validated),
+                baseUrl: array_key_exists('ai_base_url', $validated) && is_string($validated['ai_base_url']) ? $validated['ai_base_url'] : null,
+                hasBaseUrlKey: array_key_exists('ai_base_url', $validated),
+                apiKey: ! empty($validated['ai_api_key']) ? (string) $validated['ai_api_key'] : null,
+                clearApiKey: ! empty($validated['clear_ai_api_key']),
+                aiEnabled: array_key_exists('ai_enabled', $validated) ? (bool) $validated['ai_enabled'] : null,
+            );
+        }
+
         if (! empty($validated['clear_telegram_bot_token'])) {
             $settings->set('automation.telegram.bot_token', null, 'automation', $actor->id);
         } elseif (! empty($validated['telegram_bot_token'])) {
@@ -103,6 +146,13 @@ class AutomationController extends Controller
                 ], 422);
             }
             $settings->set('automation.ai.enabled', $validated['ai_enabled'] ? '1' : '0', 'automation', $actor->id);
+            if ($validated['ai_enabled']) {
+                $default = $automation->defaultProvider();
+                if ($default instanceof LlmProvider && ! $default->is_active) {
+                    LlmProvider::query()->whereKey($default->id)->update(['is_active' => true]);
+                    ContentCache::flush();
+                }
+            }
         }
 
         if (array_key_exists('telegram_enabled', $validated)) {
@@ -118,6 +168,7 @@ class AutomationController extends Controller
         $audit->record($actor, 'automation.config_updated', 'AutomationSettings', 'global', null, [
             'ai_enabled' => $automation->aiEnabled(),
             'ai_provider' => $automation->aiProvider(),
+            'ai_provider_name' => $automation->aiProviderName(),
             'telegram_enabled' => $automation->telegramEnabled(),
             'mcp_public_enabled' => $automation->mcpPublicEnabled(),
         ], $request);
@@ -126,6 +177,465 @@ class AutomationController extends Controller
             'message' => 'AI, Telegram & MCP configuration updated.',
             'config' => $automation->adminPayload(),
         ]);
+    }
+
+    public function storeProvider(
+        Request $request,
+        SiteSettings $settings,
+        AutomationSettings $automation,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        // Ensure built-in defaults exist before appending custom LLM profiles.
+        $automation->providers();
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'driver' => ['required', 'string', Rule::in(LlmProvider::DRIVERS)],
+            'model' => ['required', 'string', 'max:140'],
+            'recommended_models' => ['nullable', 'array', 'max:12'],
+            'recommended_models.*' => ['string', 'max:140'],
+            'base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule()],
+            'api_key' => ['nullable', 'string', 'max:512'],
+            'requires_api_key' => ['sometimes', 'boolean'],
+            'temperature' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'max_tokens' => ['nullable', 'integer', 'min:64', 'max:128000'],
+            'timeout_seconds' => ['nullable', 'integer', 'min:5', 'max:180'],
+            'extra_headers' => ['nullable', 'array', 'max:10', $this->safeHeadersRule()],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_default' => ['sometimes', 'boolean'],
+        ]);
+
+        $driver = (string) $validated['driver'];
+        $requiresKey = array_key_exists('requires_api_key', $validated)
+            ? (bool) $validated['requires_api_key']
+            : $driver !== 'ollama';
+
+        $recommended = $this->normalizeRecommendedModels($validated['recommended_models'] ?? [], (string) $validated['model']);
+        $extraHeaders = $this->sanitizeHeaders($validated['extra_headers'] ?? null);
+
+        $candidate = new LlmProvider([
+            'slug' => LlmProvider::generateUniqueSlug((string) $validated['name']),
+            'name' => trim((string) $validated['name']),
+            'driver' => $driver,
+            'model' => trim((string) $validated['model']),
+            'recommended_models' => $recommended,
+            'base_url' => ! empty($validated['base_url']) ? trim((string) $validated['base_url']) : null,
+            'api_key_encrypted' => ! empty($validated['api_key']) ? trim((string) $validated['api_key']) : null,
+            'requires_api_key' => $requiresKey,
+            'temperature' => array_key_exists('temperature', $validated) && $validated['temperature'] !== null
+                ? round((float) $validated['temperature'], 2)
+                : 0.40,
+            'max_tokens' => array_key_exists('max_tokens', $validated) && $validated['max_tokens'] !== null
+                ? (int) $validated['max_tokens']
+                : 2048,
+            'timeout_seconds' => array_key_exists('timeout_seconds', $validated) && $validated['timeout_seconds'] !== null
+                ? (int) $validated['timeout_seconds']
+                : 45,
+            'extra_headers_encrypted' => $extraHeaders !== [] ? $extraHeaders : null,
+            'notes' => ! empty($validated['notes']) ? trim((string) $validated['notes']) : null,
+            'is_builtin' => false,
+            'is_active' => false,
+            'is_default' => false,
+            'sort_order' => ((int) LlmProvider::query()->max('sort_order')) + 1,
+        ]);
+
+        $wantsActive = (bool) ($validated['is_active'] ?? false);
+        if ($wantsActive && ! $candidate->isConfigured()) {
+            return response()->json([
+                'message' => 'Cannot activate custom LLM until required credentials and endpoint are configured.',
+                'errors' => ['is_active' => $candidate->readinessErrors()],
+            ], 422);
+        }
+
+        $candidate->is_active = $wantsActive;
+        $wantsDefault = (bool) ($validated['is_default'] ?? false);
+
+        DB::transaction(function () use ($candidate, $wantsDefault, $settings, $actor): void {
+            if ($wantsDefault) {
+                LlmProvider::query()->update(['is_default' => false]);
+                $candidate->is_default = true;
+            }
+            $candidate->save();
+
+            if ($wantsDefault) {
+                $settings->set('automation.ai.provider', $candidate->driver, 'automation', $actor->id);
+            }
+        });
+
+        ContentCache::flush();
+
+        $audit->record($actor, 'automation.llm_created', 'LlmProvider', (string) $candidate->id, null, [
+            'slug' => $candidate->slug,
+            'name' => $candidate->name,
+            'driver' => $candidate->driver,
+            'model' => $candidate->model,
+            'is_default' => $candidate->is_default,
+            'is_active' => $candidate->is_active,
+        ], $request);
+
+        return response()->json([
+            'message' => "Custom LLM \"{$candidate->name}\" created.",
+            'provider' => $candidate->toAdminArray(),
+            'config' => $automation->adminPayload(),
+        ], 201);
+    }
+
+    public function updateProvider(
+        Request $request,
+        LlmProvider $provider,
+        SiteSettings $settings,
+        AutomationSettings $automation,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'driver' => ['sometimes', 'string', Rule::in(LlmProvider::DRIVERS)],
+            'model' => ['sometimes', 'string', 'max:140'],
+            'recommended_models' => ['nullable', 'array', 'max:12'],
+            'recommended_models.*' => ['string', 'max:140'],
+            'base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule()],
+            'api_key' => ['nullable', 'string', 'max:512'],
+            'clear_api_key' => ['sometimes', 'boolean'],
+            'requires_api_key' => ['sometimes', 'boolean'],
+            'temperature' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'max_tokens' => ['nullable', 'integer', 'min:64', 'max:128000'],
+            'timeout_seconds' => ['nullable', 'integer', 'min:5', 'max:180'],
+            'extra_headers' => ['nullable', 'array', 'max:10', $this->safeHeadersRule()],
+            'clear_extra_headers' => ['sometimes', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_default' => ['sometimes', 'boolean'],
+        ]);
+
+        if (array_key_exists('name', $validated)) {
+            $provider->name = trim((string) $validated['name']);
+        }
+        if (array_key_exists('driver', $validated) && ! $provider->is_builtin) {
+            $provider->driver = (string) $validated['driver'];
+        }
+        if (array_key_exists('model', $validated)) {
+            $provider->model = trim((string) $validated['model']);
+        }
+        if (array_key_exists('recommended_models', $validated)) {
+            $provider->recommended_models = $this->normalizeRecommendedModels($validated['recommended_models'] ?? [], $provider->model);
+        }
+        if (array_key_exists('base_url', $validated)) {
+            $provider->base_url = ! empty($validated['base_url']) ? trim((string) $validated['base_url']) : null;
+        }
+        if (array_key_exists('requires_api_key', $validated)) {
+            $provider->requires_api_key = (bool) $validated['requires_api_key'];
+        }
+        if (! empty($validated['clear_api_key'])) {
+            $provider->api_key_encrypted = null;
+        } elseif (! empty($validated['api_key'])) {
+            $provider->api_key_encrypted = trim((string) $validated['api_key']);
+        }
+        if (array_key_exists('temperature', $validated) && $validated['temperature'] !== null) {
+            $provider->temperature = round((float) $validated['temperature'], 2);
+        }
+        if (array_key_exists('max_tokens', $validated) && $validated['max_tokens'] !== null) {
+            $provider->max_tokens = (int) $validated['max_tokens'];
+        }
+        if (array_key_exists('timeout_seconds', $validated) && $validated['timeout_seconds'] !== null) {
+            $provider->timeout_seconds = (int) $validated['timeout_seconds'];
+        }
+        if (! empty($validated['clear_extra_headers'])) {
+            $provider->extra_headers_encrypted = null;
+        } elseif (array_key_exists('extra_headers', $validated)) {
+            $sanitizedHeaders = $this->sanitizeHeaders($validated['extra_headers']);
+            $provider->extra_headers_encrypted = $sanitizedHeaders !== [] ? $sanitizedHeaders : null;
+        }
+        if (array_key_exists('notes', $validated)) {
+            $provider->notes = ! empty($validated['notes']) ? trim((string) $validated['notes']) : null;
+        }
+
+        if (array_key_exists('is_active', $validated)) {
+            if ($validated['is_active'] && ! $provider->isConfigured()) {
+                return response()->json([
+                    'message' => "Cannot activate {$provider->name} until required credentials and endpoint are configured.",
+                    'errors' => ['is_active' => $provider->readinessErrors()],
+                ], 422);
+            }
+            $provider->is_active = (bool) $validated['is_active'];
+        } elseif (! $provider->isConfigured()) {
+            $provider->is_active = false;
+        }
+
+        $wantsDefault = ! empty($validated['is_default']);
+
+        DB::transaction(function () use ($provider, $wantsDefault, $settings, $actor): void {
+            if ($wantsDefault) {
+                LlmProvider::query()->whereKeyNot($provider->id)->update(['is_default' => false]);
+                $provider->is_default = true;
+            }
+            $provider->save();
+
+            if ($wantsDefault) {
+                $settings->set('automation.ai.provider', $provider->driver, 'automation', $actor->id);
+            }
+        });
+
+        // Clear legacy mirror key if the default provider's key was explicitly wiped.
+        if (! empty($validated['clear_api_key']) && $provider->is_default) {
+            $settings->set('automation.ai.api_key', null, 'automation', $actor->id);
+        }
+
+        ContentCache::flush();
+
+        $audit->record($actor, 'automation.llm_updated', 'LlmProvider', (string) $provider->id, null, [
+            'slug' => $provider->slug,
+            'name' => $provider->name,
+            'driver' => $provider->driver,
+            'model' => $provider->model,
+            'is_default' => $provider->is_default,
+            'is_active' => $provider->is_active,
+        ], $request);
+
+        return response()->json([
+            'message' => "{$provider->name} configuration saved.",
+            'provider' => $provider->fresh()?->toAdminArray() ?? $provider->toAdminArray(),
+            'config' => $automation->adminPayload(),
+        ]);
+    }
+
+    public function setDefaultProvider(
+        Request $request,
+        LlmProvider $provider,
+        SiteSettings $settings,
+        AutomationSettings $automation,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        DB::transaction(function () use ($provider, $settings, $actor): void {
+            LlmProvider::query()->whereKeyNot($provider->id)->update(['is_default' => false]);
+            $provider->is_default = true;
+            $provider->save();
+
+            $settings->set('automation.ai.provider', $provider->driver, 'automation', $actor->id);
+            $settings->set('automation.ai.model', $provider->model, 'automation', $actor->id);
+        });
+
+        ContentCache::flush();
+
+        $audit->record($actor, 'automation.llm_default_changed', 'LlmProvider', (string) $provider->id, null, [
+            'slug' => $provider->slug,
+            'name' => $provider->name,
+            'driver' => $provider->driver,
+            'model' => $provider->model,
+        ], $request);
+
+        return response()->json([
+            'message' => "{$provider->name} ({$provider->model}) is now the active default LLM.",
+            'config' => $automation->adminPayload(),
+        ]);
+    }
+
+    public function testProvider(
+        Request $request,
+        LlmProvider $provider,
+        AutomationSettings $automation,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $errors = $automation->providerReadinessErrors($provider);
+        if ($errors !== []) {
+            return response()->json([
+                'ok' => false,
+                'message' => implode(' ', $errors),
+                'errors' => $errors,
+            ], 422);
+        }
+
+        $runtimeKey = $automation->applyRuntimeAiConfig($provider);
+        $startedAt = microtime(true);
+
+        try {
+            $probe = new AnonymousAgent(
+                instructions: 'You are a live LLM connectivity probe. Reply with exactly "OK" and nothing else.',
+                messages: [],
+                tools: [],
+            );
+
+            $response = $probe->prompt(
+                prompt: 'Respond with OK to confirm live API connectivity.',
+                provider: $runtimeKey,
+                model: trim($provider->model) !== '' ? trim($provider->model) : null,
+                timeout: min(20, max(5, $provider->timeout_seconds)),
+            );
+
+            $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+            $reply = trim((string) $response);
+
+            $audit->record($actor, 'automation.llm_tested', 'LlmProvider', (string) $provider->id, null, [
+                'slug' => $provider->slug,
+                'driver' => $provider->driver,
+                'model' => $provider->model,
+                'ok' => true,
+                'latency_ms' => $latencyMs,
+            ], $request);
+
+            return response()->json([
+                'ok' => true,
+                'provider' => $provider->name,
+                'driver' => $provider->driver,
+                'model' => $provider->model,
+                'latency_ms' => $latencyMs,
+                'reply' => mb_substr($reply, 0, 120),
+                'message' => sprintf('Live connection succeeded for %s (%s) in %d ms.', $provider->name, $provider->model, $latencyMs),
+            ]);
+        } catch (Throwable $e) {
+            $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+            $audit->record($actor, 'automation.llm_test_failed', 'LlmProvider', (string) $provider->id, null, [
+                'slug' => $provider->slug,
+                'driver' => $provider->driver,
+                'model' => $provider->model,
+                'latency_ms' => $latencyMs,
+            ], $request);
+
+            return response()->json([
+                'ok' => false,
+                'provider' => $provider->name,
+                'driver' => $provider->driver,
+                'model' => $provider->model,
+                'latency_ms' => $latencyMs,
+                'message' => 'Live connection failed: '.mb_substr($e->getMessage(), 0, 260),
+            ], 422);
+        }
+    }
+
+    public function destroyProvider(
+        Request $request,
+        LlmProvider $provider,
+        AutomationSettings $automation,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($provider->is_builtin) {
+            return response()->json([
+                'message' => "Built-in LLM profile \"{$provider->name}\" cannot be deleted. You can edit or disable it instead.",
+            ], 422);
+        }
+
+        if ($provider->is_default) {
+            return response()->json([
+                'message' => "Switch the default LLM to another provider before deleting \"{$provider->name}\".",
+            ], 422);
+        }
+
+        $deletedMeta = [
+            'slug' => $provider->slug,
+            'name' => $provider->name,
+            'driver' => $provider->driver,
+            'model' => $provider->model,
+        ];
+
+        $provider->delete();
+        ContentCache::flush();
+
+        $audit->record($actor, 'automation.llm_deleted', 'LlmProvider', (string) $provider->id, $deletedMeta, null, $request);
+
+        return response()->json([
+            'message' => "Custom LLM \"{$deletedMeta['name']}\" deleted.",
+            'config' => $automation->adminPayload(),
+        ]);
+    }
+
+    /**
+     * Block cloud metadata SSRF targets while still allowing HTTPS APIs and local Ollama/vLLM hosts.
+     */
+    private function safeEndpointUrlRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            if (! is_string($value) || trim($value) === '') {
+                return;
+            }
+
+            $host = strtolower((string) parse_url(trim($value), PHP_URL_HOST));
+            if ($host === '' || in_array($host, self::BLOCKED_HOSTS, true)) {
+                $fail('The '.$attribute.' host is not permitted.');
+            }
+        };
+    }
+
+    private function safeHeadersRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            foreach ($value as $headerName => $headerVal) {
+                if (! is_string($headerName) || ! preg_match('/^[A-Za-z0-9-]+$/', $headerName)) {
+                    $fail('Custom header names may only contain letters, digits, and hyphens.');
+
+                    return;
+                }
+                if (in_array(strtolower($headerName), self::FORBIDDEN_HEADER_NAMES, true)) {
+                    $fail("Header \"{$headerName}\" is reserved and cannot be overridden.");
+
+                    return;
+                }
+                if (! is_string($headerVal) || mb_strlen($headerVal) > 512) {
+                    $fail("Header \"{$headerName}\" must be a string up to 512 characters.");
+
+                    return;
+                }
+            }
+        };
+    }
+
+    /**
+     * @param  array<mixed>|null  $headers
+     * @return array<string, string>
+     */
+    private function sanitizeHeaders(?array $headers): array
+    {
+        if (! is_array($headers)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($headers as $key => $val) {
+            if (is_string($key) && is_string($val) && trim($key) !== '' && trim($val) !== '') {
+                $clean[trim($key)] = trim($val);
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
+     * @param  array<mixed>  $models
+     * @return list<string>
+     */
+    private function normalizeRecommendedModels(array $models, string $primaryModel): array
+    {
+        $clean = [];
+        foreach ($models as $item) {
+            if (is_string($item) && trim($item) !== '') {
+                $clean[] = trim($item);
+            }
+        }
+        $primary = trim($primaryModel);
+        if ($primary !== '' && ! in_array($primary, $clean, true)) {
+            array_unshift($clean, $primary);
+        }
+
+        return array_values(array_unique($clean));
     }
 
     public function registerTelegramWebhook(

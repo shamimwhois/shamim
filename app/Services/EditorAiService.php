@@ -9,6 +9,7 @@ use App\Data\TextCorrection;
 use App\Enums\ContentCategory;
 use App\Enums\ContentTone;
 use App\Enums\CorrectionType;
+use App\Models\LlmProvider;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Ai;
@@ -34,36 +35,20 @@ use Throwable;
  */
 class EditorAiService
 {
+    public function __construct(
+        private readonly AutomationSettings $automation,
+    ) {}
+
     /**
      * Whether an AI provider is configured well enough to attempt a call.
      *
-     * Checks for a key on the resolved provider rather than requiring one
-     * specific vendor, so switching AI_PROVIDER to a local Ollama does not
-     * require a code change here.
+     * Checks explicit `.env`/config credentials first, then falls back to any
+     * active configured LLM profile managed in the Admin Automation Console
+     * (Google DeepMind Gemini, OpenAI, or Custom LLMs).
      */
     public function isConfigured(): bool
     {
-        $provider = config('ai.editor.text_provider') ?: config('ai.default');
-
-        if (! is_string($provider) || $provider === '') {
-            return false;
-        }
-
-        $config = config("ai.providers.{$provider}");
-
-        if (! is_array($config)) {
-            return false;
-        }
-
-        // Ollama and openai-compatible need no key, only a base URL. Every
-        // other provider is unusable without one.
-        $driver = $config['driver'] ?? null;
-
-        if (in_array($driver, ['ollama', 'openai-compatible'], true)) {
-            return filled($config['url'] ?? null);
-        }
-
-        return filled($config['key'] ?? null);
+        return $this->isEnvTextConfigured() || $this->activeDbProvider() !== null;
     }
 
     /**
@@ -75,21 +60,14 @@ class EditorAiService
             return false;
         }
 
-        $provider = config('ai.editor.image_provider') ?: config('ai.default_for_images');
-
-        $config = is_string($provider) ? config("ai.providers.{$provider}") : null;
-
-        if (! is_array($config)) {
-            return false;
+        if ($this->isEnvImageConfigured()) {
+            return true;
         }
 
-        $driver = $config['driver'] ?? null;
+        $dbProvider = $this->activeDbProvider();
 
-        if (in_array($driver, ['ollama', 'openai-compatible'], true)) {
-            return filled($config['url'] ?? null);
-        }
-
-        return filled($config['key'] ?? null);
+        return $dbProvider instanceof LlmProvider
+            && in_array($dbProvider->driver, ['openai', 'gemini'], true);
     }
 
     /**
@@ -107,6 +85,7 @@ class EditorAiService
         $this->ensureConfigured();
 
         try {
+            $runtime = $this->resolveTextRuntime();
             $agent = CopyEditorAgent::make(
                 $text,
                 array_map(fn (CorrectionType $type): string => $type->value, $types),
@@ -115,7 +94,9 @@ class EditorAiService
             /** @var StructuredAgentResponse $response */
             $response = $agent->prompt(
                 $agent->promptText(),
-                timeout: (int) config('ai.editor.timeout', 60),
+                provider: $runtime['provider'],
+                model: $runtime['model'],
+                timeout: $runtime['timeout'],
             );
 
             $raw = $response->structured['corrections'] ?? [];
@@ -174,6 +155,7 @@ class EditorAiService
             : $category->defaultWordCount();
 
         try {
+            $runtime = $this->resolveTextRuntime();
             $agent = ContentWriterAgent::make(
                 $subject,
                 $category,
@@ -187,7 +169,9 @@ class EditorAiService
             /** @var StructuredAgentResponse $response */
             $response = $agent->prompt(
                 $agent->promptText(),
-                timeout: (int) config('ai.editor.timeout', 60),
+                provider: $runtime['provider'],
+                model: $runtime['model'],
+                timeout: $runtime['timeout'],
             );
 
             return [
@@ -210,12 +194,15 @@ class EditorAiService
         $this->ensureConfigured();
 
         try {
+            $runtime = $this->resolveTextRuntime();
             $agent = ImagePromptAgent::make($idea, $context, $style);
 
             /** @var StructuredAgentResponse $response */
             $response = $agent->prompt(
                 $agent->promptText(),
-                timeout: (int) config('ai.editor.timeout', 60),
+                provider: $runtime['provider'],
+                model: $runtime['model'],
+                timeout: $runtime['timeout'],
             );
 
             return [
@@ -246,6 +233,13 @@ class EditorAiService
             $provider = config('ai.editor.image_provider') ?: null;
             $model = config('ai.editor.image_model') ?: null;
 
+            if (! $this->isEnvImageConfigured()) {
+                $dbProvider = $this->activeDbProvider();
+                if ($dbProvider instanceof LlmProvider) {
+                    $provider = $this->automation->applyRuntimeAiConfig($dbProvider);
+                }
+            }
+
             /** @var ImageResponse $response */
             $response = Ai::fakeableImageProvider($provider)->image(
                 $prompt,
@@ -273,6 +267,84 @@ class EditorAiService
         } catch (Throwable $e) {
             throw $this->failed('generate the image', $e);
         }
+    }
+
+    protected function isEnvTextConfigured(): bool
+    {
+        $provider = config('ai.editor.text_provider') ?: config('ai.default');
+
+        if (! is_string($provider) || $provider === '') {
+            return false;
+        }
+
+        $config = config("ai.providers.{$provider}");
+
+        if (! is_array($config)) {
+            return false;
+        }
+
+        $driver = $config['driver'] ?? null;
+
+        if (in_array($driver, ['ollama', 'openai-compatible'], true)) {
+            return filled($config['url'] ?? null);
+        }
+
+        return filled($config['key'] ?? null);
+    }
+
+    protected function isEnvImageConfigured(): bool
+    {
+        $provider = config('ai.editor.image_provider') ?: config('ai.default_for_images');
+
+        $config = is_string($provider) ? config("ai.providers.{$provider}") : null;
+
+        if (! is_array($config)) {
+            return false;
+        }
+
+        $driver = $config['driver'] ?? null;
+
+        if (in_array($driver, ['ollama', 'openai-compatible'], true)) {
+            return filled($config['url'] ?? null);
+        }
+
+        return filled($config['key'] ?? null);
+    }
+
+    protected function activeDbProvider(): ?LlmProvider
+    {
+        return $this->automation->activeEditorProvider();
+    }
+
+    /**
+     * @return array{provider: string|null, model: string|null, timeout: int}
+     */
+    protected function resolveTextRuntime(): array
+    {
+        if ($this->isEnvTextConfigured()) {
+            return [
+                'provider' => null,
+                'model' => null,
+                'timeout' => (int) config('ai.editor.timeout', 60),
+            ];
+        }
+
+        $dbProvider = $this->activeDbProvider();
+        if ($dbProvider instanceof LlmProvider) {
+            $runtimeKey = $this->automation->applyRuntimeAiConfig($dbProvider);
+
+            return [
+                'provider' => $runtimeKey,
+                'model' => trim($dbProvider->model) !== '' ? trim($dbProvider->model) : null,
+                'timeout' => $dbProvider->timeout_seconds ?: (int) config('ai.editor.timeout', 60),
+            ];
+        }
+
+        return [
+            'provider' => null,
+            'model' => null,
+            'timeout' => (int) config('ai.editor.timeout', 60),
+        ];
     }
 
     /**

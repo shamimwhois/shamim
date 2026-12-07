@@ -1233,6 +1233,73 @@ paths:
       responses:
         '200':
           description: Automation configuration saved
+  /admin/automation/providers:
+    post:
+      summary: Create a custom LLM provider profile (OpenAI-compatible, OpenRouter, Groq, DeepSeek, Mistral, xAI, Gemini, OpenAI, Ollama) with AES-256 encrypted API key and custom headers
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      responses:
+        '201':
+          description: Custom LLM provider created
+        '422':
+          description: Validation or zero-simulation readiness error
+  /admin/automation/providers/{provider}:
+    put:
+      summary: Update built-in (Google DeepMind Gemini, OpenAI, Anthropic, Ollama) or custom LLM configuration, model ID, temperature, max_tokens, timeout, encrypted API key, or custom headers
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: LLM provider configuration updated
+        '422':
+          description: Validation or zero-simulation readiness error
+    delete:
+      summary: Delete a non-default custom LLM provider (built-in defaults are protected)
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Custom LLM provider deleted
+        '422':
+          description: Cannot delete built-in or active default LLM
+  /admin/automation/providers/{provider}/default:
+    post:
+      summary: Atomically switch the active default LLM provider for Client Concierge and Post AI Co-Author
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Default LLM provider switched
+  /admin/automation/providers/{provider}/test:
+    post:
+      summary: Run a genuine live connectivity probe against the configured LLM endpoint and measure latency
+      tags: [Automation]
+      security: [{ sanctumBearer: [] }, { sanctumCookie: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Live LLM connection test succeeded
+        '422':
+          description: Provider unconfigured or live API probe failed
   /admin/automation/telegram/register-webhook:
     post:
       summary: Register HTTPS webhook with Telegram Bot API using rotating X-Telegram-Bot-Api-Secret-Token

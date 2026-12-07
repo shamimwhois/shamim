@@ -35,6 +35,7 @@ export interface SocialLink {
 export interface AssistantCapabilities {
   ai_ready: boolean;
   ai_provider: string;
+  ai_provider_name?: string;
   telegram_ready: boolean;
   telegram_bot_username: string | null;
   mcp_public_enabled: boolean;
@@ -637,9 +638,34 @@ export interface AiConversationItem {
   messages?: AiMessageItem[];
 }
 
+export interface LlmProviderRecord {
+  id: number;
+  slug: string;
+  name: string;
+  driver: string;
+  model: string;
+  recommended_models: string[];
+  base_url: string | null;
+  has_api_key: boolean;
+  requires_api_key: boolean;
+  temperature: number;
+  max_tokens: number;
+  timeout_seconds: number;
+  extra_header_keys: string[];
+  notes: string | null;
+  is_builtin: boolean;
+  is_active: boolean;
+  is_default: boolean;
+  is_configured: boolean;
+  readiness_errors: string[];
+  sort_order: number;
+}
+
 export interface AutomationConfigPayload {
   ai_enabled: boolean;
   ai_provider: string;
+  ai_provider_name?: string;
+  ai_default_provider_id?: number | null;
   ai_model: string | null;
   ai_base_url: string | null;
   ai_has_api_key: boolean;
@@ -647,6 +673,8 @@ export interface AutomationConfigPayload {
   ai_ready: boolean;
   ai_readiness_errors: string[];
   ai_providers: string[];
+  ai_drivers?: string[];
+  llm_providers?: LlmProviderRecord[];
   telegram_enabled: boolean;
   telegram_has_bot_token: boolean;
   telegram_bot_username: string | null;

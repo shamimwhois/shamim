@@ -123,7 +123,8 @@ Requires `permission:admin:access` plus fine-grained capability permissions conf
 | `GET` / `PATCH` / `DELETE` | `/api/v1/admin/inquiries/*` | `inquiry:manage` | Searchable CRM inbox (`?q=`, `?type=`, `?status=`) with private `admin_notes` |
 | `GET` / `PUT` / `POST` / `DELETE` | `/api/v1/admin/settings`, `/settings/cv`, `/cache/flush` | `settings:manage` | Manage branding, availability, 4-mode CV manager, commerce billing, and public content/SEO/OG cache flush |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/admin/portfolio/*` | `settings:manage` | 100% DB-backed Dynamic Portfolio CMS (`profile`, `highlights`, `projects`, `experiences`, `capabilities`, `seo/{routeKey}`) |
-| `GET` / `PUT` / `POST` / `PATCH` | `/api/v1/admin/automation/*` | `settings:manage` | Configure Laravel AI SDK + Two-Way Telegram Bot + MCP, register/test webhook, inspect live handoff inbox, reply live |
+| `GET` / `PUT` / `POST` / `PATCH` | `/api/v1/admin/automation/*` | `settings:manage` | Configure Multi-LLM Registry + Laravel AI SDK + Two-Way Telegram Bot + MCP, register/test webhook, inspect live handoff inbox, reply live |
+| `POST` / `PUT` / `DELETE` | `/api/v1/admin/automation/providers`, `/{provider}`, `/{provider}/default`, `/{provider}/test` | `settings:manage` | Manage built-in default LLMs (**Google DeepMind Gemini** #1, **OpenAI** #2, Anthropic Claude, local Ollama) and unlimited custom LLM endpoints (AES-256 encrypted keys & headers, temperature/max_tokens/timeout, one-click default switch, real live connectivity probe) |
 
 ---
 

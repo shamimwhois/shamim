@@ -75,15 +75,15 @@ class ProcessVisitorMessage
         AiMessage $visitorMessage,
         string $cleanBody,
     ): array {
-        $this->automation->applyRuntimeAiConfig();
+        $runtimeProvider = $this->automation->applyRuntimeAiConfig();
         $agent = new ClientConciergeAgent($conversation, $this->portfolio, $this->automation);
 
         try {
             $response = $agent->prompt(
                 prompt: $cleanBody,
-                provider: $this->automation->aiProvider(),
+                provider: $runtimeProvider,
                 model: $this->automation->aiModel(),
-                timeout: (int) config('ai.editor.timeout', 45),
+                timeout: $this->automation->aiTimeoutSeconds(),
             );
 
             /** @var array<string, mixed> $structured */

@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Category;
 use App\Models\Comment;
+use App\Models\LlmProvider;
 use App\Models\PaymentGateway;
 use App\Models\Post;
 use App\Models\Product;
@@ -19,22 +20,25 @@ class DatabaseSeeder extends Seeder
     /**
      * Seed the application's database.
      *
-     * In production, ONLY PaymentGatewaySeeder runs (creating the 5 real
-     * gateway profiles in a strictly disabled state with empty credentials).
-     * Demo accounts, sample articles, and sample products are seeded only in
-     * local and testing environments.
+     * In production, ONLY PaymentGatewaySeeder, PortfolioSeeder, and
+     * LlmProviderSeeder run (creating real gateway & default LLM profiles in a
+     * strictly disabled zero-simulation state with empty credentials). Demo
+     * accounts, sample articles, and sample products are seeded only in local
+     * and testing environments.
      */
     public function run(): void
     {
         $this->call([
             PaymentGatewaySeeder::class,
             PortfolioSeeder::class,
+            LlmProviderSeeder::class,
         ]);
 
         if (app()->isProduction()) {
             $this->command->info(sprintf(
-                'Production seed complete: %d real payment gateway profiles and dynamic portfolio profile registered.',
+                'Production seed complete: %d real payment gateway profiles, %d default LLM profiles, and dynamic portfolio profile registered.',
                 PaymentGateway::query()->count(),
+                LlmProvider::query()->count(),
             ));
 
             return;
