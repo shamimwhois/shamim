@@ -169,63 +169,62 @@ export function AiBrainArchitectureSection() {
         }
       />
 
-      {/* Top Visual Split Mindmap Diagram (Core -> Part 01 & Part 02) */}
-      <div className="mb-8 df-card overflow-hidden p-5 sm:p-6">
-        <div className="flex flex-col items-center">
-          <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)]">
-            <LivePulseDot />
-            <BrainCircuit className="h-4 w-4 text-[var(--accent)]" />
-            <span>SHAMIMSTACK AUTONOMOUS AI BRAIN · INTENT ROUTER &amp; MULTI-LLM CORE</span>
-          </div>
+      {/* Top Visual Split Mindmap Diagram (Core -> Part 01 & Part 02) — Flattened for Clean Surface Elevation */}
+      <div className="mb-4 flex flex-col items-center">
+        <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+          <LivePulseDot />
+          <BrainCircuit className="h-4 w-4 text-[var(--accent)]" />
+          <span>SHAMIMSTACK AUTONOMOUS AI BRAIN · INTENT ROUTER &amp; MULTI-LLM CORE</span>
+        </div>
 
-          {/* Crisp SVG Mindmap Fork with Live Traveling Data Packets */}
-          <svg
-            viewBox="0 0 640 54"
-            className="my-1 hidden h-12 w-full max-w-2xl md:block"
-            aria-hidden="true"
-          >
-            <path
-              id="ai-fork-left"
-              d="M 320 2 L 320 20 C 320 34, 150 22, 150 50"
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            />
-            <path
-              id="ai-fork-right"
-              d="M 320 2 L 320 20 C 320 34, 490 22, 490 50"
-              fill="none"
-              stroke="var(--border-strong)"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            />
-            <circle r="3.4" fill="var(--accent)">
-              <animateMotion dur="2.1s" repeatCount="indefinite">
-                <mpath href="#ai-fork-left" />
-              </animateMotion>
-            </circle>
-            <circle r="3.4" fill="var(--accent)" fillOpacity="0.85">
-              <animateMotion dur="2.3s" begin="0.8s" repeatCount="indefinite">
-                <mpath href="#ai-fork-right" />
-              </animateMotion>
-            </circle>
-            <circle cx="320" cy="4" r="4" fill="var(--accent)" />
-            <circle cx="150" cy="48" r="4.5" fill="var(--accent)" />
-            <circle cx="490" cy="48" r="4.5" fill="var(--border-strong)" />
-            <text x="150" y="24" textAnchor="middle" fill="var(--accent)" fontSize="9.5" fontFamily="var(--font-mono)" fontWeight="700">
-              SUBJECT 01 · PROJECT INTAKE
-            </text>
-            <text x="490" y="24" textAnchor="middle" fill="var(--text-muted)" fontSize="9.5" fontFamily="var(--font-mono)" fontWeight="700">
-              SUBJECT 02 · 24/7 CLIENT SUPPORT
-            </text>
-          </svg>
+        {/* Crisp SVG Mindmap Fork with Live Traveling Data Packets */}
+        <svg
+          viewBox="0 0 640 54"
+          className="my-1 hidden h-12 w-full max-w-2xl md:block"
+          aria-hidden="true"
+        >
+          <path
+            id="ai-fork-left"
+            d="M 320 2 L 320 20 C 320 34, 150 22, 150 50"
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            id="ai-fork-right"
+            d="M 320 2 L 320 20 C 320 34, 490 22, 490 50"
+            fill="none"
+            stroke="var(--border-strong)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <circle r="3.4" fill="var(--accent)">
+            <animateMotion dur="2.1s" repeatCount="indefinite">
+              <mpath href="#ai-fork-left" />
+            </animateMotion>
+          </circle>
+          <circle r="3.4" fill="var(--accent)" fillOpacity="0.85">
+            <animateMotion dur="2.3s" begin="0.8s" repeatCount="indefinite">
+              <mpath href="#ai-fork-right" />
+            </animateMotion>
+          </circle>
+          <circle cx="320" cy="4" r="4" fill="var(--accent)" />
+          <circle cx="150" cy="48" r="4.5" fill="var(--accent)" />
+          <circle cx="490" cy="48" r="4.5" fill="var(--border-strong)" />
+          <text x="150" y="24" textAnchor="middle" fill="var(--accent)" fontSize="9.5" fontFamily="var(--font-mono)" fontWeight="700">
+            SUBJECT 01 · PROJECT INTAKE
+          </text>
+          <text x="490" y="24" textAnchor="middle" fill="var(--text-muted)" fontSize="9.5" fontFamily="var(--font-mono)" fontWeight="700">
+            SUBJECT 02 · 24/7 CLIENT SUPPORT
+          </text>
+        </svg>
 
-          <div className="mt-3 grid w-full gap-6 lg:grid-cols-2">
-            {/* ============================================================== */}
-            {/* PART 01: AUTONOMOUS CLIENT PROJECT INTAKE ENGINE               */}
-            {/* ============================================================== */}
-            <div className="flex flex-col justify-between rounded-[var(--radius-card)] border border-[var(--accent-border)] bg-[var(--bg-canvas)] p-5">
+        <div className="mt-2 grid w-full gap-6 lg:grid-cols-2">
+          {/* ============================================================== */}
+          {/* PART 01: AUTONOMOUS CLIENT PROJECT INTAKE ENGINE               */}
+          {/* ============================================================== */}
+          <div className="df-card flex flex-col justify-between border-[var(--accent-border)] p-5 sm:p-6">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--accent-fg)]">
@@ -275,7 +274,7 @@ export function AiBrainArchitectureSection() {
                 </div>
 
                 {/* Selected Stage Live Visual Inspector */}
-                <div key={stage.code} className="df-fade-slide mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                <div key={stage.code} className="df-fade-slide mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-mono text-[10px] font-bold uppercase text-[var(--accent)]">
@@ -287,15 +286,15 @@ export function AiBrainArchitectureSection() {
                   </div>
 
                   <div className="space-y-2 text-xs">
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5">
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
                       <p className="font-mono text-[10px] font-semibold uppercase text-[var(--accent)]">AI Brain Asks</p>
                       <p className="mt-0.5 text-[var(--text-primary)]">{stage.aiQuestion}</p>
                     </div>
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5">
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/75 p-2.5">
                       <p className="font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">Client Replies</p>
                       <p className="mt-0.5 text-[var(--text-secondary)]">&ldquo;{stage.clientSample}&rdquo;</p>
                     </div>
-                    <div className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3 py-2 font-mono text-[10.5px] text-[var(--accent-ink)]">
+                    <div className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[10.5px] text-[var(--accent-ink)]">
                       {stage.extractedSlot}
                     </div>
                   </div>
@@ -335,10 +334,10 @@ export function AiBrainArchitectureSection() {
             {/* ============================================================== */}
             {/* PART 02: 24/7 AUTONOMOUS CLIENT & CUSTOMER SUPPORT BRAIN       */}
             {/* ============================================================== */}
-            <div className="flex flex-col justify-between rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-5">
+            <div className="df-card flex flex-col justify-between p-5 sm:p-6">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--text-primary)]">
                     <Headphones className="h-3.5 w-3.5 text-[var(--accent)]" /> PART 02 · 24/7 SUPPORT
                   </span>
                   <span className="font-mono text-xs font-medium text-[var(--text-muted)]">
@@ -368,7 +367,7 @@ export function AiBrainArchitectureSection() {
                         className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors ${
                           isSelected
                             ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                         }`}
                       >
                         <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -382,7 +381,7 @@ export function AiBrainArchitectureSection() {
                 </div>
 
                 {/* Selected Support Channel Visual Inspector */}
-                <div key={channel.id} className="df-fade-slide mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                <div key={channel.id} className="df-fade-slide mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[10.5px] font-bold uppercase text-[var(--accent)]">
                       {channel.tool}
@@ -392,16 +391,16 @@ export function AiBrainArchitectureSection() {
                     </span>
                   </div>
 
-                  <p className="rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)]/60 px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--accent-ink)]">
+                  <p className="rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--accent-ink)]">
                     Guardrail: {channel.guardrail}
                   </p>
 
                   <div className="space-y-2 text-xs">
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5">
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/75 p-2.5">
                       <p className="font-mono text-[10px] uppercase text-[var(--text-muted)]">Customer Query</p>
                       <p className="mt-0.5 text-[var(--text-secondary)]">&ldquo;{channel.sampleAsk}&rdquo;</p>
                     </div>
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5">
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
                       <p className="font-mono text-[10px] uppercase text-[var(--accent)]">Autonomous Resolution</p>
                       <p className="mt-0.5 text-[var(--text-primary)]">{channel.sampleAnswer}</p>
                     </div>
@@ -430,7 +429,6 @@ export function AiBrainArchitectureSection() {
               </div>
             </div>
           </div>
-        </div>
       </div>
     </section>
   );

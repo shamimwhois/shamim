@@ -104,7 +104,7 @@ export function PublicLayout() {
         </div>
       )}
 
-      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/84 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-8">
             <Link to="/" className="flex items-center gap-2 font-mono text-sm font-semibold tracking-tight text-[var(--text-primary)]">
@@ -265,7 +265,7 @@ export function PublicLayout() {
       <AiAssistantWidget />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 
-      <footer className="no-print mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+      <footer className="no-print mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/80">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 pt-10 pb-24 sm:flex-row sm:items-center sm:px-6 md:pb-10">
           <div>
             <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">{brandName}</p>

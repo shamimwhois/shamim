@@ -485,11 +485,11 @@ export function WebsiteBuilderPanel({
             </p>
           </div>
           <div className="sm:col-span-3">
-            <div className="overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[#f4f3ef] p-1">
+            <div className="overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[radial-gradient(ellipse_at_45%_45%,#ffffff_0%,#f1efe8_75%,#e8e5dc_100%)] p-1 dark:border-white/10 dark:bg-[radial-gradient(ellipse_at_45%_45%,#283244_0%,#161c27_60%,#0d1118_100%)]">
               <img
                 src={draft.hero_image_url || '/images/darkmode.webp'}
                 alt="Hero showcase preview"
-                className="h-24 w-full rounded object-cover object-top"
+                className="h-24 w-full rounded object-contain object-bottom"
               />
             </div>
           </div>

@@ -11,7 +11,7 @@ export function RoiMiniDiagram({ variant }: { variant: number }) {
   if (mode === 0) {
     return (
       <svg viewBox="0 0 280 62" className="h-14 w-full" aria-hidden="true">
-        <rect x="2" y="10" width="76" height="42" rx="6" fill="var(--bg-subtle)" stroke="var(--accent)" strokeWidth="1.4" />
+        <rect x="2" y="10" width="76" height="42" rx="6" fill="var(--bg-surface)" stroke="var(--accent)" strokeWidth="1.4" />
         <text x="40" y="29" textAnchor="middle" fill="var(--text-primary)" fontSize="8.5" fontFamily="var(--font-mono)" fontWeight="600">API / SPA</text>
         <text x="40" y="42" textAnchor="middle" fill="var(--text-muted)" fontSize="7" fontFamily="var(--font-mono)">DTO + Auth</text>
 
@@ -25,7 +25,7 @@ export function RoiMiniDiagram({ variant }: { variant: number }) {
         <path d="M 180 31 L 202 31" stroke="var(--accent)" strokeWidth="1.8" className="df-signal-flow" />
         <polygon points="199,27 205,31 199,35" fill="var(--accent)" />
 
-        <rect x="206" y="10" width="72" height="42" rx="6" fill="var(--bg-subtle)" stroke="var(--border-strong)" strokeWidth="1.2" />
+        <rect x="206" y="10" width="72" height="42" rx="6" fill="var(--bg-surface)" stroke="var(--border-strong)" strokeWidth="1.2" />
         <text x="242" y="29" textAnchor="middle" fill="var(--text-primary)" fontSize="8.5" fontFamily="var(--font-mono)" fontWeight="600">INDEXED DB</text>
         <text x="242" y="42" textAnchor="middle" fill="var(--text-muted)" fontSize="7" fontFamily="var(--font-mono)">Zero N+1</text>
       </svg>
@@ -38,12 +38,12 @@ export function RoiMiniDiagram({ variant }: { variant: number }) {
       <svg viewBox="0 0 280 62" className="h-14 w-full" aria-hidden="true">
         <text x="2" y="18" fill="var(--text-muted)" fontSize="8" fontFamily="var(--font-mono)">BEFORE · LEGACY p95</text>
         <text x="278" y="18" textAnchor="end" fill="var(--text-muted)" fontSize="8" fontFamily="var(--font-mono)">840 ms</text>
-        <rect x="2" y="23" width="276" height="8" rx="4" fill="var(--bg-subtle)" />
+        <rect x="2" y="23" width="276" height="8" rx="4" fill="var(--bg-surface)" />
         <rect x="2" y="23" width="236" height="8" rx="4" fill="var(--border-strong)" className="df-bar-grow" />
 
         <text x="2" y="45" fill="var(--accent)" fontSize="8" fontFamily="var(--font-mono)" fontWeight="700">AFTER · COVERING INDEX</text>
         <text x="278" y="45" textAnchor="end" fill="var(--accent)" fontSize="8" fontFamily="var(--font-mono)" fontWeight="700">190 ms (-77%)</text>
-        <rect x="2" y="50" width="276" height="8" rx="4" fill="var(--bg-subtle)" />
+        <rect x="2" y="50" width="276" height="8" rx="4" fill="var(--bg-surface)" />
         <rect x="2" y="50" width="64" height="8" rx="4" fill="var(--accent)" className="df-bar-grow" style={{ animationDelay: '180ms' }} />
       </svg>
     );
@@ -66,7 +66,7 @@ export function RoiMiniDiagram({ variant }: { variant: number }) {
               width="60"
               height="38"
               rx="6"
-              fill={i === 2 ? 'var(--accent-soft)' : 'var(--bg-subtle)'}
+              fill={i === 2 ? 'var(--accent-soft)' : 'var(--bg-surface)'}
               stroke={i === 2 ? 'var(--accent)' : 'var(--border-strong)'}
               strokeWidth="1.2"
             />

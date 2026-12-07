@@ -13,7 +13,8 @@
         <meta name="author" content="{{ $seo->authorName }}">
     @endif
     <meta name="robots" content="{{ $seo->robotsDirective() }}">
-    <meta name="theme-color" content="#0d9488">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f7f4">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0e13">
     <link rel="canonical" href="{{ $seo->resolvedCanonical() }}">
 
     <meta property="og:site_name" content="{{ $brandName }}">

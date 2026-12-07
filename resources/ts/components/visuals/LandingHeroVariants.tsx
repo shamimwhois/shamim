@@ -102,8 +102,10 @@ export function PortraitHeroSection({
         <h1 className="text-4xl font-bold tracking-[-0.03em] text-[var(--text-primary)] sm:text-5xl lg:text-[3.4rem] lg:leading-[1.06]">
           {author.name}
         </h1>
-        <p className="mt-3 font-mono text-sm font-medium tracking-tight text-[var(--accent)]">
-          {author.role} · {author.years_of_experience}+ Years
+        <p className="mt-3 font-mono text-sm font-medium tracking-tight text-[var(--text-secondary)]">
+          <span className="text-[var(--text-primary)]">{author.role}</span>
+          <span className="mx-2 text-[var(--border-strong)]">·</span>
+          <span className="text-[var(--accent)]">{author.years_of_experience}+ Years</span>
         </p>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
           {author.tagline}
@@ -160,8 +162,10 @@ export function BentoCommandHero({ author, stats, phpVersion, heroImageUrl }: He
             <h1 className="mt-4 text-3xl font-bold tracking-[-0.03em] text-[var(--text-primary)] sm:text-5xl lg:leading-[1.06]">
               {author.name}
             </h1>
-            <p className="mt-2 font-mono text-sm font-medium text-[var(--accent)]">
-              {author.role} · {author.years_of_experience}+ Years
+            <p className="mt-2 font-mono text-sm font-medium text-[var(--text-secondary)]">
+              <span className="text-[var(--text-primary)]">{author.role}</span>
+              <span className="mx-2 text-[var(--border-strong)]">·</span>
+              <span className="text-[var(--accent)]">{author.years_of_experience}+ Years</span>
             </p>
             <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
               {author.tagline}

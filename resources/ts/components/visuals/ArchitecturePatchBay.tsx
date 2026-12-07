@@ -269,7 +269,7 @@ function MonitorWireframe({ system, tab }: { system: SystemNode; tab: MonitorTab
       <svg viewBox="0 0 360 176" className="h-44 w-full" role="img" aria-label={`${system.name} layered architecture blueprint`}>
         <defs>
           <pattern id="mon-grid" width="16" height="16" patternUnits="userSpaceOnUse">
-            <path d="M 16 0 L 0 0 0 16" fill="none" stroke="currentColor" strokeOpacity="0.09" strokeWidth="0.8" />
+            <path d="M 16 0 L 0 0 0 16" fill="none" stroke="currentColor" strokeOpacity="0.06" strokeWidth="0.8" />
           </pattern>
         </defs>
         <rect x="0" y="0" width="360" height="176" rx="10" fill="url(#mon-grid)" className="text-[var(--text-muted)]" />
@@ -400,7 +400,7 @@ function MonitorWireframe({ system, tab }: { system: SystemNode; tab: MonitorTab
   }
 
   return (
-    <div className="flex min-h-44 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 font-mono text-[11px] leading-relaxed">
+    <div className="flex min-h-44 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3.5 font-mono text-[11px] leading-relaxed">
       <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-2 text-[10px] text-[var(--text-muted)]">
         <span className="inline-flex items-center gap-1.5">
           <Terminal className="h-3 w-3 shrink-0 text-[var(--accent)]" />
@@ -604,7 +604,7 @@ export function ArchitecturePatchBay({
       {/* Desktop XL Interactive Patch-Bay Node Graph with Live SVG Bézier Cables */}
       <div
         ref={stageRef}
-        className="relative hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75 p-5 shadow-[var(--shadow-card)] xl:block"
+        className="relative hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65 p-5 shadow-[var(--shadow-card)] dark:bg-[#0e121a] xl:block"
       >
         {/* Dynamic Precision SVG Cable Overlay with Real Traveling Signal Pulses */}
         <svg
@@ -671,7 +671,7 @@ export function ArchitecturePatchBay({
               </p>
 
               {/* Signal Sparkline */}
-              <div className="mt-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2">
+              <div className="mt-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-2">
                 <svg viewBox="0 0 180 34" className="h-7 w-full" aria-hidden="true">
                   <polyline
                     fill="none"
@@ -781,7 +781,7 @@ export function ArchitecturePatchBay({
                   onClick={() => handleSystemClick(sys.id)}
                   className={`relative block w-full cursor-pointer rounded-[var(--radius-control)] border bg-[var(--bg-surface)] p-3 text-left transition-colors ${
                     isSelected
-                      ? 'border-[var(--accent)] shadow-[var(--shadow-lift)] ring-1 ring-[var(--accent)]'
+                      ? 'border-[var(--accent)] shadow-[var(--shadow-lift)]'
                       : matchesCap
                         ? 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                         : 'border-[var(--border-hairline)] opacity-55 hover:opacity-100'

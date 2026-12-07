@@ -115,9 +115,9 @@ export function HomePage() {
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
       {/* Admin-Only Live Website Builder Switcher Strip (Invisible to Visitors) */}
       {(isAdminBuilder || isPreviewingAppearance) && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2 font-mono text-[11px]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 font-mono text-[11px] backdrop-blur-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-[var(--accent-ink)]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
               <LayoutGrid className="h-3.5 w-3.5 text-[var(--accent)]" />
               {isPreviewingAppearance ? 'LIVE BUILDER PREVIEW' : 'ADMIN STUDIO'}
             </span>
@@ -130,7 +130,7 @@ export function HomePage() {
                   className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] transition-colors ${
                     appearance.layout_preset === preset.id
                       ? 'border-[var(--accent)] bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {preset.label}
@@ -143,16 +143,16 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => setPreviewAppearance(null)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10.5px] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               >
                 <RotateCcw className="h-3 w-3" /> Reset
               </button>
             )}
             <Link
               to="/admin/settings"
-              className="inline-flex items-center gap-1 font-semibold text-[var(--accent-ink)] hover:underline"
+              className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
             >
-              <Palette className="h-3 w-3" /> Customize &amp; Save
+              <Palette className="h-3 w-3 text-[var(--accent)]" /> Customize &amp; Save
             </Link>
           </div>
         </div>
