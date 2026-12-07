@@ -51,6 +51,7 @@ class DatabaseSeeder extends Seeder
             PostSeeder::class,
             CommentSeeder::class,
             CommerceSeeder::class,
+            CustomerReviewSeeder::class,
         ]);
 
         $this->command->info(sprintf(

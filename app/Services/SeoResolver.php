@@ -18,6 +18,7 @@ class SeoResolver
     public function __construct(
         private readonly PortfolioContentService $portfolio,
         private readonly SiteSettings $settings,
+        private readonly CustomerReviewService $reviews,
     ) {}
 
     /**
@@ -61,6 +62,7 @@ class SeoResolver
             '/' => 'home',
             '/about' => 'about',
             '/resume' => 'resume',
+            '/reviews' => 'reviews',
             '/blog' => 'blog',
             '/marketplace' => 'marketplace',
             '/social' => 'social',
@@ -87,6 +89,7 @@ class SeoResolver
 
         $isFilteredBlog = $routeKey === 'blog' && ($request->filled('q') || $request->filled('category') || $request->filled('tag') || (int) $request->query('page', 1) > 1);
         $isFilteredMarket = $routeKey === 'marketplace' && ($request->filled('q') || $request->filled('category') || $request->filled('pricing') || (int) $request->query('page', 1) > 1);
+        $isFilteredReviews = $routeKey === 'reviews' && ($request->filled('invite') || $request->filled('q') || $request->filled('category') || $request->filled('rating') || (int) $request->query('page', 1) > 1);
 
         $seo->set([
             'title' => $title,
@@ -96,7 +99,7 @@ class SeoResolver
             'canonical' => url($path === '/' ? '/' : $path),
             'image' => route('og.image', ['type' => 'page', 'slug' => $routeKey]),
             'authorName' => $profile->name,
-            'noindex' => $isFilteredBlog || $isFilteredMarket,
+            'noindex' => $isFilteredBlog || $isFilteredMarket || $isFilteredReviews,
             'nofollow' => false,
             'noscriptHeading' => $routeKey === 'home' ? "{$profile->name} — {$profile->role}" : $title,
             'noscriptBody' => $routeKey === 'home' ? $profile->bio : $description,
@@ -218,7 +221,7 @@ class SeoResolver
             'noscriptBody' => $product->tagline,
         ]);
 
-        $seo->addSchema([
+        $softwareSchema = [
             '@type' => 'SoftwareApplication',
             'name' => $product->name,
             'description' => $description,
@@ -234,7 +237,20 @@ class SeoResolver
                 'availability' => 'https://schema.org/InStock',
                 'url' => $canonical,
             ],
-        ]);
+        ];
+
+        $productReviewSummary = $this->reviews->summary($product->id);
+        if ($productReviewSummary['total_reviews'] > 0) {
+            $softwareSchema['aggregateRating'] = [
+                '@type' => 'AggregateRating',
+                'ratingValue' => $productReviewSummary['average_rating'],
+                'reviewCount' => $productReviewSummary['total_reviews'],
+                'bestRating' => 5,
+                'worstRating' => 1,
+            ];
+        }
+
+        $seo->addSchema($softwareSchema);
 
         $seo->addSchema($this->breadcrumbSchema([
             ['name' => $brandName, 'url' => url('/')],
@@ -295,6 +311,18 @@ class SeoResolver
                 ]);
             }
 
+            $this->attachProfessionalServiceReviewSchema($seo, $brandName, $profile->name);
+
+            return;
+        }
+
+        if ($routeKey === 'reviews') {
+            $this->attachProfessionalServiceReviewSchema($seo, $brandName, $profile->name);
+            $seo->addSchema($this->breadcrumbSchema([
+                ['name' => $brandName, 'url' => url('/')],
+                ['name' => 'Client Reviews', 'url' => url('/reviews')],
+            ]));
+
             return;
         }
 
@@ -344,6 +372,50 @@ class SeoResolver
             '@type' => 'BreadcrumbList',
             'itemListElement' => $list,
         ];
+    }
+
+    private function attachProfessionalServiceReviewSchema(Seo $seo, string $brandName, string $authorName): void
+    {
+        $summary = $this->reviews->summary();
+        if ($summary['total_reviews'] === 0) {
+            return;
+        }
+
+        $featured = $this->reviews->featuredReviews(5);
+        $reviewNodes = [];
+        foreach ($featured as $item) {
+            $reviewNodes[] = [
+                '@type' => 'Review',
+                'name' => (string) $item['headline'],
+                'reviewBody' => (string) $item['body'],
+                'datePublished' => (string) ($item['published_at'] ?? now()->toIso8601String()),
+                'author' => [
+                    '@type' => 'Person',
+                    'name' => (string) $item['reviewer_name'],
+                ],
+                'reviewRating' => [
+                    '@type' => 'Rating',
+                    'ratingValue' => (int) $item['rating'],
+                    'bestRating' => 5,
+                    'worstRating' => 1,
+                ],
+            ];
+        }
+
+        $seo->addSchema([
+            '@type' => 'ProfessionalService',
+            '@id' => url('/').'#service',
+            'name' => "{$authorName} — {$brandName}",
+            'url' => url('/reviews'),
+            'aggregateRating' => [
+                '@type' => 'AggregateRating',
+                'ratingValue' => $summary['average_rating'],
+                'reviewCount' => $summary['total_reviews'],
+                'bestRating' => 5,
+                'worstRating' => 1,
+            ],
+            'review' => $reviewNodes,
+        ]);
     }
 
     private function isPrivateRoute(string $path): bool

@@ -18,7 +18,7 @@ class BootstrapController extends Controller
     {
         return response()->json([
             'status' => 'ok',
-            'version' => 'v3.8.0',
+            'version' => 'v3.9.0',
             'api_version' => 'v1',
             'php_version' => PHP_VERSION,
             'laravel_version' => app()->version(),

@@ -793,6 +793,13 @@ class PortfolioSeeder extends Seeder
                 'keywords' => 'Shamim Hossain GitHub, Laravel Developer Channels, Engineering RSS Feed',
                 'og_type' => 'website',
             ],
+            [
+                'route_key' => 'reviews',
+                'title' => 'Verified Client Reviews & Satisfaction Score — Shamim Hossain',
+                'description' => 'Read verified client satisfaction ratings, engineering project outcomes, marketplace package reviews, and submit feedback directly.',
+                'keywords' => 'Shamim Hossain Reviews, Laravel Architect Testimonials, Client Satisfaction, Verified Reviews',
+                'og_type' => 'website',
+            ],
         ];
 
         foreach ($pages as $page) {

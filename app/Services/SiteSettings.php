@@ -56,6 +56,7 @@ class SiteSettings
         'show_capabilities',
         'show_packages',
         'show_articles',
+        'show_reviews',
         'show_faq',
         'show_hire_form',
     ];

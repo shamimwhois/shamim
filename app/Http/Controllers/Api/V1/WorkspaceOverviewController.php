@@ -14,6 +14,7 @@ use App\Models\AiConversation;
 use App\Models\AuditLog;
 use App\Models\Comment;
 use App\Models\ContactInquiry;
+use App\Models\CustomerReview;
 use App\Models\Entitlement;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -90,6 +91,7 @@ class WorkspaceOverviewController extends Controller
             'pending_review_products' => 0,
             'pending_manual_orders' => 0,
             'unread_inquiries' => 0,
+            'pending_customer_reviews' => 0,
             'active_handoffs' => 0,
         ];
 
@@ -201,12 +203,18 @@ class WorkspaceOverviewController extends Controller
                 ->all();
 
             $unreadInquiries = ContactInquiry::query()->where('status', 'new')->count();
+            $pendingCustomerReviews = CustomerReview::query()->where('status', CustomerReview::STATUS_PENDING)->count();
+            $approvedCustomerReviews = CustomerReview::query()->approved()->count();
+            $averageCustomerRating = $approvedCustomerReviews > 0
+                ? round((float) CustomerReview::query()->approved()->avg('rating'), 1)
+                : 0.0;
             $activeHandoffs = AiConversation::query()
                 ->whereIn('status', [AiConversation::STATUS_AWAITING_PERMISSION, AiConversation::STATUS_HUMAN_HANDOFF])
                 ->count();
 
             $badges['pending_manual_orders'] = $pendingManual;
             $badges['unread_inquiries'] = $unreadInquiries;
+            $badges['pending_customer_reviews'] = $pendingCustomerReviews;
             $badges['active_handoffs'] = $activeHandoffs;
 
             $paidRevenue = (int) ($orderSummary->paid_revenue ?? 0);
@@ -377,6 +385,16 @@ class WorkspaceOverviewController extends Controller
                     'action_label' => 'Open Live Inbox',
                 ];
             }
+            if ($pendingCustomerReviews > 0) {
+                $postureAlerts[] = [
+                    'code' => 'pending_reviews',
+                    'severity' => 'info',
+                    'title' => "{$pendingCustomerReviews} customer satisfaction review(s) awaiting moderation",
+                    'detail' => 'Verify, approve, and post a Founder reply to publish new social proof.',
+                    'action_to' => '/admin/reviews',
+                    'action_label' => 'Moderate Reviews',
+                ];
+            }
 
             $payload['platform'] = [
                 'metrics' => [
@@ -392,6 +410,9 @@ class WorkspaceOverviewController extends Controller
                     'enabled_gateways' => (int) ($gatewaySummary->enabled_gateways ?? 0),
                     'total_gateways' => (int) ($gatewaySummary->total_gateways ?? 5),
                     'unread_inquiries' => $unreadInquiries,
+                    'pending_customer_reviews' => $pendingCustomerReviews,
+                    'approved_customer_reviews' => $approvedCustomerReviews,
+                    'average_customer_rating' => $averageCustomerRating,
                     'active_handoffs' => $activeHandoffs,
                     'cv_downloads' => $settings->cvDownloadsCount(),
                     'php_version' => PHP_VERSION,

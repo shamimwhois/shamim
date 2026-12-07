@@ -23,6 +23,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Star,
   Sun,
   X,
 } from 'lucide-react';
@@ -63,6 +64,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/admin/media': 'Media Gallery',
   '/admin/payments': 'Payment Gateways',
   '/admin/inquiries': 'Hire Inquiries',
+  '/admin/reviews': 'Client Reviews & CSAT',
   '/admin/settings': 'Website Builder & Settings',
   '/settings': 'Profile, Sessions & API Tokens',
 };
@@ -208,6 +210,12 @@ export function WorkspaceLayout() {
       label: 'Hire Inquiries',
       icon: Inbox,
       badgeCount: badges.unread_inquiries,
+    });
+    governanceItems.push({
+      to: '/admin/reviews',
+      label: 'Client Reviews',
+      icon: Star,
+      badgeCount: badges.pending_customer_reviews,
     });
   }
   if (hasPermission('settings:manage')) {

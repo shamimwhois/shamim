@@ -135,6 +135,7 @@ const SECTION_META: Array<{ key: keyof SiteAppearanceSections; label: string; hi
   { key: 'show_capabilities', label: 'Core Capabilities', hint: 'Domain-filterable matrix' },
   { key: 'show_packages', label: 'Marketplace Packages', hint: 'Featured storefront kits' },
   { key: 'show_articles', label: 'Technical Writing', hint: 'Latest engineering articles' },
+  { key: 'show_reviews', label: 'Client Reviews & CSAT', hint: 'Verified ratings & testimonials' },
   { key: 'show_faq', label: 'Hiring FAQ', hint: 'Expandable engagement Q&A' },
   { key: 'show_hire_form', label: 'Direct Inquiry Form', hint: 'Tracked hiring contact intake' },
 ];

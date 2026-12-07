@@ -1,15 +1,15 @@
-# DevFolio v3.8
+# DevFolio v3.9
 
 [![CI (PHP 8.5 + TypeScript)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml)
 [![Deploy Production](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml)
-![Version: v3.8.0](https://img.shields.io/badge/Version-v3.8.0-10B981)
+![Version: v3.9.0](https://img.shields.io/badge/Version-v3.9.0-10B981)
 ![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)
 ![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
 ![React 19 + TypeScript](https://img.shields.io/badge/React_19-TypeScript_Strict-3178C6?logo=react&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-10B981)
 
-**DevFolio v3.8.0** is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, interactive Eurorack Patch-Bay Showcase, Website & Theme Builder Studio, OWASP ASI06-hardened Self-Learning AI Brain with private client document uploads and dynamic USD/BDT pricing, two-way Telegram Bot + standalone HMAC-SHA256 Telegram Admin Mini App (`/tg-admin`), Model Context Protocol (MCP) server, technical publishing studio, and zero-simulation digital commerce platform**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)**.
+**DevFolio v3.9.0** is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, Verified Client Satisfaction (CSAT) & Reviews Platform (`/reviews` & `/admin/reviews`), interactive Eurorack Patch-Bay Showcase, Website & Theme Builder Studio, OWASP ASI06-hardened Self-Learning AI Brain with private client document uploads and dynamic USD/BDT pricing, two-way Telegram Bot + standalone HMAC-SHA256 Telegram Admin Mini App (`/tg-admin`), Model Context Protocol (MCP) server, technical publishing studio, and zero-simulation digital commerce platform**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)**.
 
 ---
 
@@ -81,6 +81,7 @@ flowchart LR
 | Domain | Key Capabilities |
 | --- | --- |
 | **100% DB-Driven Principal Portfolio & CMS** | Zero static copy in controllers — all 15+ year Principal Laravel Architect content (`PortfolioSeeder`), Why Hire Me ROI pillars, First 30/60/90 Days Impact Blueprint, Production Standards, Case Studies, Career Timeline, Capabilities Matrix, Engineering Principles, Hiring FAQs, and per-route SEO metadata live in normalized DB tables managed live via **Admin → Portfolio & SEO CMS** (`/admin/portfolio`). Includes 4-mode CV Manager with admin `?preview=1` counter bypass. |
+| **Customer Satisfaction (CSAT) & Verified Reviews** | High-conversion Homepage showcase (`#client-reviews`, toggleable in Website Builder) & dedicated `/reviews` wall displaying aggregate rating, `% Would Recommend`, star distribution bars, 3-axis quality/communication/delivery pillars, verified badges, measurable outcomes, Founder public replies, and idempotent Helpful votes. Captures reviews via public modal, signed one-time **Client Invite Links** (`/reviews?invite=...`), **Verified Purchase** buttons on paid orders (`/dashboard/orders` & `/marketplace/:slug`), and post-chat AI CSAT. Governed in `/admin/reviews` with moderation queue, Telegram alerts, Schema.org `AggregateRating`, AI Brain grounding, and MCP `client_reviews`. |
 | **Self-Learning AI Brain, Private Docs & Dynamic Pricing** | Floating `<AiAssistantWidget />` powered by **`laravel/ai ^1.2`** (`ClientConciergeAgent` + Multi-LLM Provider Registry supporting Google Gemini, OpenAI, Anthropic, River AI, Ollama & custom OpenAI-compatible endpoints) + adaptive consultative scoping + live itemized **USD & BDT requirement pricing** (`AiBrainPricingEngine`). Clients can attach up to 5 project documents (`PDF`, `DOCX`, `TXT`, `MD`, images) scanned by `SecureFileUploadGuard`, stored privately on the `local` disk, and parsed in pure PHP. **Self-Learning & Tuning Studio** (`/admin/automation` + daily `php artisan ai:self-train`) distills verified Admin replies and visitor 👍/👎 feedback under strict **OWASP ASI06** anti-poisoning quarantine. |
 | **Two-Way Telegram Bot & Admin Mini App (`/tg-admin`)** | Explicit-consent human handoff to Telegram (`TelegramBotService`) with interactive inline buttons (`✅ Resolve`, `🤖 Resume AI`, `📋 Brief`, `📱 Open Admin Mini App`), dual-transport inbound delivery (signed HTTPS `POST /webhooks/telegram` + automatic localhost `getUpdates` polling & `php artisan telegram:poll`), bidirectional reply echo, and a dedicated mobile-first **Telegram Admin Mini App** (`/tg-admin`) verified via official Telegram WebApp **HMAC-SHA256 `initData`** + owner Chat ID lock. Dual-transport JSON-RPC 2.0 **MCP Server** (`POST /api/v1/mcp` + `php artisan mcp:serve`). |
 | **Interactive Eurorack Patch-Bay & Website Builder** | Hardware-synth **Interactive Signal Patch-Bay** (`ArchitecturePatchBay.tsx`) with drag-a-jack rubber-band wiring, click-a-cable pull/reconnect, zoom/minimap HUD, and split dual-pane `OUT · MONITOR` live preview. Admin **Website & Theme Builder Studio** (`/admin/settings`) ships 4 switchable landing presets and 6 dual-axis WCAG AA Light/Dark color themes with zero-FOUC hydration. |
@@ -302,7 +303,7 @@ Every payment gateway ships **strictly disabled** (`is_enabled = false`, `mode =
 | **Strict HTTP Headers** | `SecurityHeaders` enforces strict CSP (no `'unsafe-eval'` outside local HMR), HSTS (when HTTPS), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, and `Cache-Control: no-store` on authenticated `/api/v1/*` routes. |
 | **Live RBAC & IDOR Prevention** | DB-backed dynamic RBAC rules (`PermissionRegistry` over `AccountRole` → 20 granular `AccountPermission` keys) with anti-lockout admin core guards, route middleware (`permission:*`, `role:*`), model policies (`PostPolicy`, `ProductPolicy`, `OrderPolicy`, `CommentPolicy`, `UserPolicy`), seller review gating, and peer/last-administrator protection. |
 | **Input, Upload, SSRF & AI Safety Guards** | Multi-layer `SecureFileUploadGuard` (`finfo` magic bytes, double-extension/null-byte blocking, PHP/HTML/SVG polyglot scan, PDF `/JavaScript` blocking, ZIP/DOCX Zip-Slip/Zip-Bomb & XXE blocking), DNS-resolving `SafeOutboundUrlValidator` SSRF guard (blocks metadata, IPv6-mapped IPv4, hex/decimal IPs, RFC1918 & DB ports), `AiPromptSafetyGuard` (delimiter neutralization, injection/pricing-poisoning quarantine, PII/secret scrubbing), and Telegram Mini App HMAC-SHA256 `initData` verification. |
-| **Penetration & Security Test Suites** | **`179` Pest tests (`1,485` assertions)** including `BugBountyHardeningTest`, `TelegramTwoWayAndMiniAppTest`, `SelfLearningAndDocumentUploadTest`, `RbacAndSecurityHardeningTest`, `PenetrationHardeningTest`, `RealPaymentGatewaysTest`, and `AuthAndSanctumTest` run on every commit alongside **PHPStan Level 7 (`237` files, `0` errors)** and strict TypeScript. |
+| **Penetration & Security Test Suites** | **`185` Pest tests (`1,543` assertions)** including `CustomerReviewsAndCsatTest`, `BugBountyHardeningTest`, `TelegramTwoWayAndMiniAppTest`, `SelfLearningAndDocumentUploadTest`, `RbacAndSecurityHardeningTest`, `PenetrationHardeningTest`, `RealPaymentGatewaysTest`, and `AuthAndSanctumTest` run on every commit alongside **PHPStan Level 7 (`245` files, `0` errors)** and strict TypeScript. |
 
 ---
 
@@ -368,7 +369,7 @@ See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for full Hostinger secret setup, 
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Domain boundaries, caching strategy, and architectural decisions |
 | [`docs/SCHEMA.md`](docs/SCHEMA.md) & [`docs/ERD.md`](docs/ERD.md) | Database tables, composite indexes, and entity relationships |
 | [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Live DB-backed RBAC matrix (`AccountRole`, `AccountPermission`, `PermissionRegistry`) |
-| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v3.8.0`, `v3.3.2`, `v3.3.1`, `v3.3.0`, `v3.2.0`, `v3.1.0`, `v3.0.0`, `v2.0.0`) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v3.9.0`, `v3.8.0`, `v3.3.2`, `v3.3.1`, `v3.3.0`, `v3.2.0`, `v3.1.0`, `v3.0.0`, `v2.0.0`) |
 
 ---
 

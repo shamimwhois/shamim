@@ -21,6 +21,7 @@ import {
 import { ArchitecturePatchBay } from '@/components/visuals/ArchitecturePatchBay';
 import { AiBrainArchitectureSection } from '@/components/visuals/AiBrainArchitectureSection';
 import { BentoCommandHero, PortraitHeroSection } from '@/components/visuals/LandingHeroVariants';
+import { ClientReviewsSection } from '@/components/reviews/ClientReviewsSection';
 
 const LAYOUT_QUICK_SWITCH: Array<{ id: LayoutPresetId; label: string }> = [
   { id: 'patch-bay-studio', label: 'Patch-Bay Studio' },
@@ -106,6 +107,9 @@ export function HomePage() {
   const articlesBlock = sections.show_articles ? (
     <LatestArticlesStrip posts={data.featured_posts ?? []} />
   ) : null;
+  const reviewsBlock = sections.show_reviews !== false ? (
+    <ClientReviewsSection summary={data.reviews_summary} reviews={data.featured_reviews} />
+  ) : null;
   const faqBlock = sections.show_faq ? (
     <HiringFaqSection faqs={data.hiring_faq ?? data.faqs ?? []} />
   ) : null;
@@ -178,6 +182,7 @@ export function HomePage() {
           {capabilitiesBlock}
           {packagesBlock}
           {articlesBlock}
+          {reviewsBlock}
           {faqBlock}
           {hireBlock}
         </>
@@ -201,6 +206,7 @@ export function HomePage() {
           {capabilitiesBlock}
           {packagesBlock}
           {articlesBlock}
+          {reviewsBlock}
           {faqBlock}
           {hireBlock}
         </>
@@ -219,6 +225,7 @@ export function HomePage() {
           {capabilitiesBlock}
           {packagesBlock}
           {articlesBlock}
+          {reviewsBlock}
           {faqBlock}
           {hireBlock}
         </>
@@ -242,6 +249,7 @@ export function HomePage() {
           {capabilitiesBlock}
           {packagesBlock}
           {articlesBlock}
+          {reviewsBlock}
           {faqBlock}
           {hireBlock}
         </>

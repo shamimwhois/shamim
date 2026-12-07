@@ -22,6 +22,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { label: 'About & Experience', group: 'Public', to: '/about', keywords: 'career philosophy' },
       { label: 'ATS Resume / CV', group: 'Public', to: '/resume', keywords: 'cv pdf print' },
       { label: 'Engineering Blog', group: 'Public', to: '/blog', keywords: 'articles writing' },
+      { label: 'Verified Client Reviews', group: 'Public', to: '/reviews', keywords: 'testimonials ratings satisfaction csat' },
       { label: 'Social Hub', group: 'Public', to: '/social', keywords: 'github linkedin rss' },
       { label: 'Package Marketplace', group: 'Public', to: '/marketplace', keywords: 'products buy store' },
     ];
@@ -71,7 +72,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       list.push({ label: 'Users & RBAC Permission Rules', group: 'Governance', to: '/admin/users', keywords: 'roles permissions matrix' });
     }
     if (hasPermission('inquiry:manage')) {
-      list.push({ label: 'Hire & Consulting Inquiries', group: 'Governance', to: '/admin/inquiries', keywords: 'recruiter inbox' });
+      list.push(
+        { label: 'Hire & Consulting Inquiries', group: 'Governance', to: '/admin/inquiries', keywords: 'recruiter inbox' },
+        { label: 'Client Reviews & CSAT Governance', group: 'Governance', to: '/admin/reviews', keywords: 'testimonials ratings invites moderation' },
+      );
     }
     if (hasPermission('settings:manage')) {
       list.push(

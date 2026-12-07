@@ -68,6 +68,7 @@ export interface SiteAppearanceSections {
   show_capabilities: boolean;
   show_packages: boolean;
   show_articles: boolean;
+  show_reviews: boolean;
   show_faq: boolean;
   show_hire_form: boolean;
 }
@@ -430,6 +431,8 @@ export interface PortfolioPayload {
   stats: Array<{ label: string; value: string }>;
   featured_posts: PostSummary[];
   featured_products: Product[];
+  reviews_summary?: CustomerReviewSummary;
+  featured_reviews?: CustomerReviewItem[];
 }
 
 export interface PortfolioProfileRecord {
@@ -584,6 +587,7 @@ export interface WorkspaceBadges {
   pending_review_products?: number;
   pending_manual_orders?: number;
   unread_inquiries?: number;
+  pending_customer_reviews?: number;
   active_handoffs?: number;
 }
 
@@ -1070,4 +1074,100 @@ export interface RbacMatrixPayload {
     default_permissions: string[];
     locked_permissions: string[];
   }>;
+}
+
+export type ReviewServiceCategory =
+  | 'architecture'
+  | 'custom_build'
+  | 'marketplace_package'
+  | 'security_audit'
+  | 'consultation'
+  | 'support';
+
+export interface CustomerReviewSummary {
+  total_reviews: number;
+  verified_count: number;
+  average_rating: number;
+  recommend_rate: number;
+  sub_ratings: {
+    quality: number | null;
+    communication: number | null;
+    timeliness: number | null;
+  };
+  distribution: Record<string, number>;
+  category_counts: Record<string, number>;
+}
+
+export interface CustomerReviewItem {
+  public_id: string;
+  reviewer_name: string;
+  reviewer_initials: string;
+  reviewer_role: string | null;
+  reviewer_company: string | null;
+  reviewer_location: string | null;
+  service_category: ReviewServiceCategory;
+  service_category_label: string;
+  project_title: string | null;
+  outcome_highlight: string | null;
+  rating: number;
+  quality_rating: number | null;
+  communication_rating: number | null;
+  timeliness_rating: number | null;
+  would_recommend: boolean;
+  headline: string;
+  body: string;
+  source: 'web' | 'order' | 'ai_chat' | 'invite' | 'admin' | string;
+  is_verified: boolean;
+  verification_label: string | null;
+  is_featured: boolean;
+  helpful_count: number;
+  viewer_voted: boolean;
+  admin_reply: string | null;
+  admin_replied_at: string | null;
+  product: { id: number; name: string; slug: string } | null;
+  published_at: string | null;
+}
+
+export interface AdminCustomerReviewItem extends CustomerReviewItem {
+  id: number;
+  status: 'pending' | 'approved' | 'rejected' | 'hidden';
+  reviewer_email: string | null;
+  user_id: number | null;
+  order_id: number | null;
+  order_number: string | null;
+  ai_conversation_id: number | null;
+  review_invite_id: number | null;
+  moderation_note: string | null;
+  moderated_at: string | null;
+  created_at: string | null;
+}
+
+export interface ReviewInvitePublicInfo {
+  client_name: string;
+  client_company: string | null;
+  client_role: string | null;
+  service_category: ReviewServiceCategory;
+  project_title: string | null;
+  product: { id: number; name: string; slug: string } | null;
+  auto_approve: boolean;
+}
+
+export interface AdminReviewInviteRecord {
+  id: number;
+  token: string;
+  invite_url: string;
+  client_name: string;
+  client_email: string;
+  client_company: string | null;
+  client_role: string | null;
+  service_category: ReviewServiceCategory;
+  service_category_label: string;
+  project_title: string | null;
+  product_id: number | null;
+  auto_approve: boolean;
+  status: 'active' | 'completed' | 'expired';
+  is_usable: boolean;
+  expires_at: string | null;
+  used_at: string | null;
+  created_at: string | null;
 }

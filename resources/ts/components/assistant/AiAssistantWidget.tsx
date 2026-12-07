@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Star,
   ThumbsDown,
   ThumbsUp,
   UserCheck,
@@ -202,6 +203,15 @@ export function AiAssistantWidget() {
   const [approvingHandoff, setApprovingHandoff] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
+  // Post-chat Customer Satisfaction (CSAT) quick review bar state
+  const [csatOpen, setCsatOpen] = useState(false);
+  const [csatDismissed, setCsatDismissed] = useState(false);
+  const [csatSubmitted, setCsatSubmitted] = useState(false);
+  const [csatRating, setCsatRating] = useState(5);
+  const [csatName, setCsatName] = useState(user?.name ?? '');
+  const [csatComment, setCsatComment] = useState('');
+  const [csatSubmitting, setCsatSubmitting] = useState(false);
+
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastMessageIdRef = useRef<number>(0);
@@ -214,6 +224,7 @@ export function AiAssistantWidget() {
     if (nextName) {
       setHandoffName((prev) => prev || nextName);
       setBriefName((prev) => prev || nextName);
+      setCsatName((prev) => prev || nextName);
     }
     if (nextEmail) {
       setHandoffEmail((prev) => prev || nextEmail);
@@ -520,6 +531,10 @@ export function AiAssistantWidget() {
     setShowHandoffForm(false);
     setShowBriefCard(false);
     setHandoffConsent(false);
+    setCsatOpen(false);
+    setCsatDismissed(false);
+    setCsatSubmitted(false);
+    setCsatComment('');
     void startConversation({ locale: targetLocale });
   };
 
@@ -618,6 +633,50 @@ export function AiAssistantWidget() {
       setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not save feedback.');
     } finally {
       setFeedbackBusyId(null);
+    }
+  };
+
+  const submitChatCsat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session || csatSubmitting) return;
+    setCsatSubmitting(true);
+    setErrorBanner(null);
+    try {
+      const displayName = csatName.trim() || conversation?.visitor_name || user?.name || 'Website Visitor';
+      const note =
+        csatComment.trim() ||
+        (csatRating >= 4
+          ? 'Helpful, responsive consultation and clear project guidance.'
+          : 'Shared post-chat satisfaction feedback via the assistant.');
+
+      const res = await api.post<{ message: string }>(
+        '/reviews',
+        {
+          reviewer_name: displayName,
+          reviewer_email: conversation?.visitor_email || user?.email || null,
+          reviewer_company: conversation?.visitor_company || null,
+          service_category: 'support',
+          project_title: conversation?.intake_data?.project_title || 'AI Brain & Live Support Consultation',
+          rating: csatRating,
+          communication_rating: csatRating,
+          would_recommend: csatRating >= 4,
+          headline:
+            csatRating >= 4
+              ? `${csatRating}/5 satisfaction with AI & Live Support`
+              : `${csatRating}/5 support experience feedback`,
+          body: note.length >= 15 ? note : `${note} (Rated ${csatRating}/5 via Live Assistant)`,
+          conversation_public_id: session.publicId,
+        },
+        { 'X-Assistant-Token': session.token },
+      );
+
+      setCsatSubmitted(true);
+      setCsatOpen(false);
+      notify(res.message, 'success');
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not submit satisfaction rating.');
+    } finally {
+      setCsatSubmitting(false);
     }
   };
 
@@ -1231,6 +1290,97 @@ export function AiAssistantWidget() {
 
             <div ref={listEndRef} />
           </div>
+
+          {/* Post-Chat Customer Satisfaction (CSAT) Quick Rating Bar */}
+          {session && !csatDismissed && !csatSubmitted && messages.length >= 3 && !showHandoffForm && (
+            <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 px-3.5 py-2">
+              {!csatOpen ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`font-mono text-[10px] font-medium text-[var(--text-secondary)] ${uiLocale === 'bn' ? 'bn-text' : ''}`}>
+                    {uiLocale === 'bn' ? 'অভিজ্ঞতা কেমন লাগলো?' : 'Rate your experience:'}
+                  </span>
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        aria-label={`Rate ${star} out of 5 stars`}
+                        onClick={() => {
+                          setCsatRating(star);
+                          setCsatOpen(true);
+                        }}
+                        className="cursor-pointer rounded p-1 transition-transform hover:scale-110"
+                      >
+                        <Star className="h-3.5 w-3.5 text-amber-400 hover:fill-amber-400" />
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setCsatDismissed(true)}
+                      aria-label="Dismiss rating prompt"
+                      className="ml-1 cursor-pointer rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void submitChatCsat(e)} className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setCsatRating(star)}
+                          aria-label={`Select ${star} stars`}
+                          className="cursor-pointer p-0.5"
+                        >
+                          <Star
+                            className={`h-3.5 w-3.5 ${
+                              star <= csatRating ? 'fill-amber-400 text-amber-400' : 'text-[var(--border-strong)]'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                      <span className="ml-1 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
+                        {csatRating}/5
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCsatOpen(false)}
+                      aria-label="Collapse rating form"
+                      className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    required
+                    minLength={2}
+                    value={csatName}
+                    onChange={(e) => setCsatName(e.target.value)}
+                    placeholder={uiLocale === 'bn' ? 'আপনার নাম *' : 'Your name *'}
+                    aria-label="Your name for review"
+                    className="df-input py-1.5 text-xs"
+                  />
+                  <input
+                    required
+                    minLength={15}
+                    value={csatComment}
+                    onChange={(e) => setCsatComment(e.target.value)}
+                    placeholder={uiLocale === 'bn' ? 'এক লাইনে আপনার অভিজ্ঞতা লিখুন...' : 'One-line review of your experience...'}
+                    aria-label="Short satisfaction review"
+                    className="df-input py-1.5 text-xs"
+                  />
+                  <Button type="submit" size="sm" variant="primary" loading={csatSubmitting} className="w-full">
+                    {uiLocale === 'bn' ? 'রিভিউ সাবমিট করুন' : 'Submit Satisfaction Review'}
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Human Handoff Trigger Bar */}
           {!isHumanLive && !showHandoffForm && (

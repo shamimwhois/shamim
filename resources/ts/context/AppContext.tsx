@@ -28,6 +28,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceConfig = {
     show_capabilities: true,
     show_packages: true,
     show_articles: true,
+    show_reviews: true,
     show_faq: true,
     show_hire_form: true,
   },

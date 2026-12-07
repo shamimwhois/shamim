@@ -9,11 +9,14 @@ use App\Models\ContactInquiry;
 use App\Models\PortfolioHighlight;
 use App\Models\Post;
 use App\Models\Product;
+use App\Models\User;
+use App\Services\CustomerReviewService;
 use App\Services\PortfolioContentService;
 use App\Support\ApiPresenter;
 use App\Support\ContentCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
@@ -25,8 +28,11 @@ use Throwable;
  */
 class PortfolioController extends Controller
 {
-    public function show(PortfolioContentService $portfolio): JsonResponse
-    {
+    public function show(
+        Request $request,
+        PortfolioContentService $portfolio,
+        CustomerReviewService $reviews,
+    ): JsonResponse {
         $featuredPosts = ContentCache::flexible('api.v1.portfolio.posts', 120, 600, static function (): array {
             return Post::query()
                 ->published()
@@ -55,6 +61,10 @@ class PortfolioController extends Controller
                 ->all();
         });
 
+        /** @var User|null $viewer */
+        $viewer = Auth::guard('sanctum')->user();
+        $voterHash = $reviews->voterHash($viewer?->id, (string) $request->ip());
+
         return response()->json([
             'author' => $portfolio->authorPayload(),
             'stats' => $portfolio->formattedHighlights(PortfolioHighlight::KIND_STAT),
@@ -69,6 +79,8 @@ class PortfolioController extends Controller
             'experience' => $portfolio->formattedExperiences(),
             'featured_posts' => $featuredPosts,
             'featured_products' => $featuredProducts,
+            'reviews_summary' => $reviews->summary(),
+            'featured_reviews' => $reviews->featuredReviews(6, $voterHash),
         ]);
     }
 

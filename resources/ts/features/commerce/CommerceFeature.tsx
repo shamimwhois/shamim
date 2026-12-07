@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, CreditCard, Download, FileText, KeyRound, Package, Trash2 } from 'lucide-react';
+import { CheckCircle2, CreditCard, Download, FileText, KeyRound, Package, Star, Trash2 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
@@ -19,6 +19,7 @@ import {
   formatDate,
   statusTone,
 } from '@/design-system';
+import { ReviewSubmitModal, type ReviewModalPrefill } from '@/components/reviews/ReviewSubmitModal';
 import type { CartResponse, OrderRecord, PaginationMeta, PublicGateway } from '@/types/api';
 
 function isSafePaymentRedirect(url: string): boolean {
@@ -480,6 +481,7 @@ export function CheckoutPage() {
 export function BuyerOrdersPage() {
   useDocumentTitle('My Orders & Licenses');
   const [page, setPage] = useState(1);
+  const [reviewPrefill, setReviewPrefill] = useState<ReviewModalPrefill | null>(null);
   const { data, loading, error } = useResource<{ data: OrderRecord[]; meta: PaginationMeta }>(
     `/orders${page > 1 ? `?page=${page}` : ''}`,
   );
@@ -534,6 +536,22 @@ export function BuyerOrdersPage() {
                     {order.is_payable && (
                       <ButtonLink to={`/checkout/${order.order_number}`} variant="primary" size="sm">Pay Now</ButtonLink>
                     )}
+                    {order.is_paid && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          setReviewPrefill({
+                            orderNumber: order.order_number,
+                            productId: order.items[0]?.product_id ?? undefined,
+                            productName: order.items[0]?.product_name ?? undefined,
+                            serviceCategory: 'marketplace_package',
+                          })
+                        }
+                      >
+                        <Star className="h-3.5 w-3.5 text-amber-400" /> Leave Verified Review
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -574,6 +592,12 @@ export function BuyerOrdersPage() {
           <Pagination meta={meta} onPageChange={setPage} />
         </>
       )}
+
+      <ReviewSubmitModal
+        open={reviewPrefill !== null}
+        onClose={() => setReviewPrefill(null)}
+        prefill={reviewPrefill ?? undefined}
+      />
     </div>
   );
 }

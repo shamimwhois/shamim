@@ -6,6 +6,7 @@ namespace App\Services\Telegram;
 
 use App\Actions\Assistant\HandleTelegramWebhook;
 use App\Models\AiConversation;
+use App\Models\CustomerReview;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AutomationSettings;
 use Illuminate\Http\Request;
@@ -150,6 +151,39 @@ class TelegramBotService
         $text = "📤 [{$conversation->shortRef()}] {$adminName} ({$source} → {$visitor}):\n{$body}";
 
         return $this->sendMessage($chatId, $text, $conversation->telegram_thread_message_id);
+    }
+
+    /**
+     * Alert the owner on Telegram whenever a customer submits a new satisfaction rating or review.
+     *
+     * @return array{ok: bool, message_id: int|null, error: string|null}
+     */
+    public function notifyNewReview(CustomerReview $review): array
+    {
+        $chatId = $this->automation->telegramAdminChatId();
+        if (! $this->automation->isTelegramReady() || $chatId === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'Telegram Bot is not active.'];
+        }
+
+        $stars = str_repeat('★', max(1, min(5, $review->rating))).str_repeat('☆', max(0, 5 - $review->rating));
+        $badge = $review->is_verified ? '✅ Verified' : '⏳ Pending verification';
+        $statusLabel = $review->status === CustomerReview::STATUS_APPROVED ? 'Live immediately' : 'Queued for moderation';
+        $company = filled($review->reviewer_company) ? " ({$review->reviewer_company})" : '';
+        $excerpt = mb_strimwidth(trim($review->body), 0, 260, '…');
+
+        $lines = [
+            "⭐ New Customer Review ({$review->rating}/5) {$stars}",
+            "Client: {$review->reviewer_name}{$company}",
+            "Category: {$review->categoryLabel()} · {$badge}",
+            "Status: {$statusLabel}",
+            "Headline: \"{$review->headline}\"",
+            '',
+            $excerpt,
+            '',
+            'Moderate & reply: '.url('/admin/reviews'),
+        ];
+
+        return $this->sendMessage($chatId, implode("\n", $lines));
     }
 
     /**

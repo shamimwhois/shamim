@@ -7,6 +7,7 @@ use App\Models\PaymentGateway;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use App\Services\CustomerReviewService;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Support\ApiPresenter;
 use App\Support\ContentCache;
@@ -14,6 +15,7 @@ use App\Support\SqlLike;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class MarketplaceController extends Controller
 {
@@ -88,8 +90,12 @@ class MarketplaceController extends Controller
         ]);
     }
 
-    public function show(Request $request, Product $product, PaymentGatewayManager $gateways): JsonResponse
-    {
+    public function show(
+        Request $request,
+        Product $product,
+        PaymentGatewayManager $gateways,
+        CustomerReviewService $reviews,
+    ): JsonResponse {
         if (! $product->isPublished()) {
             return response()->json(['message' => 'Product not found.'], 404);
         }
@@ -97,8 +103,9 @@ class MarketplaceController extends Controller
         $product->load(['category', 'seller']);
 
         /** @var User|null $user */
-        $user = $request->user();
+        $user = Auth::guard('sanctum')->user() ?? $request->user();
         $owned = $user !== null && $user->ownsProduct($product);
+        $voterHash = $reviews->voterHash($user?->id, (string) $request->ip());
 
         $availableGateways = $gateways->availableForCurrency($product->currency)
             ->map(fn (PaymentGateway $g): array => ApiPresenter::paymentGatewayPublic($g))
@@ -108,6 +115,8 @@ class MarketplaceController extends Controller
         return response()->json([
             'product' => ApiPresenter::product($product, owned: $owned),
             'available_gateways' => $availableGateways,
+            'reviews_summary' => $reviews->summary($product->id),
+            'reviews' => $reviews->productReviews($product->id, 12, $voterHash),
         ]);
     }
 }

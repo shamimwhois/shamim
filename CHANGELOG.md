@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-08
+
+### Added
+
+- **Customer Satisfaction (CSAT) & Verified Client Reviews Platform (`/reviews` & `/admin/reviews`)**:
+  - Added normalized schema (`2026_12_08_000002_create_customer_reviews_tables.php`) and Eloquent models (`CustomerReview`, `ReviewInvite`, `CustomerReviewVote`) with strict `$fillable` mass-assignment exclusion of privileged governance columns, plus idempotent `CustomerReviewSeeder` seeding 6 verified client engagements.
+  - Built `CustomerReviewService` with cached CSAT summary metrics (average rating, `% Would Recommend`, 5★–1★ distribution, 3-axis Quality / Communication / On-Time Delivery ratings), privacy-safe public serialization (never exposing emails, IP hashes, or internal moderation notes), idempotent "Helpful" upvote toggling, and `AiPromptSafetyGuard` XSS/prompt-injection screening.
+  - Added 4 verified review submission channels via `POST /api/v1/reviews`:
+    1. Public review modal with honeypot, IP cooldown, and Admin moderation queue.
+    2. Cryptographically signed one-time Client Review Invite Links (`GET /api/v1/reviews/invite/{token}`, `/reviews?invite=<token>`) with pre-filled client/project details and automatic **`Verified Client`** badge.
+    3. Authenticated **Verified Purchase** reviews launched from `/dashboard/orders` paid orders (with cross-user IDOR and duplicate order guards) and package reviews on `/marketplace/:slug`.
+    4. Post-chat CSAT 1–5 star bar inside `<AiAssistantWidget />` verified via `X-Assistant-Token`.
+  - Built high-conversion Homepage **Verified Client Satisfaction Showcase** (`ClientReviewsSection.tsx`, toggleable via `appearance.sections.show_reviews` in Website Builder across all 4 presets) and dedicated filterable `/reviews` directory (`ReviewsPage.tsx`).
+  - Built enterprise **Admin Reviews & CSAT Governance Studio** (`/admin/reviews`, `AdminReviewsPage.tsx` + `Admin\ReviewController`) using the Two-Column Categorized Sub-Sidebar layout: moderation queue & bulk actions, official **Founder Public Reply** editor, signed Client Invite Link generator with 1-click Copy Link / Outreach Message, offline verified testimonial import, CSAT analytics & maintenance SOP, immutable `AuditLogger` entries, live sidebar badge counts (`badges.pending_customer_reviews`), and instant Telegram new-review alerts (`TelegramBotService::notifyNewReview()`).
+  - Integrated verified reviews into **Schema.org SEO** (`AggregateRating` + `Review` JSON-LD on `/`, `/reviews`, and `/marketplace/{slug}` + `/reviews` in `/sitemap.xml`), **AI Brain Concierge** grounding (`ClientConciergeAgent`), and **MCP Server** (`client_reviews` tool + `devfolio://portfolio/reviews` resource).
+  - Added `tests/Feature/Reviews/CustomerReviewsAndCsatTest.php` bringing the verified suite to **185 passed / 1,543 assertions** (`PHPStan Level 7: 245/245 files, 0 errors`).
+
 ## [3.8.0] - 2026-12-07
 
 ### Added

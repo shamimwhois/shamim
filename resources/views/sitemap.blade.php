@@ -49,6 +49,14 @@
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
+    <url>
+        <loc>{{ route('reviews.index') }}</loc>
+        @if (! empty($staticLastMod))
+            <lastmod>{{ $staticLastMod->toAtomString() }}</lastmod>
+        @endif
+        <changefreq>weekly</changefreq>
+        <priority>0.8</priority>
+    </url>
 
     {{-- Published posts --}}
     @foreach ($posts as $post)

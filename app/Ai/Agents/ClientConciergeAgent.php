@@ -23,6 +23,7 @@ use App\Services\AiBrain\AiBrainBriefCompiler;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AutomationSettings;
+use App\Services\CustomerReviewService;
 use App\Services\PortfolioContentService;
 use App\Services\Security\AiPromptSafetyGuard;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -168,6 +169,7 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
         $learning = app(AiBrainSelfLearningService::class);
         $querySeed = $this->latestQuery ?? (string) ($intakeData['business_goal'] ?? $category ?? '');
         $learnedBlock = $learning->formatForPrompt($learning->retrieveRelevantKnowledge($querySeed, $category, 6));
+        $reviewsSummaryBlock = app(CustomerReviewService::class)->aiSocialProofDigest(4);
 
         $safety = app(AiPromptSafetyGuard::class);
         $attachments = $this->conversation->attachments()->where('scan_status', AiAttachment::SCAN_CLEAN)->latest('id')->limit(3)->get();
@@ -239,6 +241,9 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
 
         ### Core Architectural Capabilities
         {$capabilitiesSummary}
+
+        ### Verified Client Satisfaction & Testimonials (Live DB — /reviews)
+        {$reviewsSummaryBlock}
         PROMPT;
     }
 

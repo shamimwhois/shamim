@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\Admin\PaymentGatewayController as AdminPaymentGa
 use App\Http\Controllers\Api\V1\Admin\PortfolioCmsController as AdminPortfolioCmsController;
 use App\Http\Controllers\Api\V1\Admin\RbacController as AdminRbacController;
 use App\Http\Controllers\Api\V1\Admin\ReportsController as AdminReportsController;
+use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\AssistantController;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BlogController;
 use App\Http\Controllers\Api\V1\BootstrapController;
 use App\Http\Controllers\Api\V1\CommerceController;
+use App\Http\Controllers\Api\V1\CustomerReviewController;
 use App\Http\Controllers\Api\V1\Dashboard\CommentModerationController;
 use App\Http\Controllers\Api\V1\Dashboard\PostController as DashboardPostController;
 use App\Http\Controllers\Api\V1\Dashboard\TaxonomyController;
@@ -48,6 +50,17 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
     Route::post('/inquiries', [PortfolioController::class, 'storeInquiry'])
         ->middleware('throttle:public-writes')
         ->name('api.v1.inquiries.store');
+
+    Route::get('/reviews', [CustomerReviewController::class, 'index'])->name('api.v1.reviews.index');
+    Route::get('/reviews/invite/{token}', [CustomerReviewController::class, 'showInvite'])
+        ->where('token', '[A-Fa-f0-9]+')
+        ->name('api.v1.reviews.invite.show');
+    Route::post('/reviews', [CustomerReviewController::class, 'store'])
+        ->middleware('throttle:public-writes')
+        ->name('api.v1.reviews.store');
+    Route::post('/reviews/{review:public_id}/helpful', [CustomerReviewController::class, 'toggleHelpful'])
+        ->middleware('throttle:public-writes')
+        ->name('api.v1.reviews.helpful');
 
     Route::get('/posts', [BlogController::class, 'index'])->name('api.v1.posts.index');
     Route::get('/posts/{post:slug}', [BlogController::class, 'show'])->name('api.v1.posts.show');
@@ -276,6 +289,16 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                 Route::get('/inquiries', [AdminInquiryController::class, 'index'])->name('api.v1.admin.inquiries.index');
                 Route::patch('/inquiries/{inquiry}', [AdminInquiryController::class, 'update'])->name('api.v1.admin.inquiries.update');
                 Route::delete('/inquiries/{inquiry}', [AdminInquiryController::class, 'destroy'])->name('api.v1.admin.inquiries.destroy');
+
+                Route::get('/reviews', [AdminReviewController::class, 'index'])->name('api.v1.admin.reviews.index');
+                Route::post('/reviews', [AdminReviewController::class, 'store'])->name('api.v1.admin.reviews.store');
+                Route::post('/reviews/bulk', [AdminReviewController::class, 'bulk'])->name('api.v1.admin.reviews.bulk');
+                Route::patch('/reviews/{review}', [AdminReviewController::class, 'update'])->name('api.v1.admin.reviews.update');
+                Route::delete('/reviews/{review}', [AdminReviewController::class, 'destroy'])->name('api.v1.admin.reviews.destroy');
+
+                Route::get('/reviews/invites', [AdminReviewController::class, 'invites'])->name('api.v1.admin.reviews.invites.index');
+                Route::post('/reviews/invites', [AdminReviewController::class, 'storeInvite'])->name('api.v1.admin.reviews.invites.store');
+                Route::delete('/reviews/invites/{invite}', [AdminReviewController::class, 'destroyInvite'])->name('api.v1.admin.reviews.invites.destroy');
             });
 
             Route::middleware('permission:settings:manage')->group(function (): void {

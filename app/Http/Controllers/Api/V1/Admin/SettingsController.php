@@ -154,7 +154,7 @@ class SettingsController extends Controller
         ];
 
         foreach (SiteSettings::SECTION_KEYS as $key) {
-            $rules["sections.{$key}"] = ['required', 'boolean'];
+            $rules["sections.{$key}"] = ['sometimes', 'boolean'];
         }
 
         /** @var array<string, mixed> $validated */

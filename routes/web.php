@@ -60,6 +60,7 @@ Route::match(['get', 'post'], '/payments/callback/{driver}', PaymentCallbackCont
 Route::get('/', SpaController::class)->name('home');
 Route::get('/about', SpaController::class)->name('about');
 Route::get('/resume', SpaController::class)->name('resume');
+Route::get('/reviews', SpaController::class)->name('reviews.index');
 Route::get('/social', SpaController::class)->name('social.index');
 Route::get('/blog', SpaController::class)->name('blog.index');
 Route::get('/blog/{post:slug}', SpaController::class)->name('blog.show');

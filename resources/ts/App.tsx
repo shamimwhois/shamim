@@ -10,6 +10,7 @@ import { useDocumentTitle } from '@/shared/hooks/useAsync';
 const HomePage = lazy(() => import('@/pages/public/HomePage').then((m) => ({ default: m.HomePage })));
 const AboutPage = lazy(() => import('@/pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ResumePage = lazy(() => import('@/pages/public/ResumePage').then((m) => ({ default: m.ResumePage })));
+const ReviewsPage = lazy(() => import('@/pages/public/ReviewsPage').then((m) => ({ default: m.ReviewsPage })));
 const SocialHubPage = lazy(() => import('@/pages/public/SocialHubPage').then((m) => ({ default: m.SocialHubPage })));
 const BlogIndexPage = lazy(() => import('@/pages/public/BlogPages').then((m) => ({ default: m.BlogIndexPage })));
 const BlogShowPage = lazy(() => import('@/pages/public/BlogPages').then((m) => ({ default: m.BlogShowPage })));
@@ -47,6 +48,7 @@ const AdminPortfolioPage = lazy(() => import('@/components/workspace/PortfolioCm
 const AdminAutomationPage = lazy(() => import('@/components/workspace/AutomationConsolePanel').then((m) => ({ default: m.AdminAutomationPage })));
 const AdminReportsPage = lazy(() => import('@/components/workspace/AdminReportsPage').then((m) => ({ default: m.AdminReportsPage })));
 const AdminMediaPage = lazy(() => import('@/components/workspace/AdminMediaPage').then((m) => ({ default: m.AdminMediaPage })));
+const AdminReviewsPage = lazy(() => import('@/components/workspace/AdminReviewsPage').then((m) => ({ default: m.AdminReviewsPage })));
 const TelegramMiniAppPage = lazy(() => import('@/pages/telegram/TelegramMiniAppPage').then((m) => ({ default: m.TelegramMiniAppPage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -109,6 +111,7 @@ function AppRoutes() {
             <Route path="/" element={<HomePage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/resume" element={<ResumePage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/social" element={<SocialHubPage />} />
             <Route path="/blog" element={<BlogIndexPage />} />
             <Route path="/blog/:slug" element={<BlogShowPage />} />
@@ -152,6 +155,7 @@ function AppRoutes() {
             <Route path="/admin/reports" element={<RequirePermission permissions={['sale:view-any']}><AdminReportsPage /></RequirePermission>} />
             <Route path="/admin/payments" element={<RequirePermission permissions={['payment:configure']}><AdminPaymentsPage /></RequirePermission>} />
             <Route path="/admin/inquiries" element={<RequirePermission permissions={['inquiry:manage']}><AdminInquiriesPage /></RequirePermission>} />
+            <Route path="/admin/reviews" element={<RequirePermission permissions={['inquiry:manage']}><AdminReviewsPage /></RequirePermission>} />
             <Route path="/admin/settings" element={<RequirePermission permissions={['settings:manage']}><AdminSettingsPage /></RequirePermission>} />
 
             <Route path="/settings" element={<AccountSettingsPage />} />

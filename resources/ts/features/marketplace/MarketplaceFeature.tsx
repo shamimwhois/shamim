@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Bookmark, Check, CheckCircle2, Clock, Download, ExternalLink, Search, ShoppingCart } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, CheckCircle2, Clock, Download, ExternalLink, MessageSquarePlus, Search, ShoppingCart } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
@@ -17,7 +17,17 @@ import {
   Pagination,
   SectionHeader,
 } from '@/design-system';
-import type { OrderRecord, PaginationMeta, Product, ProductCategory, PublicGateway } from '@/types/api';
+import { ReviewCard, StarRatingDisplay } from '@/components/reviews/ReviewPrimitives';
+import { ReviewSubmitModal } from '@/components/reviews/ReviewSubmitModal';
+import type {
+  CustomerReviewItem,
+  CustomerReviewSummary,
+  OrderRecord,
+  PaginationMeta,
+  Product,
+  ProductCategory,
+  PublicGateway,
+} from '@/types/api';
 
 function ProductCard({ product }: { product: Product }) {
   return (
@@ -157,12 +167,18 @@ export function ProductDetailPage() {
   const navigate = useNavigate();
   const { user, setCartCount, notify } = useApp();
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
 
-  const { data, loading } = useResource<{ product: Product; available_gateways: PublicGateway[] }>(
-    slug ? `/products/${slug}` : null,
-  );
+  const { data, loading, reload } = useResource<{
+    product: Product;
+    available_gateways: PublicGateway[];
+    reviews_summary?: CustomerReviewSummary;
+    reviews?: CustomerReviewItem[];
+  }>(slug ? `/products/${slug}` : null);
   const product = data?.product ?? null;
   const gateways = data?.available_gateways ?? [];
+  const reviewSummary = data?.reviews_summary ?? null;
+  const packageReviews = data?.reviews ?? [];
   useDocumentTitle(product ? `${product.name} · Marketplace` : 'Package');
 
   if (loading) return <PageLoader label="Loading package..." />;
@@ -320,6 +336,40 @@ export function ProductDetailPage() {
               )}
             </div>
           )}
+
+          {/* Verified Package Customer Reviews */}
+          <div className="df-card space-y-5 p-6 sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">
+                  Verified Customer Reviews
+                </h2>
+                {reviewSummary && reviewSummary.total_reviews > 0 ? (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <StarRatingDisplay rating={reviewSummary.average_rating} size="sm" showNumeric />
+                    <span className="font-mono text-xs text-[var(--text-muted)]">
+                      ({reviewSummary.total_reviews} review{reviewSummary.total_reviews === 1 ? '' : 's'} · {reviewSummary.recommend_rate}% recommend)
+                    </span>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    No package reviews yet — share how this kit performed in production.
+                  </p>
+                )}
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => setReviewModalOpen(true)}>
+                <MessageSquarePlus className="h-3.5 w-3.5" /> Review Package
+              </Button>
+            </div>
+
+            {packageReviews.length > 0 && (
+              <div className="grid gap-4">
+                {packageReviews.map((rev) => (
+                  <ReviewCard key={rev.public_id} review={rev} />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <aside className="min-w-0 lg:col-span-4">
@@ -387,6 +437,19 @@ export function ProductDetailPage() {
           </div>
         </aside>
       </div>
+
+      <ReviewSubmitModal
+        open={reviewModalOpen}
+        onClose={() => setReviewModalOpen(false)}
+        prefill={{
+          productId: product.id,
+          productName: product.name,
+          serviceCategory: 'marketplace_package',
+        }}
+        onSubmitted={(_r, published) => {
+          if (published) reload();
+        }}
+      />
     </div>
   );
 }

@@ -287,6 +287,7 @@ export function PublicLayout() {
               </a>
             )}
             <Link to="/blog" className="hover:text-[var(--text-primary)]">Writing</Link>
+            <Link to="/reviews" className="hover:text-[var(--text-primary)]">Client Reviews</Link>
             <Link to="/social" className="hover:text-[var(--text-primary)]">Social Hub</Link>
             <Link to="/marketplace" className="hover:text-[var(--text-primary)]">Marketplace</Link>
             <a href="/api/v1/health" target="_blank" rel="noopener noreferrer" className="font-mono hover:text-[var(--accent)]">

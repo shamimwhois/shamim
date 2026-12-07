@@ -12,6 +12,7 @@ use App\Models\AiMessage;
 use App\Models\ContactInquiry;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\CustomerReviewService;
 use App\Services\PortfolioContentService;
 use App\Services\SiteSettings;
 use Laravel\Ai\Tools\Request as ToolRequest;
@@ -54,7 +55,7 @@ class McpServer
                 ],
                 'serverInfo' => [
                     'name' => 'devfolio-mcp',
-                    'version' => '3.8.0',
+                    'version' => '3.9.0',
                     'brand' => $this->settings->brandName(),
                 ],
             ]),
@@ -108,6 +109,17 @@ class McpServer
                     'properties' => [
                         'query' => ['type' => 'string'],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'client_reviews',
+                'scope' => 'public',
+                'description' => 'Read aggregate client satisfaction (CSAT) score, recommend rate, star distribution, and featured verified client reviews.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 12],
                     ],
                 ],
             ],
@@ -201,6 +213,7 @@ class McpServer
             'portfolio_profile' => (string) (new SearchPortfolioKnowledgeTool($this->portfolio))->handle($toolReq),
             'search_packages' => (string) (new SearchMarketplacePackagesTool)->handle($toolReq),
             'search_articles' => (string) (new SearchEngineeringArticlesTool)->handle($toolReq),
+            'client_reviews' => $this->execClientReviews($args),
             'submit_project_inquiry' => (string) (new CaptureProjectBriefTool)->handle($toolReq),
             'list_inquiries' => $this->execListInquiries($args, $user),
             'list_ai_conversations' => $this->execListConversations($args, $user),
@@ -239,6 +252,11 @@ class McpServer
                 'name' => 'Production Case Studies',
                 'mimeType' => 'application/json',
             ],
+            [
+                'uri' => 'devfolio://portfolio/reviews',
+                'name' => 'Verified Client Satisfaction & Reviews',
+                'mimeType' => 'application/json',
+            ],
         ];
     }
 
@@ -258,6 +276,10 @@ class McpServer
             'devfolio://portfolio/projects' => [
                 'projects' => $this->portfolio->formattedProjects(),
             ],
+            'devfolio://portfolio/reviews' => [
+                'summary' => app(CustomerReviewService::class)->summary(),
+                'featured_reviews' => app(CustomerReviewService::class)->featuredReviews(8),
+            ],
             default => null,
         };
 
@@ -274,6 +296,20 @@ class McpServer
                 ],
             ],
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     */
+    private function execClientReviews(array $args): string
+    {
+        $limit = max(1, min(12, (int) ($args['limit'] ?? 6)));
+        $service = app(CustomerReviewService::class);
+
+        return (string) json_encode([
+            'summary' => $service->summary(),
+            'reviews' => $service->featuredReviews($limit),
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /**
