@@ -66,17 +66,18 @@ Configure in **Repository Settings → Secrets and variables → Actions**:
 | `HOSTINGER_FTP_PASSWORD` | FTP password |
 | `HOSTINGER_FTP_PATH` | *(Optional)* Remote path (defaults to `/`) |
 
-### Optional Repository Variable (Enables Post-Deploy Health Check & Auto-Rollback)
+### Optional Repository Variables (Health Check, Auto-Rollback & PHP 8.5 CLI Path)
 
-- `APP_URL` (in **Settings → Secrets and variables → Actions → Variables**): e.g. `https://shamim.dev`. When set, `Deploy Production` checks `GET ${APP_URL}/up` after swapping and automatically rolls back to `.previous` if the check fails.
+- `APP_URL` (in **Settings → Secrets and variables → Actions → Variables**): e.g. `https://www.shamimstack.com`. When set, `Deploy Production` checks `GET ${APP_URL}/up` after swapping and automatically rolls back to `.previous` if the check fails.
+- `HOSTINGER_PHP_BIN` *(Optional)*: Explicit PHP 8.5 CLI path on Hostinger (auto-detects `/opt/alt/php85/usr/bin/php`, `/usr/local/lsws/lsphp85/bin/php`, `php8.5`, or `php` by default).
 
 ## Hostinger Cron Jobs (Queue & Scheduler)
 
-Add in hPanel → **Advanced → Cron Jobs** (runs `orders:expire-stale`, `cache:prune-database`, `posts:recount`, `auth:clear-resets`, and drains database queues):
+Add in hPanel → **Advanced → Cron Jobs** (use `/opt/alt/php85/usr/bin/php` if default `php` on your Hostinger plan is older than 8.5):
 
 ```bash
-* * * * * cd /home/u123456789/domains/example.com/devfolio && php artisan schedule:run >> /dev/null 2>&1
-* * * * * cd /home/u123456789/domains/example.com/devfolio && php artisan queue:work --stop-when-empty --max-time=55 >> /dev/null 2>&1
+* * * * * cd /home/u123456789/domains/example.com/devfolio && /opt/alt/php85/usr/bin/php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /home/u123456789/domains/example.com/devfolio && /opt/alt/php85/usr/bin/php artisan queue:work --stop-when-empty --max-time=55 >> /dev/null 2>&1
 ```
 
 ## Manual Rollback

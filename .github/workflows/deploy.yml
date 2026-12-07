@@ -274,6 +274,7 @@ jobs:
           SSH_USER: ${{ secrets.HOSTINGER_USER }}
           DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
           APP_ENV_FILE: ${{ secrets.HOSTINGER_APP_ENV }}
+          HOSTINGER_PHP_BIN: ${{ vars.HOSTINGER_PHP_BIN }}
         run: |
           set -euo pipefail
           STAGING="${DEPLOY_PATH}.incoming"
@@ -288,25 +289,27 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
             -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
-            "set -euo pipefail && test -f '$STAGING/deploy/hostinger-deploy.sh' && cd '$STAGING' && bash deploy/hostinger-deploy.sh '$STAGING' '$DEPLOY_PATH'"
+            "set -euo pipefail && test -f '$STAGING/deploy/hostinger-deploy.sh' && cd '$STAGING' && PHP_BIN='${HOSTINGER_PHP_BIN}' bash deploy/hostinger-deploy.sh prepare '$STAGING' '$DEPLOY_PATH'"
 
-      - name: Atomically swap release into live path
+      - name: Atomically swap release into live path and warm live caches
         if: steps.transport.outputs.mode == 'ssh'
         env:
           SSH_HOST: ${{ secrets.HOSTINGER_HOST }}
           SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
           SSH_USER: ${{ secrets.HOSTINGER_USER }}
           DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+          HOSTINGER_PHP_BIN: ${{ vars.HOSTINGER_PHP_BIN }}
         run: |
           set -euo pipefail
           STAGING="${DEPLOY_PATH}.incoming"
 
           ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
             -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$SSH_USER@$SSH_HOST" bash -s -- "$STAGING" "$DEPLOY_PATH" <<'REMOTE'
+            "$SSH_USER@$SSH_HOST" bash -s -- "$STAGING" "$DEPLOY_PATH" "$HOSTINGER_PHP_BIN" <<'REMOTE'
           set -euo pipefail
           STAGING="$1"
           LIVE="$2"
+          PHP_BIN="$3"
 
           if [ ! -d "$STAGING" ]; then
             echo "ERROR: staging directory $STAGING does not exist; aborting swap." >&2
@@ -320,6 +323,9 @@ jobs:
 
           mv "$STAGING" "$LIVE"
           echo "Atomically swapped $STAGING -> $LIVE"
+
+          cd "$LIVE"
+          PHP_BIN="$PHP_BIN" bash deploy/hostinger-deploy.sh activate "$LIVE"
           REMOTE
 
       - name: Verify live health endpoint (with automatic rollback on failure)
@@ -330,6 +336,7 @@ jobs:
           SSH_PORT: ${{ secrets.HOSTINGER_PORT || '65002' }}
           SSH_USER: ${{ secrets.HOSTINGER_USER }}
           DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+          HOSTINGER_PHP_BIN: ${{ vars.HOSTINGER_PHP_BIN }}
         run: |
           set -euo pipefail
           if ! curl --fail --silent --show-error --max-time 15 --retry 5 --retry-delay 5 "${APP_URL}/up"; then
@@ -337,7 +344,7 @@ jobs:
             ssh -i ~/.ssh/id_ed25519 -p "$SSH_PORT" \
               -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
               "$SSH_USER@$SSH_HOST" \
-              "bash '${DEPLOY_PATH}/deploy/hostinger-rollback.sh' '${DEPLOY_PATH}'"
+              "PHP_BIN='${HOSTINGER_PHP_BIN}' bash '${DEPLOY_PATH}/deploy/hostinger-rollback.sh' '${DEPLOY_PATH}'"
             exit 1
           fi
           echo "Health check passed at ${APP_URL}/up"
