@@ -259,18 +259,20 @@ class CommerceController extends Controller
     {
         Gate::authorize('pay', $order);
 
-        /** @var array{gateway_driver: string, manual_reference?: string|null, manual_sender?: string|null, billing_phone?: string|null} $validated */
+        /** @var array{gateway_driver: string, manual_reference?: string|null, manual_sender?: string|null, billing_phone?: string|null, crypto_currency?: string|null} $validated */
         $validated = $request->validate([
             'gateway_driver' => ['required', 'string', 'max:32'],
             'manual_reference' => ['nullable', 'string', 'max:120'],
             'manual_sender' => ['nullable', 'string', 'max:120'],
             'billing_phone' => ['nullable', 'string', 'max:32'],
+            'crypto_currency' => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9]+$/'],
         ]);
 
         $result = $initiatePayment->handle($order, $validated['gateway_driver'], [
             'manual_reference' => $validated['manual_reference'] ?? null,
             'manual_sender' => $validated['manual_sender'] ?? null,
             'billing_phone' => $validated['billing_phone'] ?? null,
+            'crypto_currency' => $validated['crypto_currency'] ?? null,
         ]);
 
         if ($result['result']->status === 'failed') {

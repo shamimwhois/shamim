@@ -6,7 +6,8 @@ use App\Models\PaymentGateway;
 use Illuminate\Database\Seeder;
 
 /**
- * Production-safe seeder registering the 5 real payment gateway profiles.
+ * Production-safe seeder registering the 7 real payment gateway profiles
+ * (Stripe, Binance Pay, Crypto Multi-Chain, SSLCommerz, bKash, Nagad, Manual).
  *
  * Every gateway starts strictly disabled with empty credentials and live mode
  * defaults. No simulator gateway, dummy bank details, or placeholder secrets
@@ -32,6 +33,33 @@ class PaymentGatewaySeeder extends Seeder
                     'publishable_key' => '',
                 ],
                 'sort_order' => 10,
+            ],
+            [
+                'driver' => 'binance',
+                'display_name' => 'Binance Pay',
+                'description' => 'Instant zero-fee crypto checkout via Binance Pay Merchant API v3 (USDT, USDC, BNB, BTC, ETH) with RSA-SHA256 webhook verification.',
+                'is_enabled' => false,
+                'mode' => 'live',
+                'supported_currencies' => ['USD', 'EUR', 'GBP', 'BDT'],
+                'public_config' => [
+                    'merchant_id' => '',
+                    'supported_assets' => 'USDT,USDC,BNB,BTC,ETH',
+                ],
+                'sort_order' => 15,
+            ],
+            [
+                'driver' => 'crypto',
+                'display_name' => 'Crypto Payments (Multi-Chain)',
+                'description' => 'Accept Bitcoin, Ethereum, USDT (TRC20/ERC20/BEP20), USDC, Solana, TON & Litecoin via NOWPayments Invoice API with HMAC-SHA512 IPN verification.',
+                'is_enabled' => false,
+                'mode' => 'live',
+                'supported_currencies' => ['USD', 'EUR', 'GBP', 'BDT'],
+                'public_config' => [
+                    'provider_name' => 'NOWPayments',
+                    'accepted_coins' => 'usdttrc20,usdterc20,usdtbsc,usdcsol,btc,eth,sol,ton,ltc',
+                    'default_coin' => '',
+                ],
+                'sort_order' => 18,
             ],
             [
                 'driver' => 'sslcommerz',

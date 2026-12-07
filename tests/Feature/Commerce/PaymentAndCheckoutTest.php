@@ -48,7 +48,7 @@ function configureRealStripe(string $webhookSecret = 'whsec_test_real_signing_se
     return $gateway->refresh();
 }
 
-test('zero-simulation policy: only 5 real gateways exist, all disabled by default, and unconfigured gateways cannot be enabled or used', function () {
+test('zero-simulation policy: only 7 real gateways exist, all disabled by default, and unconfigured gateways cannot be enabled or used', function () {
     $this->seed(CommerceSeeder::class);
 
     $admin = User::factory()->admin()->create();
@@ -57,7 +57,7 @@ test('zero-simulation policy: only 5 real gateways exist, all disabled by defaul
 
     $drivers = PaymentGateway::query()->orderBy('sort_order')->pluck('driver')->all();
 
-    expect($drivers)->toBe(['stripe', 'sslcommerz', 'bkash', 'nagad', 'manual'])
+    expect($drivers)->toBe(['stripe', 'binance', 'crypto', 'sslcommerz', 'bkash', 'nagad', 'manual'])
         ->and(PaymentGateway::query()->where('is_enabled', true)->count())->toBe(0)
         ->and(PaymentGateway::query()->where('mode', '!=', 'live')->count())->toBe(0)
         ->and(app(PaymentGatewayManager::class)->availableForCurrency('USD'))->toHaveCount(0)
@@ -67,7 +67,7 @@ test('zero-simulation policy: only 5 real gateways exist, all disabled by defaul
         ->assertOk()
         ->assertJsonCount(0, 'gateways');
 
-    foreach (['stripe', 'sslcommerz', 'bkash', 'nagad', 'manual'] as $driver) {
+    foreach (['stripe', 'binance', 'crypto', 'sslcommerz', 'bkash', 'nagad', 'manual'] as $driver) {
         $this->actingAs($admin)
             ->putJson("/api/v1/admin/payments/{$driver}", [
                 'is_enabled' => true,

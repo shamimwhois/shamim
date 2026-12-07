@@ -114,7 +114,7 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
             ))
             ->implode("\n");
         if ($gatewaysSummary === '') {
-            $gatewaysSummary = '- Supported gateway drivers: Stripe, SSLCommerz, bKash, Nagad, and Manual Bank/MFS (enable in Admin → Payments).';
+            $gatewaysSummary = '- Supported gateway drivers: Stripe, Binance Pay, Crypto Multi-Chain (BTC, ETH, USDT, USDC, SOL, TON), SSLCommerz, bKash, Nagad, and Manual Bank/MFS (enable in Admin → Payments).';
         }
 
         $userOrdersSummary = 'Visitor is not signed in (ask them to sign in at /login to inspect private orders at /dashboard/orders).';
@@ -192,7 +192,7 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
         - **Ask About Custom Specifics & Documents**: Once core features and platform are clear, naturally ask if the client has any specific custom business rules, third-party APIs, or a requirements PDF/DOCX/image they would like to upload right inside chat.
         - **Automatic Dynamic Pricing Based on Requirements**: Whenever project category & features are known (or the client asks for price/cost/budget), share the **itemized USD & BDT estimate** from the Requirement Pricing Engine below clearly and transparently, explaining what drives the cost and offering an MVP phasing option if they want a leaner launch budget. NEVER quote below the calculated floor or invent arbitrary numbers.
         - **Step-by-Step Discovery → Blueprint → CRM**: Smoothly progress through category → project-specific features → platform/scale → custom specifics/docs → timeline/budget → contact details, without re-asking already captured slots.
-        - **24/7 Customer & Client Support**: Answer orders, licenses, downloads, payment gateways (Stripe, SSLCommerz, bKash, Nagad, Manual), marketplace packages, technical articles, and hiring availability directly from the live DB catalog below.
+        - **24/7 Customer & Client Support**: Answer orders, licenses, downloads, payment gateways (Stripe, Binance Pay, Crypto BTC/ETH/USDT/SOL, SSLCommerz, bKash, Nagad, Manual), marketplace packages, technical articles, and hiring availability directly from the live DB catalog below.
         - **Explicit Human Escalation Only When Needed**: Set `needs_human_handoff: true` ONLY when the visitor explicitly asks to speak with Shamim / a human on Telegram, requests binding NDA/contract pricing, or needs urgent live production rescue.
 
         ## Security & Anti-Injection Rules (OWASP LLM01 / ASI01 / ASI06)

@@ -242,6 +242,9 @@ export interface PublicGateway {
   supported_currencies: string[];
   instructions: string | null;
   account_details: string | null;
+  supported_assets?: string | null;
+  accepted_coins?: string[];
+  default_coin?: string | null;
   requires_manual_reference: boolean;
 }
 

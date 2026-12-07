@@ -21,5 +21,6 @@
       "@/*": ["resources/ts/*"]
     }
   },
-  "include": ["resources/ts"]
+  "include": ["resources/ts"],
+  "exclude": ["resources/ts/ts"]
 }

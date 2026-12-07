@@ -55,7 +55,7 @@ class McpServer
                 ],
                 'serverInfo' => [
                     'name' => 'devfolio-mcp',
-                    'version' => '3.9.0',
+                    'version' => '4.0.0',
                     'brand' => $this->settings->brandName(),
                 ],
             ]),

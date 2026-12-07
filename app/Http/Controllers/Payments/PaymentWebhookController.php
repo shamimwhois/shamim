@@ -23,10 +23,17 @@ class PaymentWebhookController extends Controller
             ], $outcome->httpStatus);
         }
 
-        return response()->json(array_filter([
+        $payload = array_filter([
             'status' => $outcome->status,
             'event_id' => $outcome->eventId,
             'action' => $outcome->action,
-        ], fn (mixed $v): bool => $v !== null), $outcome->httpStatus);
+        ], fn (mixed $v): bool => $v !== null);
+
+        if ($driver === 'binance') {
+            $payload['returnCode'] = 'SUCCESS';
+            $payload['returnMessage'] = null;
+        }
+
+        return response()->json($payload, $outcome->httpStatus);
     }
 }

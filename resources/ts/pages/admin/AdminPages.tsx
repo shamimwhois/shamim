@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  CreditCard,
   Download,
   Eye,
   FileDown,
@@ -482,6 +483,8 @@ export function AdminOrdersPage() {
         >
           <option value="">All gateways</option>
           <option value="stripe">Stripe</option>
+          <option value="binance">Binance Pay</option>
+          <option value="crypto">Crypto Payments</option>
           <option value="sslcommerz">SSLCommerz</option>
           <option value="bkash">bKash</option>
           <option value="nagad">Nagad</option>
@@ -661,6 +664,37 @@ const GATEWAY_SPECS: Record<string, GatewayFieldSpec> = {
     secretFields: [
       { key: 'secret_key', label: 'Secret Key (Encrypted)', placeholder: 'sk_live_... or sk_test_...' },
       { key: 'webhook_secret', label: 'Webhook Signing Secret (Encrypted)', placeholder: 'whsec_...' },
+    ],
+  },
+  binance: {
+    publicFields: [
+      { key: 'merchant_id', label: 'Binance Merchant ID (Optional)', placeholder: 'merchant_id' },
+      { key: 'supported_assets', label: 'Supported Assets (Comma-Separated)', placeholder: 'USDT,USDC,BNB,BTC,ETH' },
+    ],
+    secretFields: [
+      { key: 'api_key', label: 'Binance Pay API Key / Certificate SN (Encrypted)', placeholder: 'BinancePay API Key (min 16 chars)' },
+      { key: 'api_secret', label: 'Binance Pay API Secret (Encrypted)', placeholder: 'HMAC-SHA512 Secret Key' },
+      {
+        key: 'webhook_public_key',
+        label: 'Webhook RSA Public Key PEM (Optional — Auto-Fetched if Blank)',
+        placeholder: '-----BEGIN PUBLIC KEY-----',
+        multiline: true,
+      },
+    ],
+  },
+  crypto: {
+    publicFields: [
+      { key: 'provider_name', label: 'Provider Label', placeholder: 'NOWPayments' },
+      {
+        key: 'accepted_coins',
+        label: 'Checkout Coins / Networks (Comma-Separated)',
+        placeholder: 'usdttrc20,usdterc20,usdtbsc,usdcsol,btc,eth,sol,ton,ltc',
+      },
+      { key: 'default_coin', label: 'Default Coin Code (Optional)', placeholder: 'Leave blank so buyer chooses on invoice' },
+    ],
+    secretFields: [
+      { key: 'api_key', label: 'NOWPayments API Key (Encrypted)', placeholder: 'NOWPayments x-api-key' },
+      { key: 'ipn_secret', label: 'IPN Secret Key for HMAC-SHA512 (Encrypted)', placeholder: 'NOWPayments IPN Secret' },
     ],
   },
   sslcommerz: {
@@ -893,16 +927,32 @@ function GatewayConfigCard({
   );
 }
 
+const GATEWAY_GROUPS: Array<{ heading: string; drivers: string[] }> = [
+  { heading: 'GLOBAL & CARDS', drivers: ['stripe'] },
+  { heading: 'CRYPTO & WEB3', drivers: ['binance', 'crypto'] },
+  { heading: 'BANGLADESH MFS', drivers: ['sslcommerz', 'bkash', 'nagad'] },
+  { heading: 'OFFLINE / DIRECT', drivers: ['manual'] },
+];
+
 export function AdminPaymentsPage() {
   useDocumentTitle('Payment Gateways');
   const [gateways, setGateways] = useState<AdminGateway[]>([]);
+  const [selectedDriver, setSelectedDriver] = useState<string>('stripe');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api
       .get<{ gateways: AdminGateway[] }>('/admin/payments')
-      .then((res) => setGateways(res.gateways))
+      .then((res) => {
+        setGateways(res.gateways);
+        const firstDriver = res.gateways[0]?.driver;
+        if (firstDriver) {
+          setSelectedDriver((prev) =>
+            res.gateways.some((g) => g.driver === prev) ? prev : firstDriver,
+          );
+        }
+      })
       .catch((err: unknown) => setError(err instanceof ApiError ? err.firstError() : 'Could not load gateways.'))
       .finally(() => setLoading(false));
   }, []);
@@ -910,34 +960,148 @@ export function AdminPaymentsPage() {
   if (loading) return <TableSkeleton rows={5} />;
   if (error) return <Alert tone="danger" title="Could not load payment gateways">{error}</Alert>;
 
+  const activeGateway = gateways.find((g) => g.driver === selectedDriver) ?? gateways[0] ?? null;
+  const enabledCount = gateways.filter((g) => g.is_enabled && g.is_ready).length;
+  const cryptoReadyCount = gateways.filter(
+    (g) => (g.driver === 'binance' || g.driver === 'crypto') && g.is_enabled && g.is_ready,
+  ).length;
+
   return (
     <div className="space-y-6">
-      <SectionHeader
-        as="h1"
-        eyebrow="Zero-Simulation Payments"
-        title="Payment Gateways"
-        description="Configure real production credentials encrypted at rest via Laravel APP_KEY, copy provider webhook/callback URLs, and clear secrets safely."
-      />
-
-      <div className="df-card flex items-start gap-3 border-emerald-500/25 bg-[var(--accent-soft)] p-4 text-xs text-[var(--accent-ink)]">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          <strong>Production Security Guarantee:</strong> Secret keys are write-only, encrypted via AES-256-CBC at rest in
-          the database, never returned by any API endpoint, and strictly verified against live/sandbox prefixes before
-          activation. Zero fake/sandbox simulation drivers exist in this codebase.
-        </p>
+      {/* Top Summary Banner */}
+      <div className="df-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <CreditCard className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                Payment Gateways
+              </h1>
+              <Badge tone={enabledCount > 0 ? 'emerald' : 'neutral'}>
+                {enabledCount} / {gateways.length} Active
+              </Badge>
+              <Badge tone={cryptoReadyCount > 0 ? 'emerald' : 'neutral'}>
+                Crypto &amp; Binance: {cryptoReadyCount}/2
+              </Badge>
+            </div>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Zero-simulation encrypted credentials for Stripe, Binance Pay, Multi-Chain Crypto, SSLCommerz, bKash, Nagad, and Manual Transfer.
+            </p>
+          </div>
+        </div>
       </div>
 
-      <div className="space-y-5">
-        {gateways.map((gw) => (
-          <GatewayConfigCard
-            key={gw.driver}
-            gateway={gw}
-            onSaved={(updated) =>
-              setGateways((prev) => prev.map((item) => (item.driver === updated.driver ? updated : item)))
-            }
-          />
-        ))}
+      {/* Mobile Horizontal Pill Rail (< lg) */}
+      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 lg:hidden">
+        {gateways.map((gw) => {
+          const active = activeGateway?.driver === gw.driver;
+          return (
+            <button
+              key={gw.driver}
+              type="button"
+              onClick={() => setSelectedDriver(gw.driver)}
+              aria-pressed={active}
+              className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <PaymentGatewayIcon driver={gw.driver} className="h-3.5 w-3.5" />
+              <span>{gw.display_name}</span>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  gw.is_enabled && gw.is_ready ? 'bg-emerald-400' : 'bg-[var(--border-strong)]'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Two-Column Categorized Sub-Sidebar Workspace */}
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <aside className="hidden w-64 shrink-0 lg:sticky lg:top-20 lg:block">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+            {GATEWAY_GROUPS.map((group) => {
+              const items = group.drivers
+                .map((drv) => gateways.find((g) => g.driver === drv))
+                .filter((g): g is AdminGateway => Boolean(g));
+              if (items.length === 0) return null;
+              return (
+                <div key={group.heading} className="mb-3 last:mb-0">
+                  <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                    {group.heading}
+                  </p>
+                  <div className="space-y-1">
+                    {items.map((gw) => {
+                      const active = activeGateway?.driver === gw.driver;
+                      const live = gw.is_enabled && gw.is_ready;
+                      return (
+                        <button
+                          key={gw.driver}
+                          type="button"
+                          onClick={() => setSelectedDriver(gw.driver)}
+                          aria-current={active ? 'page' : undefined}
+                          className={`relative flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                            active
+                              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {active && (
+                            <span
+                              className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-[var(--accent)]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <PaymentGatewayIcon
+                            driver={gw.driver}
+                            className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold">{gw.display_name}</p>
+                            <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                              {gw.supported_currencies.join(' · ')}
+                            </p>
+                          </div>
+                          <span
+                            title={live ? 'Enabled & Ready' : 'Disabled'}
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              live ? 'bg-emerald-500' : 'bg-[var(--border-strong)]'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1 space-y-5">
+          <div className="df-card flex items-start gap-3 border-emerald-500/25 bg-[var(--accent-soft)] p-4 text-xs text-[var(--accent-ink)]">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              <strong>Production Security Guarantee:</strong> Secret keys are write-only, encrypted via AES-256-CBC at rest in
+              the database, never returned by any API endpoint, and strictly verified before activation. Zero mock/simulator drivers exist.
+            </p>
+          </div>
+
+          {activeGateway && (
+            <GatewayConfigCard
+              key={activeGateway.driver}
+              gateway={activeGateway}
+              onSaved={(updated) =>
+                setGateways((prev) => prev.map((item) => (item.driver === updated.driver ? updated : item)))
+              }
+            />
+          )}
+        </div>
       </div>
     </div>
   );

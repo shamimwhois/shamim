@@ -57,7 +57,7 @@ class MarketplaceController extends Controller
         $paginator = $query->paginate($perPage);
 
         /** @var User|null $user */
-        $user = $request->user();
+        $user = $request->user('sanctum') ?? $request->user();
         $ownedIds = $user !== null
             ? $user->entitlements()->active()->pluck('product_id')->all()
             : [];

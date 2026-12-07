@@ -20,7 +20,23 @@ import {
   statusTone,
 } from '@/design-system';
 import { ReviewSubmitModal, type ReviewModalPrefill } from '@/components/reviews/ReviewSubmitModal';
+import { PaymentGatewayIcon } from '@/components/icon/Icons';
 import type { CartResponse, OrderRecord, PaginationMeta, PublicGateway } from '@/types/api';
+
+const CRYPTO_COIN_LABELS: Record<string, string> = {
+  usdttrc20: 'USDT (TRC20)',
+  usdterc20: 'USDT (ERC20)',
+  usdtbsc: 'USDT (BEP20)',
+  usdcsol: 'USDC (Solana)',
+  usdcerc20: 'USDC (ERC20)',
+  btc: 'Bitcoin (BTC)',
+  eth: 'Ethereum (ETH)',
+  sol: 'Solana (SOL)',
+  ton: 'Toncoin (TON)',
+  ltc: 'Litecoin (LTC)',
+  bnbbsc: 'BNB (BSC)',
+  trx: 'TRON (TRX)',
+};
 
 function isSafePaymentRedirect(url: string): boolean {
   try {
@@ -255,6 +271,7 @@ export function CheckoutPage() {
   const [manualRef, setManualRef] = useState('');
   const [manualSender, setManualSender] = useState('');
   const [billingPhone, setBillingPhone] = useState('');
+  const [cryptoCurrency, setCryptoCurrency] = useState('');
   const [paying, setPaying] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
@@ -290,6 +307,7 @@ export function CheckoutPage() {
           manual_reference: manualRef || null,
           manual_sender: manualSender || null,
           billing_phone: billingPhone || null,
+          crypto_currency: selectedDriver === 'crypto' ? cryptoCurrency || null : null,
         },
       );
       setData((prev) => (prev ? { ...prev, order: res.order } : prev));
@@ -408,7 +426,7 @@ export function CheckoutPage() {
 
               {gateways.length === 0 ? (
                 <Alert tone="warning" title="No live payment gateways are enabled yet">
-                  Zero-simulation policy: mock checkouts are disabled. Your official invoice ({order.invoice_number}) is saved — pay once Admin configures Stripe, SSLCommerz, bKash, Nagad, or Manual transfer.
+                  Zero-simulation policy: mock checkouts are disabled. Your official invoice ({order.invoice_number}) is saved — pay once Admin configures Stripe, Binance Pay, Crypto, SSLCommerz, bKash, Nagad, or Manual transfer.
                 </Alert>
               ) : (
                 <form onSubmit={(e) => void handlePay(e)} className="space-y-4">
@@ -423,7 +441,10 @@ export function CheckoutPage() {
                         <input type="radio" name="gateway_driver" value={gw.driver} checked={selectedDriver === gw.driver} onChange={() => setSelectedDriver(gw.driver)} className="mt-1 accent-[var(--accent)]" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold text-[var(--text-primary)]">{gw.display_name}</span>
+                            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                              <PaymentGatewayIcon driver={gw.driver} className="h-4 w-4 text-[var(--accent)]" />
+                              {gw.display_name}
+                            </span>
                             <Badge tone={gw.mode === 'live' ? 'emerald' : 'amber'}>{gw.mode}</Badge>
                           </div>
                           {gw.description && <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{gw.description}</p>}
@@ -431,6 +452,61 @@ export function CheckoutPage() {
                       </label>
                     ))}
                   </div>
+
+                  {activeGateway?.driver === 'binance' && (
+                    <div className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 text-xs text-[var(--accent-ink)]">
+                      <p className="font-semibold">Instant Binance Pay Settlement (0% Pay Fee)</p>
+                      <p className="mt-1 opacity-90">
+                        Supported wallet assets:{' '}
+                        <span className="font-mono font-semibold">
+                          {activeGateway.supported_assets || 'USDT, USDC, BNB, BTC, ETH'}
+                        </span>
+                      </p>
+                    </div>
+                  )}
+
+                  {activeGateway?.driver === 'crypto' && (
+                    <div className="space-y-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--text-primary)]">
+                          Preferred Coin / Network (Optional)
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">Multi-Chain On-Chain</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCryptoCurrency('')}
+                          aria-pressed={cryptoCurrency === ''}
+                          className={`cursor-pointer rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                            cryptoCurrency === ''
+                              ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          Choose on Invoice
+                        </button>
+                        {(activeGateway.accepted_coins?.length
+                          ? activeGateway.accepted_coins
+                          : ['usdttrc20', 'usdterc20', 'btc', 'eth', 'sol']
+                        ).map((coin) => (
+                          <button
+                            key={coin}
+                            type="button"
+                            onClick={() => setCryptoCurrency(coin)}
+                            aria-pressed={cryptoCurrency === coin}
+                            className={`cursor-pointer rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                              cryptoCurrency === coin
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {CRYPTO_COIN_LABELS[coin] ?? coin.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {activeGateway?.driver === 'sslcommerz' && (
                     <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4">

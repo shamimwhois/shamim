@@ -1,15 +1,16 @@
-# DevFolio v3.9
+# DevFolio v4.0
 
 [![CI (PHP 8.5 + TypeScript)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml)
 [![Deploy Production](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml)
-![Version: v3.9.0](https://img.shields.io/badge/Version-v3.9.0-10B981)
+![Version: v4.0.0](https://img.shields.io/badge/Version-v4.0.0-10B981)
 ![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)
 ![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
 ![React 19 + TypeScript](https://img.shields.io/badge/React_19-TypeScript_Strict-3178C6?logo=react&logoColor=white)
+![Android Kotlin + Compose](https://img.shields.io/badge/Android-Kotlin_Compose_M3-3DDC84?logo=android&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-10B981)
 
-**DevFolio v3.9.0** is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, Verified Client Satisfaction (CSAT) & Reviews Platform (`/reviews` & `/admin/reviews`), interactive Eurorack Patch-Bay Showcase, Website & Theme Builder Studio, OWASP ASI06-hardened Self-Learning AI Brain with private client document uploads and dynamic USD/BDT pricing, two-way Telegram Bot + standalone HMAC-SHA256 Telegram Admin Mini App (`/tg-admin`), Model Context Protocol (MCP) server, technical publishing studio, and zero-simulation digital commerce platform**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)**.
+**DevFolio v4.0.0** is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, Native Android 3-Role Mobile App (`mobile/android/` — Kotlin + Jetpack Compose + Material 3 for Admin, Seller & Customer/Client), 7-gateway zero-simulation commerce engine (Stripe, Binance Pay, Crypto Multi-Chain via NOWPayments, SSLCommerz, bKash, Nagad & Manual), Verified Client Satisfaction (CSAT) & Reviews Platform (`/reviews` & `/admin/reviews`), interactive Eurorack Patch-Bay Showcase, Website & Theme Builder Studio, OWASP ASI06-hardened Self-Learning AI Brain with private client document uploads and dynamic USD/BDT pricing, two-way Telegram Bot + standalone HMAC-SHA256 Telegram Admin Mini App (`/tg-admin`), Model Context Protocol (MCP) server, and technical publishing studio**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)** and a native **Android Kotlin/Compose** client.
 
 ---
 
@@ -369,7 +370,7 @@ See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for full Hostinger secret setup, 
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Domain boundaries, caching strategy, and architectural decisions |
 | [`docs/SCHEMA.md`](docs/SCHEMA.md) & [`docs/ERD.md`](docs/ERD.md) | Database tables, composite indexes, and entity relationships |
 | [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | Live DB-backed RBAC matrix (`AccountRole`, `AccountPermission`, `PermissionRegistry`) |
-| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v3.9.0`, `v3.8.0`, `v3.3.2`, `v3.3.1`, `v3.3.0`, `v3.2.0`, `v3.1.0`, `v3.0.0`, `v2.0.0`) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Detailed semantic version history (`v4.0.0`, `v3.9.0`, `v3.8.0`, `v3.3.2`, `v3.3.1`, `v3.3.0`, `v3.2.0`, `v3.1.0`, `v3.0.0`, `v2.0.0`) |
 
 ---
 

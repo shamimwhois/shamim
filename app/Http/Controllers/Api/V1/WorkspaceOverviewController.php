@@ -408,7 +408,7 @@ class WorkspaceOverviewController extends Controller
                     'revenue_cents' => $paidRevenue,
                     'formatted_revenue' => Money::format($paidRevenue),
                     'enabled_gateways' => (int) ($gatewaySummary->enabled_gateways ?? 0),
-                    'total_gateways' => (int) ($gatewaySummary->total_gateways ?? 5),
+                    'total_gateways' => (int) ($gatewaySummary->total_gateways ?? 7),
                     'unread_inquiries' => $unreadInquiries,
                     'pending_customer_reviews' => $pendingCustomerReviews,
                     'approved_customer_reviews' => $approvedCustomerReviews,

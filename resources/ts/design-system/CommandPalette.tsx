@@ -65,7 +65,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       list.push({ label: 'Orders, Transfers & Refunds', group: 'Store & Ops', to: '/admin/orders', keywords: 'verify manual' });
     }
     if (hasPermission('payment:configure')) {
-      list.push({ label: 'Payment Gateways (Encrypted)', group: 'Store & Ops', to: '/admin/payments', keywords: 'stripe sslcommerz bkash nagad' });
+      list.push({
+        label: 'Payment Gateways (Encrypted)',
+        group: 'Store & Ops',
+        to: '/admin/payments',
+        keywords: 'stripe binance crypto bitcoin usdt sslcommerz bkash nagad',
+      });
     }
 
     if (hasAnyPermission('user:manage', 'role:manage')) {

@@ -25,6 +25,14 @@ class PaymentGatewayController extends Controller
             'public' => ['publishable_key'],
             'secret' => ['secret_key', 'webhook_secret'],
         ],
+        'binance' => [
+            'public' => ['merchant_id', 'supported_assets'],
+            'secret' => ['api_key', 'api_secret', 'webhook_public_key'],
+        ],
+        'crypto' => [
+            'public' => ['provider_name', 'accepted_coins', 'default_coin'],
+            'secret' => ['api_key', 'ipn_secret'],
+        ],
         'sslcommerz' => [
             'public' => ['store_id'],
             'secret' => ['store_password'],

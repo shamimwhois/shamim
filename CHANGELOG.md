@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-08
+
+### Added
+
+- **Native Android 3-Role Mobile App (`mobile/android/`, Kotlin 2.3.20 + Jetpack Compose + Material 3)**:
+  - Built full production Android client (`com.shamimstack.devfolio`, AGP 9.0.1, Gradle 9.1.0, OkHttp 4.12, Kotlinx Serialization, Chrome Custom Tabs, Android Keystore AES-256 `EncryptedSharedPreferences`, strict HTTPS release security config + debug-only LAN/emulator auto-discovery).
+  - **Role-Adaptive 3-Role Architecture** with top header role badges and dynamic 5th bottom tab:
+    - **Customer / Client (`user`)**: Client Hub KPIs (`Active Licenses`, `My Orders`, `My Drafts`, `Connected Devices`), Orders & License Key management (1-tap copy, Invoice viewer, 7-gateway `Pay Now`, `Cancel Order`, `Rate Purchase` verified review), Personal Writing Drafts, and Profile/Devices.
+    - **Seller (`seller`)**: Seller Studio KPIs (`Net Payout`, `Gross Sales`, `Published Pkgs`, `Pending Review`, `Platform Fee`, `Published Posts`), full Package Manager (`+ New Package` sheet with Free/Commercial pricing, license type, category, Draft or Submit for Admin Review, Delete), and Engineering Article publishing (`post:publish`).
+    - **Admin (`admin`)**: Platform Command Center (`Admin KPIs` with `Admin · Seller · Client` breakdown + 1-tap AI Brain Self-Training), **Seller Package Review Queue** (`Approve`, `Request Edit` with notes, `Archive`), **Users & Role Governance** (`Promote to Seller` / `Set as Client`, `Suspend` / `Reactivate`), **Verified Reviews & Signed Client Invite Link Generator** (Android Share Sheet), **Hire Inquiries CRM**, **Live AI & Telegram Inbox**, **7 Payment Gateways Monitor**, and **All Platform Orders** (with manual transfer verification).
+  - **Full Public & AI Experience**: Portfolio & Verified Client Reviews (`4.8 / 5.0` CSAT scoreboard, Helpful voting, Write Review & Hire sheets), Digital Marketplace with 7-gateway checkout, Bilingual Self-Learning AI Brain (`EN` / `বাংলা`, live USD/BDT dynamic pricing banner, SAF private document uploader, 👍/👎 reinforcement, Telegram handoff + polling, post-chat CSAT), and Engineering Writing reader.
+  - Added offline MockWebServer unit tests (`DevFolioClientAndViewModelTest`), exhaustive 3-role live wire contract test (`LiveBackendContractTest`), and Compose instrumented UI test (`DevFolioAppInstrumentedTest`).
+- **Laravel 13 Mobile Readiness APIs & Safe Role Registration**:
+  - Added `mobile_devices` schema (`2026_12_08_000003_create_mobile_devices_table.php`), encrypted `MobileDevice` model, and `MobileAppController` (`GET /api/v1/mobile/config`, `GET/POST/DELETE /api/v1/account/devices` with owner-only IDOR isolation).
+  - Enabled safe `account_type` selection (`user` Customer/Client vs `seller`) in `POST /api/v1/auth/register` while strictly rejecting `admin` self-registration (`HTTP 422`).
+- **Zero-Simulation Binance Pay & Crypto Payments (Multi-Chain) Gateways**:
+  - Added `BinancePayDriver` (`binance` — Binance Pay Merchant API v3 with HMAC-SHA512 request signing, RSA-SHA256 webhook verification, and refund API) and `CryptoGatewayDriver` (`crypto` — NOWPayments Multi-Chain Invoice API supporting BTC, ETH, USDT TRC20/ERC20/BEP20, USDC, SOL, TON, LTC with sorted-JSON HMAC-SHA512 IPN verification), expanding the real payment engine to **7 gateways** across API, Admin Payment Settings, Checkout UI, and AI Concierge grounding.
+  - Added `tests/Feature/Commerce/BinanceAndCryptoGatewaysTest.php` and `tests/Feature/Mobile/MobileAppApiIntegrationTest.php` bringing the verified suite to **191 passed / 1,659 assertions** (`PHPStan Level 7: 250/250 files, 0 errors`).
+
+### Fixed
+
+- Resolved mobile Sanctum Bearer session restoration on public `/api/v1/bootstrap` and `/api/v1/products` endpoints (`$request->user('sanctum') ?? $request->user()`), preventing logged-in mobile users from dropping sessions on cold restart or refresh.
+- Fixed `AiMessageDto` field mapping to Laravel's `sender_type` (`visitor`, `ai_agent`, `human_admin`, `system`) and `sender_name`, ensuring right-aligned visitor bubbles, live Telegram admin badges, and AI feedback controls render accurately.
+
 ## [3.9.0] - 2026-12-08
 
 ### Added

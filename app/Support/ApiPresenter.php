@@ -262,6 +262,12 @@ final class ApiPresenter
      */
     public static function paymentGatewayPublic(PaymentGateway $gateway): array
     {
+        $acceptedCoinsRaw = (string) ($gateway->publicValue('accepted_coins') ?? '');
+        $acceptedCoins = array_values(array_filter(
+            array_map(static fn (string $c): string => strtolower(trim($c)), explode(',', $acceptedCoinsRaw)),
+            static fn (string $c): bool => $c !== '' && preg_match('/^[a-z0-9]{2,20}$/', $c) === 1,
+        ));
+
         return [
             'driver' => $gateway->driver,
             'display_name' => $gateway->display_name,
@@ -270,6 +276,9 @@ final class ApiPresenter
             'supported_currencies' => $gateway->supported_currencies,
             'instructions' => $gateway->publicValue('instructions'),
             'account_details' => $gateway->publicValue('account_details'),
+            'supported_assets' => $gateway->publicValue('supported_assets'),
+            'accepted_coins' => $acceptedCoins,
+            'default_coin' => $gateway->publicValue('default_coin'),
             'requires_manual_reference' => $gateway->driver === 'manual',
         ];
     }
@@ -282,6 +291,8 @@ final class ApiPresenter
         $readinessErrors = $manager->readinessErrors($gateway);
         $secretKeys = match ($gateway->driver) {
             'stripe' => ['secret_key', 'webhook_secret'],
+            'binance' => ['api_key', 'api_secret', 'webhook_public_key'],
+            'crypto' => ['api_key', 'ipn_secret'],
             'sslcommerz' => ['store_password'],
             'bkash' => ['app_secret', 'password'],
             'nagad' => ['merchant_private_key', 'nagad_public_key'],

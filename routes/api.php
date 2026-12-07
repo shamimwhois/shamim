@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\Dashboard\PostController as DashboardPostControl
 use App\Http\Controllers\Api\V1\Dashboard\TaxonomyController;
 use App\Http\Controllers\Api\V1\MarketplaceController;
 use App\Http\Controllers\Api\V1\McpController;
+use App\Http\Controllers\Api\V1\MobileAppController;
 use App\Http\Controllers\Api\V1\PortfolioController;
 use App\Http\Controllers\Api\V1\SellerController;
 use App\Http\Controllers\Api\V1\TelegramMiniAppController;
@@ -39,6 +40,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
     */
     Route::get('/health', [BootstrapController::class, 'health'])->name('api.v1.health');
     Route::get('/bootstrap', [BootstrapController::class, 'bootstrap'])->name('api.v1.bootstrap');
+    Route::get('/mobile/config', [MobileAppController::class, 'config'])->name('api.v1.mobile.config');
 
     /*
     |--------------------------------------------------------------------------
@@ -151,6 +153,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                 ->name('api.v1.account.tokens.destroy');
             Route::get('/sessions', [AuthController::class, 'listSessions'])->name('api.v1.account.sessions.index');
             Route::delete('/sessions/{sessionId}', [AuthController::class, 'revokeSession'])->name('api.v1.account.sessions.destroy');
+            Route::get('/devices', [MobileAppController::class, 'devices'])->name('api.v1.account.devices.index');
+            Route::post('/devices', [MobileAppController::class, 'registerDevice'])->name('api.v1.account.devices.store');
+            Route::delete('/devices/{device}', [MobileAppController::class, 'unregisterDevice'])->name('api.v1.account.devices.destroy');
             Route::delete('/', [AuthController::class, 'destroyAccount'])->name('api.v1.account.destroy');
         });
 

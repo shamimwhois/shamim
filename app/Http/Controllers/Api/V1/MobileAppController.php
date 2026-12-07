@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\MobileDevice;
+use App\Models\User;
+use App\Services\AutomationSettings;
+use App\Services\CustomerReviewService;
+use App\Services\Payments\PaymentGatewayManager;
+use App\Services\SiteSettings;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/**
+ * Native Mobile App (Android / iOS) bootstrap configuration & device registration controller.
+ */
+class MobileAppController extends Controller
+{
+    public function config(
+        SiteSettings $settings,
+        AutomationSettings $automation,
+        PaymentGatewayManager $gateways,
+        CustomerReviewService $reviews,
+    ): JsonResponse {
+        $appearance = $settings->appearanceConfig();
+        $reviewSummary = $reviews->summary();
+        $enabledGateways = $gateways->availableForCurrency($settings->defaultCurrency());
+
+        return response()->json([
+            'app' => [
+                'name' => $settings->brandName(),
+                'brand_mark' => $settings->brandMark(),
+                'api_version' => 'v1',
+                'server_version' => '4.0.0',
+                'min_supported_version' => '1.0.0',
+                'latest_version' => '1.0.0',
+                'currency' => $settings->defaultCurrency(),
+            ],
+            'theme' => [
+                'preset' => $appearance['theme_preset'],
+                'radius' => $appearance['radius'],
+                'layout_preset' => $appearance['layout_preset'],
+            ],
+            'features' => [
+                'ai_ready' => $automation->isAiReady(),
+                'telegram_ready' => $automation->isTelegramReady(),
+                'enabled_gateways_count' => $enabledGateways->count(),
+                'enabled_gateway_drivers' => $enabledGateways->pluck('driver')->values()->all(),
+                'reviews_average' => $reviewSummary['average_rating'],
+                'reviews_count' => $reviewSummary['total_reviews'],
+            ],
+        ]);
+    }
+
+    public function devices(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $devices = MobileDevice::query()
+            ->where('user_id', $user->id)
+            ->latest('last_seen_at')
+            ->limit(20)
+            ->get()
+            ->map(static fn (MobileDevice $d): array => [
+                'id' => $d->id,
+                'platform' => $d->platform,
+                'device_name' => $d->device_name,
+                'app_version' => $d->app_version,
+                'has_push_token' => $d->push_token_hash !== null,
+                'last_seen_at' => $d->last_seen_at?->toIso8601String(),
+                'created_at' => $d->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
+        return response()->json(['devices' => $devices]);
+    }
+
+    public function registerDevice(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        /** @var array{platform: string, device_name: string, app_version?: string|null, push_token?: string|null} $validated */
+        $validated = $request->validate([
+            'platform' => ['required', 'string', Rule::in(['android', 'ios'])],
+            'device_name' => ['required', 'string', 'min:2', 'max:120'],
+            'app_version' => ['nullable', 'string', 'max:32'],
+            'push_token' => ['nullable', 'string', 'max:512'],
+        ]);
+
+        $token = isset($validated['push_token']) && trim($validated['push_token']) !== ''
+            ? trim($validated['push_token'])
+            : null;
+        $tokenHash = $token !== null ? hash('sha256', $token) : null;
+
+        $device = $tokenHash !== null
+            ? MobileDevice::query()->where('user_id', $user->id)->where('push_token_hash', $tokenHash)->first()
+            : MobileDevice::query()->where('user_id', $user->id)->where('platform', $validated['platform'])->where('device_name', trim($validated['device_name']))->first();
+
+        if ($device === null) {
+            $device = new MobileDevice;
+            $device->user_id = $user->id;
+        }
+
+        $device->platform = $validated['platform'];
+        $device->device_name = trim(strip_tags($validated['device_name']));
+        $device->app_version = isset($validated['app_version']) && trim($validated['app_version']) !== ''
+            ? trim($validated['app_version'])
+            : '1.0.0';
+        $device->push_token = $token;
+        $device->push_token_hash = $tokenHash;
+        $device->last_seen_at = now()->toImmutable();
+        $device->save();
+
+        return response()->json([
+            'message' => 'Mobile device registered.',
+            'device' => [
+                'id' => $device->id,
+                'platform' => $device->platform,
+                'device_name' => $device->device_name,
+                'app_version' => $device->app_version,
+                'has_push_token' => $device->push_token_hash !== null,
+                'last_seen_at' => $device->last_seen_at->toIso8601String(),
+            ],
+        ], 201);
+    }
+
+    public function unregisterDevice(Request $request, MobileDevice $device): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if ($device->user_id !== $user->id) {
+            return response()->json(['message' => 'Device not found.'], 404);
+        }
+
+        $device->delete();
+
+        return response()->json(['message' => 'Mobile device removed.']);
+    }
+}

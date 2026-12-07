@@ -3,7 +3,9 @@
 namespace App\Services\Payments;
 
 use App\Models\PaymentGateway;
+use App\Services\Payments\Drivers\BinancePayDriver;
 use App\Services\Payments\Drivers\BkashDriver;
+use App\Services\Payments\Drivers\CryptoGatewayDriver;
 use App\Services\Payments\Drivers\ManualVerificationDriver;
 use App\Services\Payments\Drivers\NagadDriver;
 use App\Services\Payments\Drivers\SslCommerzDriver;
@@ -18,6 +20,8 @@ class PaymentGatewayManager
 
     public function __construct(
         StripeDriver $stripe,
+        BinancePayDriver $binance,
+        CryptoGatewayDriver $crypto,
         SslCommerzDriver $sslCommerz,
         BkashDriver $bkash,
         NagadDriver $nagad,
@@ -25,6 +29,8 @@ class PaymentGatewayManager
     ) {
         $this->drivers = [
             $stripe->driver() => $stripe,
+            $binance->driver() => $binance,
+            $crypto->driver() => $crypto,
             $sslCommerz->driver() => $sslCommerz,
             $bkash->driver() => $bkash,
             $nagad->driver() => $nagad,

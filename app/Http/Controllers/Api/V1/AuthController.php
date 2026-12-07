@@ -34,11 +34,12 @@ class AuthController extends Controller
             $request->merge(['email' => strtolower(trim($request->input('email')))]);
         }
 
-        /** @var array{name: string, email: string, password: string, device_name?: string|null} $validated */
+        /** @var array{name: string, email: string, password: string, account_type?: string|null, device_name?: string|null} $validated */
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique(User::class)],
             'password' => ['required', 'string', Password::defaults(), 'confirmed'],
+            'account_type' => ['nullable', 'string', Rule::in([AccountRole::User->value, AccountRole::Seller->value])],
             'device_name' => ['nullable', 'string', 'max:80'],
         ]);
 
@@ -47,7 +48,9 @@ class AuthController extends Controller
             'email' => $validated['email'],
             'password' => $validated['password'],
         ]);
-        $user->role = AccountRole::User;
+        $user->role = ($validated['account_type'] ?? AccountRole::User->value) === AccountRole::Seller->value
+            ? AccountRole::Seller
+            : AccountRole::User;
         $user->save();
 
         if ($request->hasSession()) {

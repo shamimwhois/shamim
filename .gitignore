@@ -44,3 +44,10 @@ yarn-error.log
 /_diag/
 /ext/
 /.kilo/
+
+# Local bundler/obfuscator artifacts & keys (never commit)
+codeshield.key
+.codeshield-private-sourcemaps/
+*.shieldvault
+/resources/ts/sri-manifest.json
+/resources/ts/ts/

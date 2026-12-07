@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only override: allows local HTTP development over adb reverse (127.0.0.1),
+     Android Emulator host (10.0.2.2), local Wi-Fi LAN (192.168.x.x / 10.x.x.x), and .test domains.
+     Release builds use src/main/res/xml/network_security_config.xml (strict HTTPS-only). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

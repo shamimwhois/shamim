@@ -18,7 +18,7 @@ class BootstrapController extends Controller
     {
         return response()->json([
             'status' => 'ok',
-            'version' => 'v3.9.0',
+            'version' => 'v4.0.0',
             'api_version' => 'v1',
             'php_version' => PHP_VERSION,
             'laravel_version' => app()->version(),
@@ -32,7 +32,7 @@ class BootstrapController extends Controller
         AutomationSettings $automation,
     ): JsonResponse {
         /** @var User|null $user */
-        $user = $request->user();
+        $user = $request->user('sanctum') ?? $request->user();
         $cartCount = $user !== null
             ? CartItem::cartCountFor($user->id)
             : 0;

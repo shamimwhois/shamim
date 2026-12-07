@@ -1,0 +1,1167 @@
+package com.shamimstack.devfolio.ui
+
+import android.os.Build
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.shamimstack.devfolio.BuildConfig
+import com.shamimstack.devfolio.core.model.*
+import com.shamimstack.devfolio.core.network.ApiResult
+import com.shamimstack.devfolio.core.network.DevFolioClient
+import com.shamimstack.devfolio.core.security.TokenVault
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AppTab(val label: String) {
+    Portfolio("Portfolio"),
+    Marketplace("Store"),
+    AiBrain("AI Brain"),
+    Blog("Writing"),
+    Workspace("Account"),
+}
+
+data class DevFolioUiState(
+    val activeTab: AppTab = AppTab.Portfolio,
+    val darkTheme: Boolean = true,
+    val themePreset: String = "autonomous-emerald",
+    val apiBaseUrl: String = BuildConfig.API_BASE_URL,
+    val serverVersion: String = "4.0.0",
+    val aiReady: Boolean = false,
+    val telegramReady: Boolean = false,
+    val enabledGatewaysCount: Int = 0,
+    val user: AuthUserDto? = null,
+    val toastMessage: String? = null,
+
+    // Portfolio & Reviews
+    val portfolioLoading: Boolean = true,
+    val portfolioError: String? = null,
+    val portfolio: PortfolioResponseDto? = null,
+    val allReviews: List<CustomerReviewDto> = emptyList(),
+    val reviewsSummary: CustomerReviewSummaryDto = CustomerReviewSummaryDto(),
+    val activeReviewCategory: String = "all",
+
+    // Marketplace & Checkout
+    val productsLoading: Boolean = false,
+    val productsError: String? = null,
+    val products: List<ProductDto> = emptyList(),
+    val activeProductDetail: ProductDetailResponseDto? = null,
+    val activeOrderDetail: OrderDetailResponseDto? = null,
+    val checkoutRedirectUrl: String? = null,
+    val busyAction: Boolean = false,
+
+    // Blog
+    val postsLoading: Boolean = false,
+    val postsError: String? = null,
+    val posts: List<PostDto> = emptyList(),
+    val activePostDetail: PostDto? = null,
+
+    // AI Brain
+    val aiLocale: String = "en",
+    val aiLoading: Boolean = false,
+    val aiError: String? = null,
+    val aiSending: Boolean = false,
+    val aiUploading: Boolean = false,
+    val aiConversation: AiConversationDto? = null,
+    val aiMessages: List<AiMessageDto> = emptyList(),
+    val aiSuggestions: List<String> = emptyList(),
+    val aiCsatSubmitted: Boolean = false,
+
+    // Workspace — Shared Client, Seller Studio & Admin Governance
+    val authBusy: Boolean = false,
+    val authError: String? = null,
+    val personalMetrics: PersonalMetricsDto? = null,
+    val buyerOrders: List<OrderDto> = emptyList(),
+    val myPosts: List<DashboardPostDto> = emptyList(),
+    val myDevices: List<MobileDeviceDto> = emptyList(),
+    // Seller Studio
+    val sellerMetrics: SellerMetricsDto? = null,
+    val sellerProducts: List<SellerProductDto> = emptyList(),
+    val sellerCategories: List<ProductCategoryDto> = emptyList(),
+    val sellerPendingCount: Int = 0,
+    // Admin Command Center
+    val workspaceMetrics: PlatformMetricsDto? = null,
+    val adminReviewQueueProducts: List<SellerProductDto> = emptyList(),
+    val adminUsers: List<AdminUserDto> = emptyList(),
+    val adminInquiries: List<AdminInquiryDto> = emptyList(),
+    val adminOrders: List<OrderDto> = emptyList(),
+    val adminReviews: List<AdminCustomerReviewDto> = emptyList(),
+    val adminReviewCounts: AdminReviewCountsDto = AdminReviewCountsDto(),
+    val adminInvites: List<AdminReviewInviteDto> = emptyList(),
+    val adminConversations: List<AiConversationDto> = emptyList(),
+    val adminGateways: List<AdminGatewayDto> = emptyList(),
+    val adminLoading: Boolean = false,
+)
+
+class AppViewModel(
+    private val vault: TokenVault,
+    private val client: DevFolioClient,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(
+        DevFolioUiState(
+            darkTheme = vault.getDarkThemePreference() ?: true,
+            apiBaseUrl = vault.getApiBaseUrl(),
+        ),
+    )
+    val state: StateFlow<DevFolioUiState> = _state.asStateFlow()
+
+    init {
+        refreshAll()
+        startAiPollingLoop()
+    }
+
+    fun selectTab(tab: AppTab) {
+        _state.update { it.copy(activeTab = tab) }
+        when (tab) {
+            AppTab.Marketplace -> if (_state.value.products.isEmpty()) loadProducts()
+            AppTab.Blog -> if (_state.value.posts.isEmpty()) loadPosts()
+            AppTab.AiBrain -> if (_state.value.aiConversation == null) bootAssistant()
+            AppTab.Workspace -> if (_state.value.user != null) loadWorkspaceData()
+            AppTab.Portfolio -> if (_state.value.portfolio == null) loadPortfolio()
+        }
+    }
+
+    fun toggleTheme() {
+        val next = !_state.value.darkTheme
+        vault.setDarkThemePreference(next)
+        _state.update { it.copy(darkTheme = next) }
+    }
+
+    fun updateApiBaseUrl(url: String) {
+        if (!vault.setApiBaseUrl(url)) {
+            showToast("Invalid server URL. Use https:// (or local 127.0.0.1 / 10.0.2.2 / LAN IP in debug).")
+            return
+        }
+        _state.update { it.copy(apiBaseUrl = vault.getApiBaseUrl()) }
+        showToast("Connected endpoint: ${vault.getApiBaseUrl()}")
+        refreshAll()
+    }
+
+    fun clearToast() {
+        _state.update { it.copy(toastMessage = null) }
+    }
+
+    fun showToast(message: String) {
+        _state.update { it.copy(toastMessage = message) }
+    }
+
+    fun clearCheckoutRedirect() {
+        _state.update { it.copy(checkoutRedirectUrl = null) }
+    }
+
+    private fun isLikelyEmulator(): Boolean {
+        val fp = Build.FINGERPRINT.orEmpty().lowercase()
+        val model = Build.MODEL.orEmpty().lowercase()
+        val product = Build.PRODUCT.orEmpty().lowercase()
+        return fp.contains("generic") || fp.contains("emulator") || model.contains("sdk") || model.contains("emulator") || product.contains("sdk")
+    }
+
+    private suspend fun tryAutoDiscoverDebugEndpoint(): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val current = vault.getApiBaseUrl()
+        val lan = BuildConfig.LAN_API_BASE_URL.trim().trimEnd('/')
+        val ordered = if (isLikelyEmulator()) {
+            listOf("http://10.0.2.2:8000/api/v1", "http://127.0.0.1:8000/api/v1", lan)
+        } else {
+            listOf(lan, "http://127.0.0.1:8000/api/v1", "http://10.0.2.2:8000/api/v1")
+        }.filter { it.isNotBlank() && it != current }.distinct()
+
+        for (candidate in ordered) {
+            if (client.probeEndpoint(candidate) && vault.setApiBaseUrl(candidate)) {
+                _state.update { it.copy(apiBaseUrl = vault.getApiBaseUrl()) }
+                return true
+            }
+        }
+        return false
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            var cfg = client.getMobileConfig()
+            if (cfg is ApiResult.Failure && cfg.statusCode == 0) {
+                if (tryAutoDiscoverDebugEndpoint()) {
+                    cfg = client.getMobileConfig()
+                }
+            }
+            when (val resolved = cfg) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        themePreset = resolved.data.theme.preset,
+                        serverVersion = resolved.data.app.serverVersion,
+                        aiReady = resolved.data.features.aiReady,
+                        telegramReady = resolved.data.features.telegramReady,
+                        enabledGatewaysCount = resolved.data.features.enabledGatewaysCount,
+                    )
+                }
+                is ApiResult.Failure -> Unit
+            }
+
+            when (val boot = client.getBootstrap()) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            user = boot.data.user,
+                            enabledGatewaysCount = boot.data.enabledGatewaysCount,
+                        )
+                    }
+                    if (boot.data.user != null) {
+                        loadWorkspaceData()
+                    }
+                }
+                is ApiResult.Failure -> Unit
+            }
+
+            loadPortfolio()
+            loadProducts()
+            loadPosts()
+        }
+    }
+
+    // --- Portfolio & Verified Client Reviews ---
+
+    fun loadPortfolio() {
+        viewModelScope.launch {
+            _state.update { it.copy(portfolioLoading = true, portfolioError = null) }
+            when (val res = client.getPortfolio()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        portfolioLoading = false,
+                        portfolio = res.data,
+                        reviewsSummary = res.data.reviewsSummary,
+                        allReviews = res.data.featuredReviews,
+                    )
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(portfolioLoading = false, portfolioError = res.message)
+                }
+            }
+        }
+    }
+
+    fun setReviewCategory(category: String) {
+        _state.update { it.copy(activeReviewCategory = category) }
+    }
+
+    fun toggleHelpful(publicId: String) {
+        viewModelScope.launch {
+            when (val res = client.toggleReviewHelpful(publicId)) {
+                is ApiResult.Success -> {
+                    val updated = res.data
+                    _state.update { st ->
+                        val nextReviews = st.allReviews.map { r ->
+                            if (r.publicId == updated.publicId) {
+                                r.copy(helpfulCount = updated.helpfulCount, viewerVoted = updated.viewerVoted)
+                            } else r
+                        }
+                        st.copy(allReviews = nextReviews)
+                    }
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun submitReview(
+        reviewerName: String,
+        reviewerEmail: String,
+        reviewerRole: String,
+        reviewerCompany: String,
+        serviceCategory: String,
+        projectTitle: String,
+        rating: Int,
+        headline: String,
+        body: String,
+        wouldRecommend: Boolean,
+        orderNumber: String? = null,
+        productId: Int? = null,
+        onSuccess: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (
+                val res = client.submitReview(
+                    reviewerName = reviewerName,
+                    reviewerEmail = reviewerEmail,
+                    reviewerRole = reviewerRole,
+                    reviewerCompany = reviewerCompany,
+                    serviceCategory = serviceCategory,
+                    projectTitle = projectTitle,
+                    rating = rating,
+                    qualityRating = rating,
+                    communicationRating = rating,
+                    timelinessRating = rating,
+                    wouldRecommend = wouldRecommend,
+                    headline = headline,
+                    body = body,
+                    orderNumber = orderNumber,
+                    productId = productId,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message)
+                    if (res.data.published) loadPortfolio()
+                    if (_state.value.user?.isAdmin == true) loadAdminData()
+                    onSuccess()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun submitHireInquiry(
+        name: String,
+        email: String,
+        company: String,
+        type: String,
+        subject: String,
+        message: String,
+        onSuccess: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.submitInquiry(name, email, company, type, subject, message)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Inquiry logged! Shamim will respond shortly." })
+                    onSuccess()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    // --- Marketplace & 7-Gateway Checkout ---
+
+    fun loadProducts(query: String = "", pricing: String = "") {
+        viewModelScope.launch {
+            _state.update { it.copy(productsLoading = true, productsError = null) }
+            when (val res = client.getProducts(query = query, pricing = pricing)) {
+                is ApiResult.Success -> _state.update { it.copy(productsLoading = false, products = res.data.data) }
+                is ApiResult.Failure -> _state.update { it.copy(productsLoading = false, productsError = res.message) }
+            }
+        }
+    }
+
+    fun openProductDetail(slug: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.getProductDetail(slug)) {
+                is ApiResult.Success -> _state.update { it.copy(busyAction = false, activeProductDetail = res.data) }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun closeProductDetail() {
+        _state.update { it.copy(activeProductDetail = null) }
+    }
+
+    fun createQuickOrder(product: ProductDto, flow: String) {
+        if (_state.value.user == null) {
+            showToast("Please sign in under Account to purchase or claim licenses.")
+            _state.update { it.copy(activeProductDetail = null, activeTab = AppTab.Workspace) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createOrder(flow = flow, productId = product.id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message)
+                    loadOrders()
+                    openOrderCheckout(res.data.order.orderNumber)
+                    _state.update { it.copy(busyAction = false, activeProductDetail = null) }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun openOrderCheckout(orderNumber: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.getOrderDetail(orderNumber)) {
+                is ApiResult.Success -> _state.update { it.copy(busyAction = false, activeOrderDetail = res.data) }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun closeOrderCheckout() {
+        _state.update { it.copy(activeOrderDetail = null) }
+    }
+
+    fun payOrder(
+        orderNumber: String,
+        driver: String,
+        billingPhone: String? = null,
+        manualRef: String? = null,
+        manualSender: String? = null,
+        cryptoCurrency: String? = null,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (
+                val res = client.initiatePayment(
+                    orderNumber = orderNumber,
+                    gatewayDriver = driver,
+                    billingPhone = billingPhone,
+                    manualReference = manualRef,
+                    manualSender = manualSender,
+                    cryptoCurrency = cryptoCurrency,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            busyAction = false,
+                            checkoutRedirectUrl = res.data.redirectUrl,
+                            activeOrderDetail = it.activeOrderDetail?.copy(order = res.data.order),
+                        )
+                    }
+                    showToast(res.data.message ?: "Payment initiated.")
+                    loadOrders()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    // --- Technical Blog ---
+
+    fun loadPosts(query: String = "") {
+        viewModelScope.launch {
+            _state.update { it.copy(postsLoading = true, postsError = null) }
+            when (val res = client.getPosts(query)) {
+                is ApiResult.Success -> _state.update { it.copy(postsLoading = false, posts = res.data.data, postsError = null) }
+                is ApiResult.Failure -> _state.update { it.copy(postsLoading = false, postsError = res.message) }
+            }
+        }
+    }
+
+    fun openPostDetail(slug: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.getPostDetail(slug)) {
+                is ApiResult.Success -> _state.update { it.copy(busyAction = false, activePostDetail = res.data.post) }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun closePostDetail() {
+        _state.update { it.copy(activePostDetail = null) }
+    }
+
+    // --- Self-Learning AI Brain, Document Upload & Telegram Handoff ---
+
+    fun bootAssistant(forceNew: Boolean = false, locale: String = _state.value.aiLocale) {
+        viewModelScope.launch {
+            _state.update { it.copy(aiLoading = true, aiError = null, aiLocale = locale) }
+            if (!forceNew) {
+                val savedId = vault.getAssistantPublicId()
+                val savedTok = vault.getAssistantToken()
+                if (savedId != null && savedTok != null) {
+                    when (val existing = client.getAssistantConversation(savedId, savedTok)) {
+                        is ApiResult.Success -> {
+                            _state.update {
+                                it.copy(
+                                    aiLoading = false,
+                                    aiError = null,
+                                    aiConversation = existing.data.conversation,
+                                    aiMessages = existing.data.messages,
+                                )
+                            }
+                            return@launch
+                        }
+                        is ApiResult.Failure -> vault.setAssistantSession(null, null)
+                    }
+                }
+            }
+
+            when (val created = client.createAssistantConversation(locale = locale)) {
+                is ApiResult.Success -> {
+                    vault.setAssistantSession(created.data.conversation.publicId, created.data.sessionToken)
+                    _state.update {
+                        it.copy(
+                            aiLoading = false,
+                            aiError = null,
+                            aiConversation = created.data.conversation,
+                            aiMessages = created.data.messages,
+                            aiSuggestions = emptyList(),
+                            aiCsatSubmitted = false,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(aiLoading = false, aiError = created.message) }
+                    showToast(created.message)
+                }
+            }
+        }
+    }
+
+    fun sendAssistantMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _state.value.aiSending) return
+        viewModelScope.launch {
+            _state.update { it.copy(aiSending = true) }
+            var publicId = vault.getAssistantPublicId()
+            var token = vault.getAssistantToken()
+            if (publicId == null || token == null) {
+                when (val created = client.createAssistantConversation(locale = _state.value.aiLocale)) {
+                    is ApiResult.Success -> {
+                        publicId = created.data.conversation.publicId
+                        token = created.data.sessionToken
+                        vault.setAssistantSession(publicId, token)
+                        _state.update {
+                            it.copy(
+                                aiConversation = created.data.conversation,
+                                aiMessages = created.data.messages,
+                            )
+                        }
+                    }
+                    is ApiResult.Failure -> {
+                        _state.update { it.copy(aiSending = false) }
+                        showToast(created.message)
+                        return@launch
+                    }
+                }
+            }
+
+            when (val res = client.sendAssistantMessage(publicId, token, clean)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        val next = st.aiMessages.toMutableList()
+                        val seen = next.map { it.id }.toMutableSet()
+                        res.data.visitorMessage?.let { if (seen.add(it.id)) next.add(it) }
+                        res.data.replyMessage?.let { if (seen.add(it.id)) next.add(it) }
+                        st.copy(
+                            aiSending = false,
+                            aiConversation = res.data.conversation,
+                            aiMessages = next,
+                            aiSuggestions = res.data.suggestedActions,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(aiSending = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun uploadAssistantDoc(fileName: String, mimeType: String, bytes: ByteArray) {
+        val publicId = vault.getAssistantPublicId()
+        val token = vault.getAssistantToken()
+        if (publicId == null || token == null) {
+            showToast("Start a chat session first to attach project documents.")
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(aiUploading = true) }
+            when (val res = client.uploadAssistantDocument(publicId, token, fileName, mimeType, bytes)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        val next = st.aiMessages.toMutableList()
+                        val seen = next.map { it.id }.toMutableSet()
+                        res.data.visitorMessage?.let { if (seen.add(it.id)) next.add(it) }
+                        res.data.replyMessage?.let { if (seen.add(it.id)) next.add(it) }
+                        st.copy(
+                            aiUploading = false,
+                            aiConversation = res.data.conversation,
+                            aiMessages = next,
+                            aiSuggestions = res.data.suggestedActions,
+                        )
+                    }
+                    showToast(res.data.message ?: "Document scanned & analyzed by AI Brain!")
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(aiUploading = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun sendAssistantFeedback(messageId: Int, feedback: String) {
+        val publicId = vault.getAssistantPublicId() ?: return
+        val token = vault.getAssistantToken() ?: return
+        viewModelScope.launch {
+            when (val res = client.submitAssistantFeedback(publicId, token, messageId, feedback)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        st.copy(
+                            aiMessages = st.aiMessages.map { m ->
+                                if (m.id == messageId) m.copy(feedback = feedback) else m
+                            },
+                        )
+                    }
+                    showToast(if (feedback == "helpful") "Reinforced into AI Brain memory." else "Marked for AI Brain tuning.")
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun escalateToTelegram(name: String, email: String, company: String, reason: String, onDone: () -> Unit) {
+        val publicId = vault.getAssistantPublicId() ?: return
+        val token = vault.getAssistantToken() ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.approveTelegramHandoff(publicId, token, name, email, company, reason)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        val next = st.aiMessages.toMutableList()
+                        res.data.systemMessage?.let { msg -> if (next.none { it.id == msg.id }) next.add(msg) }
+                        st.copy(busyAction = false, aiConversation = res.data.conversation, aiMessages = next)
+                    }
+                    showToast(
+                        if (res.data.telegramDelivered) "Connected live to Shamim on Telegram!" else "Escalated with priority to Shamim.",
+                    )
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun submitChatCsat(rating: Int, name: String, comment: String) {
+        val publicId = vault.getAssistantPublicId() ?: return
+        val token = vault.getAssistantToken() ?: return
+        viewModelScope.launch {
+            val cleanComment = comment.trim().ifBlank { "Rated $rating/5 via native Android AI Brain support." }
+            val bodyText = if (cleanComment.length >= 15) cleanComment else "$cleanComment (Android App CSAT)"
+            when (
+                val res = client.submitReview(
+                    reviewerName = name.trim().ifBlank { _state.value.user?.name ?: "Android Client" },
+                    reviewerEmail = _state.value.user?.email,
+                    reviewerRole = null,
+                    reviewerCompany = null,
+                    serviceCategory = "support",
+                    projectTitle = "AI Brain & Telegram Support (Android)",
+                    rating = rating,
+                    qualityRating = rating,
+                    communicationRating = rating,
+                    timelinessRating = rating,
+                    wouldRecommend = rating >= 4,
+                    headline = "$rating/5 satisfaction via DevFolio Android App",
+                    body = bodyText,
+                    conversationPublicId = publicId,
+                    assistantToken = token,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(aiCsatSubmitted = true) }
+                    showToast(res.data.message)
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    private fun startAiPollingLoop() {
+        viewModelScope.launch {
+            while (true) {
+                delay(5000L)
+                val st = _state.value
+                val publicId = vault.getAssistantPublicId()
+                val token = vault.getAssistantToken()
+                if (st.activeTab == AppTab.AiBrain && publicId != null && token != null && !st.aiSending) {
+                    when (val polled = client.getAssistantConversation(publicId, token)) {
+                        is ApiResult.Success -> {
+                            if (polled.data.messages.size != st.aiMessages.size || polled.data.conversation.status != st.aiConversation?.status) {
+                                _state.update {
+                                    it.copy(
+                                        aiConversation = polled.data.conversation,
+                                        aiMessages = polled.data.messages,
+                                    )
+                                }
+                            }
+                        }
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Authentication, Buyer Orders & Admin Command Center ---
+
+    fun signIn(email: String, password: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(authBusy = true, authError = null) }
+            val deviceName = "Android ${Build.MANUFACTURER} ${Build.MODEL}".trim()
+            when (val res = client.login(email.trim(), password, deviceName)) {
+                is ApiResult.Success -> {
+                    res.data.token?.let { vault.setAuthToken(it) }
+                    _state.update { it.copy(authBusy = false, user = res.data.user, authError = null) }
+                    showToast("Signed in as ${res.data.user?.name ?: email}")
+                    client.registerMobileDevice(deviceName, BuildConfig.VERSION_NAME)
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> _state.update { it.copy(authBusy = false, authError = res.message) }
+            }
+        }
+    }
+
+    fun registerAccount(name: String, email: String, password: String, accountType: String = "user") {
+        viewModelScope.launch {
+            _state.update { it.copy(authBusy = true, authError = null) }
+            val deviceName = "Android ${Build.MANUFACTURER} ${Build.MODEL}".trim()
+            when (val res = client.register(name.trim(), email.trim(), password, accountType, deviceName)) {
+                is ApiResult.Success -> {
+                    res.data.token?.let { vault.setAuthToken(it) }
+                    _state.update { it.copy(authBusy = false, user = res.data.user, authError = null) }
+                    val roleTitle = res.data.user?.displayRoleLabel ?: "Client"
+                    showToast("$roleTitle account created! Welcome, ${res.data.user?.name ?: name}.")
+                    client.registerMobileDevice(deviceName, BuildConfig.VERSION_NAME)
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> _state.update { it.copy(authBusy = false, authError = res.message) }
+            }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            client.logout()
+            vault.clearAuth()
+            _state.update {
+                it.copy(
+                    user = null,
+                    personalMetrics = null,
+                    buyerOrders = emptyList(),
+                    myPosts = emptyList(),
+                    myDevices = emptyList(),
+                    sellerMetrics = null,
+                    sellerProducts = emptyList(),
+                    sellerCategories = emptyList(),
+                    sellerPendingCount = 0,
+                    workspaceMetrics = null,
+                    adminReviewQueueProducts = emptyList(),
+                    adminUsers = emptyList(),
+                    adminInquiries = emptyList(),
+                    adminOrders = emptyList(),
+                    adminReviews = emptyList(),
+                    adminInvites = emptyList(),
+                    adminConversations = emptyList(),
+                    adminGateways = emptyList(),
+                )
+            }
+            showToast("Signed out securely.")
+        }
+    }
+
+    fun loadWorkspaceData() {
+        val currentUser = _state.value.user ?: return
+        loadOrders()
+        viewModelScope.launch {
+            _state.update { it.copy(adminLoading = true) }
+            coroutineScope {
+                launch {
+                    when (val ov = client.getWorkspaceOverview()) {
+                        is ApiResult.Success -> _state.update {
+                            it.copy(
+                                personalMetrics = ov.data.personal?.metrics,
+                                sellerMetrics = ov.data.commerce?.metrics,
+                                workspaceMetrics = ov.data.platform?.metrics,
+                            )
+                        }
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+                launch {
+                    when (val postsRes = client.getDashboardPosts()) {
+                        is ApiResult.Success -> _state.update { it.copy(myPosts = postsRes.data.data) }
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+                launch {
+                    when (val devRes = client.getMobileDevices()) {
+                        is ApiResult.Success -> _state.update { it.copy(myDevices = devRes.data.data) }
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+                if (currentUser.isSeller || currentUser.isAdmin) {
+                    launch { loadSellerDataInternal(isAdmin = currentUser.isAdmin) }
+                }
+                if (currentUser.isAdmin) {
+                    launch { loadAdminDataInternal() }
+                }
+            }
+            _state.update { it.copy(adminLoading = false) }
+        }
+    }
+
+    private suspend fun loadSellerDataInternal(isAdmin: Boolean) = coroutineScope {
+        launch {
+            when (val sOv = client.getSellerOverview()) {
+                is ApiResult.Success -> _state.update { it.copy(sellerMetrics = sOv.data.metrics) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val sProd = client.getSellerProducts(scope = if (isAdmin) "all" else "mine")) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        sellerProducts = sProd.data.data,
+                        sellerCategories = sProd.data.categories,
+                        sellerPendingCount = sProd.data.pendingReviewCount,
+                    )
+                }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        if (isAdmin) {
+            launch {
+                when (val queue = client.getSellerProducts(scope = "review")) {
+                    is ApiResult.Success -> _state.update { it.copy(adminReviewQueueProducts = queue.data.data) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+        }
+    }
+
+    private suspend fun loadAdminDataInternal() = coroutineScope {
+        launch {
+            when (val usr = client.getAdminUsers()) {
+                is ApiResult.Success -> _state.update { it.copy(adminUsers = usr.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val inq = client.getAdminInquiries()) {
+                is ApiResult.Success -> _state.update { it.copy(adminInquiries = inq.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val ord = client.getAdminOrders()) {
+                is ApiResult.Success -> _state.update { it.copy(adminOrders = ord.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val rev = client.getAdminReviews()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(adminReviews = rev.data.data, adminReviewCounts = rev.data.counts)
+                }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val inv = client.getAdminReviewInvites()) {
+                is ApiResult.Success -> _state.update { it.copy(adminInvites = inv.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val pay = client.getAdminPayments()) {
+                is ApiResult.Success -> _state.update { it.copy(adminGateways = pay.data.gateways) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+        launch {
+            when (val conv = client.getAdminConversations()) {
+                is ApiResult.Success -> _state.update { it.copy(adminConversations = conv.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun loadOrders() {
+        viewModelScope.launch {
+            when (val res = client.getOrders()) {
+                is ApiResult.Success -> _state.update { it.copy(buyerOrders = res.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun loadAdminData() {
+        loadWorkspaceData()
+    }
+
+    // --- Client / Customer Actions ---
+
+    fun cancelBuyerOrder(orderNumber: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.cancelOrder(orderNumber)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Order cancelled." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun updateAccountProfile(name: String, email: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateProfile(name.trim(), email.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        st.copy(
+                            busyAction = false,
+                            user = res.data.user ?: st.user?.copy(name = name.trim(), email = email.trim()),
+                        )
+                    }
+                    showToast(res.data.message.ifBlank { "Profile updated." })
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun createUserPost(title: String, excerpt: String, body: String, publishNow: Boolean, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createDashboardPost(title.trim(), excerpt.trim(), body.trim(), publishNow)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { if (publishNow) "Article published!" else "Draft saved." })
+                    loadWorkspaceData()
+                    loadPosts()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun publishUserPost(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.publishDashboardPost(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Article published live!" })
+                    loadWorkspaceData()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    // --- Seller Studio Actions ---
+
+    fun createSellerPackage(
+        name: String,
+        tagline: String,
+        description: String,
+        pricingModel: String,
+        priceUsd: Double,
+        licenseType: String,
+        version: String,
+        categoryId: Int?,
+        status: String,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            val cents = if (pricingModel == "free") 0 else (priceUsd * 100.0).toInt().coerceAtLeast(0)
+            when (
+                val res = client.createSellerProduct(
+                    name = name.trim(),
+                    tagline = tagline.trim(),
+                    description = description.trim(),
+                    pricingModel = pricingModel,
+                    priceCents = cents,
+                    licenseType = licenseType,
+                    version = version.trim().ifBlank { "1.0.0" },
+                    categoryId = categoryId,
+                    status = status,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Package saved." })
+                    loadWorkspaceData()
+                    loadProducts()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteSellerPackage(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteSellerProduct(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Package deleted." })
+                    loadWorkspaceData()
+                    loadProducts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    // --- Admin Package Review, User Roles, Inquiries & Orders ---
+
+    fun adminReviewPackage(id: Int, decision: String, notes: String = "") {
+        viewModelScope.launch {
+            when (val res = client.reviewSellerProduct(id, decision, notes)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message)
+                    loadWorkspaceData()
+                    loadProducts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminUpdateUserRole(userId: Int, newRole: String) {
+        viewModelScope.launch {
+            when (val res = client.updateAdminUserRole(userId, newRole)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "User role updated." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminToggleSuspendUser(userId: Int) {
+        viewModelScope.launch {
+            when (val res = client.toggleAdminUserSuspend(userId)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message)
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminUpdateInquiryStatus(id: Int, status: String) {
+        viewModelScope.launch {
+            when (val res = client.updateAdminInquiry(id, status)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Inquiry updated." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminVerifyManualPayment(orderNumber: String) {
+        viewModelScope.launch {
+            when (val res = client.verifyManualOrder(orderNumber)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Manual payment verified & licenses issued!" })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminModerateReview(id: Int, status: String, isVerified: Boolean, isFeatured: Boolean, reply: String) {
+        viewModelScope.launch {
+            when (val res = client.moderateAdminReview(id, status, isVerified, isFeatured, reply)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Review updated." })
+                    loadAdminData()
+                    loadPortfolio()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminCreateInvite(name: String, email: String, company: String, project: String, onCreated: (AdminReviewInviteDto) -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createAdminReviewInvite(name, email, company, project)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message)
+                    loadAdminData()
+                    onCreated(res.data.invite)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminReplyConversation(publicId: String, reply: String) {
+        if (reply.isBlank()) return
+        viewModelScope.launch {
+            when (val res = client.replyAdminConversation(publicId, reply.trim())) {
+                is ApiResult.Success -> {
+                    showToast("Reply sent live to visitor & echoed to Telegram.")
+                    loadAdminData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminTrainBrainNow() {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.triggerAdminBrainTrain()) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "AI Brain self-training run completed." })
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+}

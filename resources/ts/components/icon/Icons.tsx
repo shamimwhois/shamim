@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import {
   siAnthropic,
+  siBinance,
+  siBitcoin,
   siDocker,
   siGithub,
   siGmail,
@@ -96,6 +98,9 @@ const SIMPLE_ICON_MAP: Record<string, SimpleIcon> = {
   kubernetes: siKubernetes,
   k8s: siKubernetes,
   stripe: siStripe,
+  binance: siBinance,
+  bitcoin: siBitcoin,
+  crypto: siBitcoin,
   gemini: siGooglegemini,
   'google-gemini': siGooglegemini,
   anthropic: siAnthropic,
@@ -215,6 +220,8 @@ export function LlmDriverIcon({ driver, className = 'h-4 w-4' }: { driver: strin
 export function PaymentGatewayIcon({ driver, className = 'h-4 w-4' }: { driver: string; className?: string }) {
   const key = driver.trim().toLowerCase();
   if (key === 'stripe') return <BrandIcon name="stripe" className={className} />;
+  if (key === 'binance') return <BrandIcon name="binance" className={className} />;
+  if (key === 'crypto') return <BrandIcon name="bitcoin" className={className} />;
   if (key === 'sslcommerz') return <ShieldCheck className={className} aria-hidden="true" />;
   if (key === 'bkash') return <Wallet className={className} aria-hidden="true" />;
   if (key === 'nagad') return <Smartphone className={className} aria-hidden="true" />;
