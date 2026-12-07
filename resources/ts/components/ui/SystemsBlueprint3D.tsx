@@ -42,7 +42,7 @@ export function SystemsBlueprint3D({ phpVersion = '8.5' }: { phpVersion?: string
       tier: 'L2 · AUTONOMOUS AI BRAIN',
       title: '2-Part Intake + Support · MCP',
       tag: 'Multi-LLM',
-      summary: 'Bilingual EN/বাংলা 5-step project scoping, IDOR-safe order lookup, multi-LLM registry & two-way Telegram bridge.',
+      summary: 'Autonomous 5-step project scoping, IDOR-safe order lookup, multi-LLM registry & two-way Telegram bridge.',
       invariants: 'Zero-key autonomous fallback · Explicit Telegram consent · JSON-RPC 2.0 MCP tools',
       icon: 'ai',
       layerClass: 'blueprint-layer-mid',

@@ -21,9 +21,8 @@ interface IntakeStage {
   step: number;
   code: string;
   title: string;
-  bnTitle: string;
-  aiQuestionEn: string;
-  aiQuestionBn: string;
+  subtitle: string;
+  aiQuestion: string;
   clientSample: string;
   extractedSlot: string;
   toolUsed: string;
@@ -34,10 +33,9 @@ const INTAKE_STAGES: IntakeStage[] = [
     step: 1,
     code: 'STEP 01',
     title: 'Project Discovery',
-    bnTitle: 'কী প্রজেক্ট লাগবে?',
-    aiQuestionEn: 'What type of project do you need — SaaS, E-Commerce, ERP, API, or custom AI platform?',
-    aiQuestionBn: 'আপনার কী ধরনের প্রজেক্ট লাগবে? ই-কমার্স, SaaS, ERP নাকি কাস্টম ওয়েব অ্যাপ?',
-    clientSample: 'Amar ekta multi-vendor Laravel e-commerce + inventory system lagbe.',
+    subtitle: 'Identify product category & core goal',
+    aiQuestion: 'What type of project do you need — SaaS, E-Commerce, ERP, REST API, or custom AI platform?',
+    clientSample: 'We need a multi-vendor Laravel e-commerce & inventory management system.',
     extractedSlot: '{ "project_type": "e-commerce", "stage": "requirements", "completion": 20 }',
     toolUsed: 'UpdateProjectIntakeTool',
   },
@@ -45,10 +43,9 @@ const INTAKE_STAGES: IntakeStage[] = [
     step: 2,
     code: 'STEP 02',
     title: 'Features & Scope',
-    bnTitle: 'রিকোয়ারমেন্ট ও ফিচার',
-    aiQuestionEn: 'Which core modules and user roles do you need (Auth, RBAC, Payments, Admin, Reports)?',
-    aiQuestionBn: 'প্রজেক্টে কী কী ফিচার ও ইউজার রোল থাকবে (যেমন: পেমেন্ট গেটওয়ে, ড্যাশবোর্ড, রিপোর্ট)?',
-    clientSample: 'Vendor dashboard, bKash + SSLCommerz payment, order tracking, and PDF invoice.',
+    subtitle: 'Capture core modules & role permissions',
+    aiQuestion: 'Which core modules and user roles do you need (Auth, RBAC, Payments, Admin, Reports)?',
+    clientSample: 'Vendor dashboard, Stripe & SSLCommerz checkout, order tracking, and PDF invoices.',
     extractedSlot: '{ "features": ["vendor_portal", "payments", "invoices"], "completion": 45 }',
     toolUsed: 'UpdateProjectIntakeTool',
   },
@@ -56,10 +53,9 @@ const INTAKE_STAGES: IntakeStage[] = [
     step: 3,
     code: 'STEP 03',
     title: 'Platform & Stack',
-    bnTitle: 'প্ল্যাটফর্ম ও টেক-স্ট্যাক',
-    aiQuestionEn: 'Should this run as Web SPA, Mobile API, or Hybrid with Laravel 13 + React 19?',
-    aiQuestionBn: 'এটি কি Web App, Mobile API নাকি Laravel + React ফুল-স্ট্যাক হিসেবে হবে?',
-    clientSample: 'Laravel 13 API + React 19 SPA with REST endpoints ready for future mobile app.',
+    subtitle: 'Align runtime, API surface & client apps',
+    aiQuestion: 'Should this ship as a Web SPA, Mobile API, or full-stack Laravel 13 + React 19 platform?',
+    clientSample: 'Laravel 13 API + React 19 SPA with REST endpoints ready for future mobile apps.',
     extractedSlot: '{ "platform": "web_spa_api", "stack": ["Laravel 13", "React 19"], "completion": 65 }',
     toolUsed: 'UpdateProjectIntakeTool',
   },
@@ -67,10 +63,9 @@ const INTAKE_STAGES: IntakeStage[] = [
     step: 4,
     code: 'STEP 04',
     title: 'Budget & Timeline',
-    bnTitle: 'বাজেট ও ডেডলাইন',
-    aiQuestionEn: 'What target launch window and estimated budget range are you planning for?',
-    aiQuestionBn: 'আপনার আনুমানিক বাজেট এবং কত দিনের মধ্যে লঞ্চ করতে চান?',
-    clientSample: 'Timeline 6 weeks, budget around $3,500 USD.',
+    subtitle: 'Estimate delivery milestones & range',
+    aiQuestion: 'What target launch window and estimated budget range are you planning for?',
+    clientSample: 'Target launch in 6 weeks, budget around $3,500 USD.',
     extractedSlot: '{ "timeline": "6 weeks", "budget": "$3,500 USD", "completion": 85 }',
     toolUsed: 'UpdateProjectIntakeTool',
   },
@@ -78,10 +73,9 @@ const INTAKE_STAGES: IntakeStage[] = [
     step: 5,
     code: 'STEP 05',
     title: 'Blueprint & Auto CRM Brief',
-    bnTitle: 'অটো প্রপোজাল ও কনফার্মেশন',
-    aiQuestionEn: 'Structured scope blueprint generated & logged directly into Shamim’s tracked project inbox.',
-    aiQuestionBn: 'সম্পূর্ণ আর্কিটেকচার ব্লুপ্রিন্ট তৈরি হয়ে সরাসরি Shamim-এর প্রজেক্ট ইনবক্সে সেভ হয়েছে।',
-    clientSample: 'Confirmed! Name: Karim, email: karim@company.com — please start review.',
+    subtitle: 'Generate proposal & log tracked inquiry',
+    aiQuestion: 'Structured scope blueprint generated & logged directly into Shamim’s tracked project inbox.',
+    clientSample: 'Confirmed! Name: Alex Morgan, email: alex@company.com — ready for architecture review.',
     extractedSlot: '{ "inquiry_created": true, "proposal_ready": true, "completion": 100 }',
     toolUsed: 'GenerateProjectProposalTool',
   },
@@ -90,7 +84,7 @@ const INTAKE_STAGES: IntakeStage[] = [
 interface SupportChannel {
   id: string;
   label: string;
-  bnLabel: string;
+  subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
   tool: string;
   guardrail: string;
@@ -103,7 +97,7 @@ const SUPPORT_CHANNELS: SupportChannel[] = [
   {
     id: 'orders',
     label: 'Order & License Lookup',
-    bnLabel: 'অর্ডার ও লাইসেন্স সাপোর্ট',
+    subtitle: 'Order status & signed downloads',
     icon: ShieldCheck,
     tool: 'LookupCustomerSupportTool',
     guardrail: 'IDOR-Safe: Requires BOTH Order # AND matching buyer email',
@@ -114,18 +108,18 @@ const SUPPORT_CHANNELS: SupportChannel[] = [
   {
     id: 'payments',
     label: '5 Real Payment Gateways',
-    bnLabel: 'পেমেন্ট গেটওয়ে হেল্প',
+    subtitle: 'Live checkout & invoice recovery',
     icon: CreditCard,
     tool: 'PaymentGatewayCatalog',
     guardrail: 'Live DB-grounded status across Stripe, SSLCommerz, bKash, Nagad & Manual',
-    sampleAsk: 'Which payment methods work for BDT or USD checkout right now?',
+    sampleAsk: 'Which payment methods work for USD or BDT checkout right now?',
     sampleAnswer: 'Returns real enabled gateways, currencies, webhook verification flow, and manual review SLA.',
     prompt: 'Which payment gateways are currently active for USD and BDT?',
   },
   {
     id: 'marketplace',
     label: 'Packages & Docs',
-    bnLabel: 'প্যাকেজ ও ডকুমেন্টেশন',
+    subtitle: 'Pricing, versions & setup guides',
     icon: Package,
     tool: 'MarketplaceCatalogTool',
     guardrail: 'Reads live published products, pricing, versions & changelog notes',
@@ -136,7 +130,7 @@ const SUPPORT_CHANNELS: SupportChannel[] = [
   {
     id: 'telegram',
     label: 'Two-Way Telegram Handoff',
-    bnLabel: 'সরাসরি হিউম্যান হ্যান্ডঅফ',
+    subtitle: 'Direct engineer escalation',
     icon: Send,
     tool: 'TelegramHandoffBridge',
     guardrail: 'Explicit visitor consent — zero unsolicited pings; admin replies sync back live',
@@ -159,11 +153,11 @@ export function AiBrainArchitectureSection() {
       <SectionHeader
         eyebrow="Autonomous Dual-Subject AI Engine"
         title="One AI Brain, Two Dedicated Operational Engines"
-        description="Built directly into Laravel 13 with bilingual English & বাংলা understanding — cleanly split into Part 01 (Autonomous Client Project Intake) and Part 02 (24/7 Grounded Customer Support)."
+        description="Built directly into Laravel 13 with English-first UX and multilingual support — cleanly split into Part 01 (Autonomous Client Project Intake) and Part 02 (24/7 Grounded Customer Support)."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="emerald">
-              <Languages className="h-3 w-3" /> EN · বাংলা · Banglish
+              <Languages className="h-3 w-3" /> English Default · Multilingual
             </Badge>
             <Badge>
               <Bot className="h-3 w-3 text-[var(--accent)]" />
@@ -222,8 +216,8 @@ export function AiBrainArchitectureSection() {
                   <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--accent-fg)]">
                     <ClipboardCheck className="h-3.5 w-3.5" /> PART 01 · PROJECT INTAKE
                   </span>
-                  <span className="bn-text font-mono text-xs font-medium text-[var(--accent)]">
-                    অটোমেটিক প্রজেক্ট রিকোয়ারমেন্ট কালেকশন
+                  <span className="font-mono text-xs font-medium text-[var(--accent)]">
+                    Automated Requirements Engine
                   </span>
                 </div>
 
@@ -231,8 +225,9 @@ export function AiBrainArchitectureSection() {
                   Client Discovery &amp; 5-Step Project Scoping Workflow
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  When a client asks &ldquo;What project do I need?&rdquo; or &ldquo;<span className="bn-text">আমার কী প্রজেক্ট লাগবে?</span>&rdquo;,
-                  the brain automatically conducts a structured 5-step discovery interview, extracts every requirement, and generates a live architecture blueprint + CRM inquiry.
+                  When a client asks &ldquo;What project do I need?&rdquo; or shares a business idea, the brain
+                  automatically conducts a structured 5-step discovery interview, extracts every requirement, and
+                  generates a live architecture blueprint + CRM inquiry.
                 </p>
 
                 {/* Interactive 5-Step Pipeline Stepper */}
@@ -271,7 +266,7 @@ export function AiBrainArchitectureSection() {
                       <span className="font-mono text-[10px] font-bold uppercase text-[var(--accent)]">
                         {stage.code} · {stage.title}
                       </span>
-                      <p className="bn-text text-xs font-semibold text-[var(--text-primary)]">{stage.bnTitle}</p>
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">{stage.subtitle}</p>
                     </div>
                     <Badge tone="emerald">{stage.toolUsed}</Badge>
                   </div>
@@ -279,8 +274,7 @@ export function AiBrainArchitectureSection() {
                   <div className="space-y-2 text-xs">
                     <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5">
                       <p className="font-mono text-[10px] font-semibold uppercase text-[var(--accent)]">AI Brain Asks</p>
-                      <p className="mt-0.5 text-[var(--text-primary)]">{stage.aiQuestionEn}</p>
-                      <p className="bn-text mt-1 text-[11px] text-[var(--text-secondary)]">{stage.aiQuestionBn}</p>
+                      <p className="mt-0.5 text-[var(--text-primary)]">{stage.aiQuestion}</p>
                     </div>
                     <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5">
                       <p className="font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">Client Replies</p>
@@ -305,22 +299,20 @@ export function AiBrainArchitectureSection() {
                     })
                   }
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Start Intake (EN)
+                  <Sparkles className="h-3.5 w-3.5" /> Start Project Discovery
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
-                  className="bn-text"
                   onClick={() =>
                     openAiBrain({
-                      mode: 'discovery',
-                      locale: 'bn',
-                      prompt: 'আমার কী প্রজেক্ট লাগবে এবং রিকোয়ারমেন্ট কেমন হবে? ধাপে ধাপে বুঝিয়ে দিন।',
+                      mode: 'intake',
+                      prompt: 'Help me define features, stack, timeline, and budget for a custom Laravel project.',
                     })
                   }
                 >
-                  <MessageSquare className="h-3.5 w-3.5 text-[var(--accent)]" /> বাংলায় শুরু করুন
+                  <MessageSquare className="h-3.5 w-3.5 text-[var(--accent)]" /> Scope Requirements
                 </Button>
               </div>
             </div>
@@ -334,8 +326,8 @@ export function AiBrainArchitectureSection() {
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--text-primary)]">
                     <Headphones className="h-3.5 w-3.5 text-[var(--accent)]" /> PART 02 · 24/7 SUPPORT
                   </span>
-                  <span className="bn-text font-mono text-xs font-medium text-[var(--text-muted)]">
-                    অটোমেটিক ক্লায়েন্ট ও কাস্টমার সাপোর্ট
+                  <span className="font-mono text-xs font-medium text-[var(--text-muted)]">
+                    Automated Client Support Desk
                   </span>
                 </div>
 
@@ -367,7 +359,7 @@ export function AiBrainArchitectureSection() {
                         <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
                         <span className="min-w-0">
                           <span className="block truncate text-xs font-semibold text-[var(--text-primary)]">{item.label}</span>
-                          <span className="bn-text block truncate text-[10.5px] text-[var(--text-muted)]">{item.bnLabel}</span>
+                          <span className="block truncate text-[10.5px] text-[var(--text-muted)]">{item.subtitle}</span>
                         </span>
                       </button>
                     );

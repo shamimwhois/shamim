@@ -591,13 +591,14 @@ export function AiAssistantWidget() {
                   type="button"
                   onClick={() => handleLocaleSwitch('bn')}
                   aria-pressed={uiLocale === 'bn'}
-                  className={`bn-text cursor-pointer rounded px-1.5 py-0.5 transition-colors ${
+                  title="Switch chat language to Bangla"
+                  className={`cursor-pointer rounded px-1.5 py-0.5 transition-colors ${
                     uiLocale === 'bn'
                       ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  বাং
+                  BN
                 </button>
               </div>
 
