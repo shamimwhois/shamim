@@ -3,13 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
+  BrainCircuit,
   CheckCircle2,
   ChevronDown,
   Clock,
-  Code2,
   ExternalLink,
   FileDown,
-  GitBranch,
   Globe,
   Mail,
   MapPin,
@@ -19,6 +18,12 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
+import { BrandIcon, CapabilityIcon, resolveTechBrandKey } from '@/components/icon/Icons';
+import {
+  RoiMiniDiagram,
+  StandardsPipelineHeader,
+  WorkflowProgressionBar,
+} from '@/components/visuals/SectionVisualDiagrams';
 import {
   Alert,
   Badge,
@@ -40,6 +45,8 @@ export function HeroSection({
   stats: PortfolioPayload['stats'];
   phpVersion: string;
 }) {
+  const { openAiBrain } = useApp();
+
   return (
     <section className="grid items-center gap-12 py-16 lg:grid-cols-12 lg:py-24">
       <div className="lg:col-span-7">
@@ -65,8 +72,22 @@ export function HeroSection({
         </p>
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <ButtonLink href="#hire-me" size="lg" variant="primary">
-            <Mail className="h-4 w-4" /> Discuss a Principal Role or Project
+          <Button
+            type="button"
+            size="lg"
+            variant="primary"
+            onClick={() =>
+              openAiBrain({
+                mode: 'discovery',
+                prompt: 'What project do I need? Help me plan my project step by step.',
+              })
+            }
+          >
+            <BrainCircuit className="h-4 w-4" /> Plan Project with AI Brain
+          </Button>
+
+          <ButtonLink href="#hire-me" size="lg" variant="secondary">
+            <Mail className="h-4 w-4" /> Direct Inquiry
           </ButtonLink>
 
           {author.cv_action.visible && (
@@ -116,14 +137,17 @@ export function WhyHireMeSection({ items }: { items: PortfolioHighlightItem[] })
         description="Fifteen years of hands-on Laravel, PHP, MySQL, and TypeScript systems architecture focused on measurable delivery speed and risk elimination."
       />
       <div className="grid gap-5 md:grid-cols-2">
-        {items.map((item) => (
-          <div key={item.id} className="df-card flex flex-col justify-between p-6">
+        {items.map((item, idx) => (
+          <div key={item.id} className="df-card df-card-hover flex flex-col justify-between p-6">
             <div>
               <div className="flex items-center justify-between gap-2">
                 {item.badge && <Badge tone="emerald">{item.badge}</Badge>}
                 {item.metric && <span className="font-mono text-xs font-semibold text-[var(--accent)]">{item.metric}</span>}
               </div>
-              <h3 className="mt-3 text-lg font-bold tracking-tight text-[var(--text-primary)]">{item.title}</h3>
+              <div className="mt-4 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2">
+                <RoiMiniDiagram variant={idx} />
+              </div>
+              <h3 className="mt-4 text-lg font-bold tracking-tight text-[var(--text-primary)]">{item.title}</h3>
               {item.subtitle && <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">{item.subtitle}</p>}
               <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
             </div>
@@ -149,12 +173,16 @@ export function ImpactBlueprintSection({ items }: { items: PortfolioHighlightIte
         title="First 30 / 60 / 90 Days Impact Blueprint"
         description="Predictable, transparent technical leadership from initial codebase audit to sustained throughput and team velocity."
       />
+      <WorkflowProgressionBar count={items.length} />
       <div className="grid gap-5 lg:grid-cols-3">
         {items.map((step, idx) => (
-          <div key={step.id} className="df-card flex flex-col justify-between p-6">
+          <div key={step.id} className="df-card df-card-hover flex flex-col justify-between p-6">
             <div>
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
-                <span className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
+                <span className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-fg)]">
+                    {idx + 1}
+                  </span>
                   {step.badge ?? `Phase 0${idx + 1}`}
                 </span>
                 {step.metric && <Badge>{step.metric}</Badge>}
@@ -185,16 +213,22 @@ export function EngineeringStandardsSection({ items }: { items: PortfolioHighlig
         title="Production Engineering Standards"
         description="Every architectural invariant below is enforced continuously in CI on PHP 8.5, Larastan Level 7, strict TypeScript, and Pest."
       />
+      <StandardsPipelineHeader />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {items.map((std, idx) => (
-          <div key={std.id ?? std.label} className="df-card flex flex-col justify-between p-5">
+          <div key={std.id ?? std.label} className="df-card df-card-hover flex flex-col justify-between p-5">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">{std.label}</p>
-                <span className="font-mono text-[10px] text-[var(--accent)]">0{idx + 1}</span>
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--accent-soft)] font-mono text-[10px] font-bold text-[var(--accent-ink)]">
+                  0{idx + 1}
+                </span>
               </div>
-              <p className="mt-2 text-base font-bold tracking-tight text-[var(--text-primary)]">{std.value}</p>
+              <p className="mt-2.5 text-base font-bold tracking-tight text-[var(--text-primary)]">{std.value}</p>
               <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{std.detail}</p>
+            </div>
+            <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+              <div className="h-full w-full rounded-full bg-[var(--accent)]/75" />
             </div>
           </div>
         ))}
@@ -276,9 +310,15 @@ export function CaseStudiesSection({ projects }: { projects: PortfolioPayload['p
 
             <div className="mt-5 space-y-3 border-t border-[var(--border-hairline)] pt-4">
               <div className="flex flex-wrap gap-1.5">
-                {project.stack.map((tech) => (
-                  <Badge key={tech}>{tech}</Badge>
-                ))}
+                {project.stack.map((tech) => {
+                  const techIcon = resolveTechBrandKey(tech);
+                  return (
+                    <Badge key={tech}>
+                      {techIcon && <BrandIcon name={techIcon} className="h-3 w-3 text-[var(--accent)]" />}
+                      {tech}
+                    </Badge>
+                  );
+                })}
               </div>
               {(project.repo_url || project.live_url) && (
                 <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-xs">
@@ -289,7 +329,7 @@ export function CaseStudiesSection({ projects }: { projects: PortfolioPayload['p
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
                     >
-                      <Code2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <BrandIcon name="github" className="h-3.5 w-3.5 text-[var(--accent)]" />
                       Source Code
                       <ArrowUpRight className="h-3 w-3 opacity-70" />
                     </a>
@@ -344,8 +384,11 @@ export function EcosystemSection({ items }: { items: PortfolioHighlightItem[] })
                   {item.metric && <Badge tone="emerald" className="shrink-0">{item.metric}</Badge>}
                 </div>
                 <div className="mt-2.5 flex min-w-0 items-start justify-between gap-2">
-                  <h3 className="flex min-w-0 items-start gap-1.5 text-sm font-bold leading-snug text-[var(--text-primary)]">
-                    <GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <h3 className="flex min-w-0 items-start gap-2 text-sm font-bold leading-snug text-[var(--text-primary)]">
+                    <BrandIcon
+                      name={href?.includes('github.com') ? 'github' : href?.includes('linkedin.com') ? 'linkedin' : 'web'}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                    />
                     <span className="break-words">{item.title}</span>
                   </h3>
                   {href && <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
@@ -412,14 +455,25 @@ export function CapabilitiesSection({ expertise }: { expertise: PortfolioPayload
         {filtered.map((item) => (
           <div key={item.id ?? item.title} className="df-card flex flex-col justify-between p-5">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
-              <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{item.title}</h3>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                  <CapabilityIcon name={item.icon} className="h-4 w-4" />
+                </span>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
+              </div>
+              <h3 className="mt-3 text-base font-semibold text-[var(--text-primary)]">{item.title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>
             </div>
             <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[var(--border-hairline)] pt-3.5">
-              {item.tags.map((tag) => (
-                <Badge key={tag}>{tag}</Badge>
-              ))}
+              {item.tags.map((tag) => {
+                const techIcon = resolveTechBrandKey(tag);
+                return (
+                  <Badge key={tag}>
+                    {techIcon && <BrandIcon name={techIcon} className="h-3 w-3 text-[var(--accent)]" />}
+                    {tag}
+                  </Badge>
+                );
+              })}
             </div>
           </div>
         ))}
@@ -559,7 +613,7 @@ export function LatestArticlesStrip({ posts }: { posts: PostSummary[] }) {
 }
 
 export function HireMeFormSection({ author }: { author: PortfolioPayload['author'] }) {
-  const { notify } = useApp();
+  const { notify, openAiBrain } = useApp();
   const [inquiry, setInquiry] = useState({
     name: '',
     email: '',
@@ -621,7 +675,22 @@ export function HireMeFormSection({ author }: { author: PortfolioPayload['author
               <dd className="font-medium text-[var(--text-primary)]">{author.response_sla}</dd>
             </div>
           </dl>
-          <div className="mt-6 flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                openAiBrain({
+                  mode: 'discovery',
+                  prompt: 'What project do I need? Help me plan my project step by step.',
+                })
+              }
+            >
+              <BrainCircuit className="h-4 w-4 text-[var(--accent)]" /> Guided AI Brain Project Planner
+            </Button>
+          </div>
+          <div className="mt-4 flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" />
             <span>Submitted via rate-limited REST endpoint <code className="font-mono">POST /api/v1/inquiries</code>.</span>
           </div>
@@ -685,8 +754,9 @@ export function HireMeFormSection({ author }: { author: PortfolioPayload['author
                   >
                     <option value="hiring">Full-Time Principal / Staff Role</option>
                     <option value="consulting">Custom Project / Architecture Consulting</option>
-                    <option value="support">Package / Commercial License</option>
-                    <option value="general">General Engineering Inquiry</option>
+                    <option value="advisory">Technical Advisory / Code Review</option>
+                    <option value="support">Package / Client Support</option>
+                    <option value="other">General Engineering Inquiry</option>
                   </select>
                 </Field>
               </div>

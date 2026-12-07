@@ -5,7 +5,10 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>{{ $code ?? 'Error' }} — {{ $title ?? __('Something went wrong') }} · {{ config('app.name') }}</title>
         <meta name="robots" content="noindex, nofollow" />
-        <meta name="theme-color" content="#0d0d0c" />
+        <meta name="theme-color" content="#0f766e" />
+        <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml" />
+        <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="48x48" />
+        <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}" />
         <script>
             (function () {
                 try {

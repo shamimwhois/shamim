@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Bot,
+  BrainCircuit,
   CheckCircle2,
+  ClipboardList,
   Lock,
   MessageSquare,
-  Radio,
   RefreshCcw,
   Save,
   Send,
   Terminal,
   Wrench,
 } from 'lucide-react';
+import { BrandIcon } from '@/components/icon/Icons';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle } from '@/shared/hooks/useAsync';
@@ -243,14 +244,14 @@ export function AdminAutomationPage() {
             <div className="df-card space-y-4 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
                 <div className="flex items-center gap-2.5">
-                  <Bot className="h-5 w-5 text-[var(--accent)]" />
+                  <BrainCircuit className="h-5 w-5 text-[var(--accent)]" />
                   <div>
-                    <h2 className="text-base font-bold text-[var(--text-primary)]">Laravel AI SDK Client Concierge</h2>
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">Autonomous AI Brain &amp; Client Concierge</h2>
                     <p className="text-xs text-[var(--text-secondary)]">
                       Active Default LLM:{' '}
                       <strong className="text-[var(--text-primary)]">{config.ai_provider_name ?? config.ai_provider}</strong>{' '}
-                      (<code className="font-mono">{config.ai_model ?? config.ai_provider}</code>) · Uses 5 live DB-backed{' '}
-                      <code className="font-mono">Laravel\Ai\Contracts\Tool</code> classes.
+                      (<code className="font-mono">{config.ai_model ?? config.ai_provider}</code>) · Uses 8 live DB-backed{' '}
+                      <code className="font-mono">Laravel\Ai\Contracts\Tool</code> classes + zero-key bilingual intake brain.
                     </p>
                   </div>
                 </div>
@@ -297,7 +298,7 @@ export function AdminAutomationPage() {
           <div className="df-card space-y-4 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
               <div className="flex items-center gap-2.5">
-                <Radio className="h-5 w-5 text-[var(--accent)]" />
+                <BrandIcon name="telegram" className="h-5 w-5 text-[var(--accent)]" />
                 <div>
                   <h2 className="text-base font-bold text-[var(--text-primary)]">Two-Way Telegram Bot Human Handoff</h2>
                   <p className="text-xs text-[var(--text-secondary)]">
@@ -425,7 +426,7 @@ export function AdminAutomationPage() {
             >
               <option value="">All conversations</option>
               <option value="human_handoff">Live Human Handoff</option>
-              <option value="awaiting_permission">Awaiting Permission</option>
+              <option value="awaiting_handoff_permission">Awaiting Permission</option>
               <option value="ai_active">AI Active</option>
               <option value="resolved">Resolved</option>
             </select>
@@ -452,7 +453,14 @@ export function AdminAutomationPage() {
                           <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
                           <span className="font-mono text-xs font-bold text-[var(--text-primary)]">{conv.short_ref}</span>
                           <Badge tone={statusTone(conv.status)}>{conv.status.replace(/_/g, ' ')}</Badge>
-                          {conv.project_type && <Badge>{conv.project_type}</Badge>}
+                          {conv.mode && <Badge tone="neutral">{conv.mode}</Badge>}
+                          {conv.locale && <Badge tone="neutral">{conv.locale.toUpperCase()}</Badge>}
+                          {typeof conv.lead_score === 'number' && conv.lead_score > 10 && (
+                            <Badge tone={conv.lead_score >= 70 ? 'emerald' : 'amber'}>
+                              Score {conv.lead_score}/100
+                            </Badge>
+                          )}
+                          {conv.contact_inquiry_id && <Badge tone="emerald">BRIEF-#{conv.contact_inquiry_id}</Badge>}
                         </div>
                         <p className="mt-1 text-xs text-[var(--text-secondary)]">
                           {conv.visitor_name ?? 'Anonymous Visitor'}
@@ -470,15 +478,51 @@ export function AdminAutomationPage() {
                           onChange={(e) =>
                             void setConversationStatus(conv.public_id, e.target.value as AiConversationItem['status'])
                           }
-                          className="df-input w-40 py-1 text-xs"
+                          className="df-input w-44 py-1 text-xs"
                         >
                           <option value="ai_active">AI Active</option>
-                          <option value="awaiting_permission">Awaiting Permission</option>
+                          <option value="awaiting_handoff_permission">Awaiting Permission</option>
                           <option value="human_handoff">Human Handoff</option>
                           <option value="resolved">Resolved</option>
+                          <option value="closed">Closed</option>
                         </select>
                       </div>
                     </div>
+
+                    {conv.intake_data && (conv.intake_data.project_title || conv.intake_data.project_category || (conv.intake_data.features && conv.intake_data.features.length > 0)) && (
+                      <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/45 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                            <ClipboardList className="h-3.5 w-3.5 text-[var(--accent)]" />
+                            {conv.intake_data.project_title ?? conv.intake_data.project_category ?? 'Captured Project Scope'}
+                          </span>
+                          {conv.intake_progress && (
+                            <span className="font-mono text-[10px] text-[var(--accent)]">
+                              {conv.intake_progress.stage_label} ({conv.intake_progress.percent}%)
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)]">
+                          {conv.intake_data.platform && <span>Platform: {conv.intake_data.platform}</span>}
+                          {(conv.timeline || conv.intake_data.estimated_timeline) && (
+                            <span>Timeline: {conv.timeline ?? conv.intake_data.estimated_timeline}</span>
+                          )}
+                          {(conv.budget_range || conv.intake_data.estimated_range) && (
+                            <span>Budget: {conv.budget_range ?? conv.intake_data.estimated_range}</span>
+                          )}
+                          {conv.intake_data.client_phone && <span>Phone: {conv.intake_data.client_phone}</span>}
+                        </div>
+                        {conv.intake_data.features && conv.intake_data.features.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {conv.intake_data.features.map((feat) => (
+                              <Badge key={feat} tone="neutral">
+                                {feat}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="max-h-60 space-y-2 overflow-y-auto rounded-lg bg-[var(--bg-subtle)]/50 p-3 text-xs">
                       {(conv.messages ?? []).map((m) => (

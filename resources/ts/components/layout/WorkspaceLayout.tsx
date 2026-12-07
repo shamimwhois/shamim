@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  Bot,
+  BrainCircuit,
   Command,
   CreditCard,
   FileText,
@@ -21,9 +21,9 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sun,
-  Terminal,
   X,
 } from 'lucide-react';
+import { BrandMarkIcon } from '@/components/icon/Icons';
 import { api } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { Badge, Breadcrumbs, CommandPalette } from '@/design-system';
@@ -53,12 +53,12 @@ const ROUTE_LABELS: Record<string, string> = {
   '/seller/products/new': 'Create Package',
   '/admin': 'Workspace Hub',
   '/admin/portfolio': 'Portfolio & SEO CMS',
-  '/admin/automation': 'AI Concierge, Telegram & MCP',
+  '/admin/automation': 'AI Brain, Telegram & MCP',
   '/admin/users': 'Users, RBAC & Audit Logs',
   '/admin/orders': 'Orders & Refunds',
   '/admin/payments': 'Payment Gateways',
   '/admin/inquiries': 'Hire Inquiries',
-  '/admin/settings': 'Site & CV Manager',
+  '/admin/settings': 'Website Builder & Settings',
   '/settings': 'Profile, Sessions & API Tokens',
 };
 
@@ -182,8 +182,8 @@ export function WorkspaceLayout() {
     governanceItems.push({ to: '/admin/portfolio', label: 'Portfolio & SEO CMS', icon: Layers });
     governanceItems.push({
       to: '/admin/automation',
-      label: 'AI & Telegram',
-      icon: Bot,
+      label: 'AI Brain & Telegram',
+      icon: BrainCircuit,
       badgeCount: badges.active_handoffs,
     });
   }
@@ -199,7 +199,7 @@ export function WorkspaceLayout() {
     });
   }
   if (hasPermission('settings:manage')) {
-    governanceItems.push({ to: '/admin/settings', label: 'Site & CV Manager', icon: Settings });
+    governanceItems.push({ to: '/admin/settings', label: 'Website Builder & Site', icon: Settings });
   }
   if (governanceItems.length > 0) {
     groups.push({ heading: 'Governance & Automation', items: governanceItems });
@@ -219,9 +219,7 @@ export function WorkspaceLayout() {
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center justify-between border-b border-[var(--border-hairline)] px-4">
         <Link to="/" className="flex items-center gap-2 font-mono text-sm font-semibold text-[var(--text-primary)]">
-          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent)] text-white dark:text-slate-950">
-            <Terminal className="h-4 w-4" />
-          </span>
+          <BrandMarkIcon className="h-7 w-7 shrink-0 rounded-md" />
           <span>{site?.brand_mark ?? 'shamim'}</span>
         </Link>
         <button
@@ -276,7 +274,7 @@ export function WorkspaceLayout() {
 
       <div className="border-t border-[var(--border-hairline)] p-3">
         <div className="mb-3 flex items-center gap-2.5 rounded-lg bg-[var(--bg-subtle)] p-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] font-mono text-xs font-bold text-white dark:text-slate-950">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] font-mono text-xs font-bold text-[var(--accent-fg)]">
             {user.initials}
           </div>
           <div className="min-w-0 flex-1">

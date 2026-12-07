@@ -14,12 +14,16 @@
   --text-muted: #64748b;
   --accent: #0f766e;
   --accent-hover: #0d5f59;
+  --accent-fg: #ffffff;
   --accent-soft: #ecfdf5;
   --accent-ink: #065f46;
+  --accent-border: rgba(15, 118, 110, 0.28);
   --amber-soft: #fffbeb;
   --amber-ink: #b45309;
   --danger-soft: #fef2f2;
   --danger-ink: #b91c1c;
+  --radius-card: 0.875rem;
+  --radius-control: 0.625rem;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.12);
   --shadow-lift: 0 12px 32px -12px rgba(15, 23, 42, 0.18);
   --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -38,8 +42,10 @@
   --text-muted: #64748b;
   --accent: #10b981;
   --accent-hover: #34d399;
-  --accent-soft: rgba(16, 185, 129, 0.12);
+  --accent-fg: #031f17;
+  --accent-soft: rgba(16, 185, 129, 0.13);
   --accent-ink: #6ee7b7;
+  --accent-border: rgba(16, 185, 129, 0.3);
   --amber-soft: rgba(245, 158, 11, 0.12);
   --amber-ink: #fcd34d;
   --danger-soft: rgba(239, 68, 68, 0.12);
@@ -48,17 +54,149 @@
   --shadow-lift: 0 18px 40px -16px rgba(0, 0, 0, 0.72);
 }
 
+/* Dual-Axis Theme Color Presets (Light + Dark WCAG AA Verified) */
+html[data-theme='whaleforge-ocean'] {
+  --accent: #0369a1;
+  --accent-hover: #075985;
+  --accent-fg: #ffffff;
+  --accent-soft: #f0f9ff;
+  --accent-ink: #0c4a6e;
+  --accent-border: rgba(3, 105, 161, 0.28);
+}
+
+html.dark[data-theme='whaleforge-ocean'] {
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-fg: #041d2c;
+  --accent-soft: rgba(56, 189, 248, 0.13);
+  --accent-ink: #7dd3fc;
+  --accent-border: rgba(56, 189, 248, 0.32);
+}
+
+html[data-theme='neural-violet'] {
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-fg: #ffffff;
+  --accent-soft: #f5f3ff;
+  --accent-ink: #4c1d95;
+  --accent-border: rgba(109, 40, 217, 0.28);
+}
+
+html.dark[data-theme='neural-violet'] {
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-fg: #1b0f3b;
+  --accent-soft: rgba(167, 139, 250, 0.14);
+  --accent-ink: #ddd6fe;
+  --accent-border: rgba(167, 139, 250, 0.34);
+}
+
+html[data-theme='command-amber'] {
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-fg: #ffffff;
+  --accent-soft: #fffbeb;
+  --accent-ink: #78350f;
+  --accent-border: rgba(180, 83, 9, 0.28);
+}
+
+html.dark[data-theme='command-amber'] {
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-fg: #221202;
+  --accent-soft: rgba(245, 158, 11, 0.14);
+  --accent-ink: #fde68a;
+  --accent-border: rgba(245, 158, 11, 0.34);
+}
+
+html[data-theme='sentinel-crimson'] {
+  --accent: #be123c;
+  --accent-hover: #9f1239;
+  --accent-fg: #ffffff;
+  --accent-soft: #fff1f2;
+  --accent-ink: #881337;
+  --accent-border: rgba(190, 18, 60, 0.28);
+}
+
+html.dark[data-theme='sentinel-crimson'] {
+  --accent: #fb7185;
+  --accent-hover: #fda4af;
+  --accent-fg: #2b0610;
+  --accent-soft: rgba(251, 113, 133, 0.14);
+  --accent-ink: #fecdd3;
+  --accent-border: rgba(251, 113, 133, 0.34);
+}
+
+html[data-theme='monochrome-studio'] {
+  --accent: #18181b;
+  --accent-hover: #27272a;
+  --accent-fg: #ffffff;
+  --accent-soft: #f4f4f5;
+  --accent-ink: #18181b;
+  --accent-border: rgba(24, 24, 27, 0.22);
+}
+
+html.dark[data-theme='monochrome-studio'] {
+  --accent: #f4f4f5;
+  --accent-hover: #ffffff;
+  --accent-fg: #09090b;
+  --accent-soft: rgba(244, 244, 245, 0.12);
+  --accent-ink: #f4f4f5;
+  --accent-border: rgba(244, 244, 245, 0.28);
+}
+
+/* Surface Corner Radius Axis */
+html[data-radius='sharp'] {
+  --radius-card: 0.375rem;
+  --radius-control: 0.375rem;
+}
+
+html[data-radius='balanced'] {
+  --radius-card: 0.875rem;
+  --radius-control: 0.625rem;
+}
+
+html[data-radius='soft'] {
+  --radius-card: 1.25rem;
+  --radius-control: 0.875rem;
+}
+
+/* Subtle Architectural Dot Grid Axis */
+html[data-grid='on'] body {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--border-strong) 40%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 28px 28px;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     min-height: 100vh;
+    overflow-x: clip;
+    caret-color: var(--accent);
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* Preserve cursive/conjunct ligature joining for Bengali/Indic copy */
+  :lang(bn),
+  .bn-text {
+    letter-spacing: 0 !important;
+  }
+
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition: none !important;
   }
 
   code, pre, kbd, .font-mono {
@@ -70,7 +208,7 @@
   .df-card {
     background-color: var(--bg-surface);
     border: 1px solid var(--border-hairline);
-    border-radius: 0.875rem;
+    border-radius: var(--radius-card);
     box-shadow: var(--shadow-card);
   }
 
@@ -86,7 +224,7 @@
 
   .df-input {
     width: 100%;
-    border-radius: 0.625rem;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-hairline);
     background-color: var(--bg-surface);
     color: var(--text-primary);
@@ -104,6 +242,16 @@
 
   .df-input::placeholder {
     color: var(--text-muted);
+  }
+}
+
+/* Reduced-Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  .blueprint-stack,
+  .blueprint-layer,
+  .df-card-hover {
+    transition: none !important;
+    transform: none !important;
   }
 }
 

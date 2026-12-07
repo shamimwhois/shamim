@@ -25,6 +25,7 @@ class SpaController extends Controller
         $response = response()->view('app', [
             'seo' => $seo,
             'brandName' => $settings->brandName(),
+            'appearance' => $settings->appearanceConfig(),
         ], $status);
 
         if ($seo->noindex) {

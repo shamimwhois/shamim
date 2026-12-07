@@ -46,7 +46,9 @@
     @endif
 
     <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="48x48">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('apple-touch-icon.png') }}">
+    <link rel="manifest" href="{{ asset('site.webmanifest') }}">
     <link rel="alternate" type="application/rss+xml" title="{{ $brandName }} RSS Feed" href="{{ route('feed') }}">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700|jetbrains-mono:400,500,600&display=swap" rel="stylesheet">
@@ -57,17 +59,22 @@
 
     <script>
         (() => {
+            const defaults = {{ \Illuminate\Support\Js::from($appearance ?? ['theme_preset' => 'autonomous-emerald', 'radius' => 'balanced', 'background_grid' => 'on']) }};
             const stored = localStorage.getItem('devfolio_theme');
             const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            const theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
-            document.documentElement.classList.toggle('dark', theme === 'dark');
-            document.documentElement.dataset.theme = theme;
+            const mode = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+            const root = document.documentElement;
+            root.classList.toggle('dark', mode === 'dark');
+            root.setAttribute('theme-mode', mode);
+            root.dataset.theme = defaults.theme_preset || 'autonomous-emerald';
+            root.dataset.radius = defaults.radius || 'balanced';
+            root.dataset.grid = defaults.background_grid || 'on';
         })();
     </script>
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/ts/main.tsx'])
 </head>
-<body class="bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-emerald-500/20 selection:text-emerald-700 dark:selection:text-emerald-300">
+<body class="bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-soft)] selection:text-[var(--accent-ink)]">
     <div id="root"></div>
     <noscript>
         <main style="max-width:720px;margin:3rem auto;padding:1.5rem;font-family:system-ui,sans-serif;line-height:1.6">

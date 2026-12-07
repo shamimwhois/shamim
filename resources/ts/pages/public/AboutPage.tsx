@@ -2,6 +2,7 @@ import { ArrowRight, Briefcase, FileDown, MapPin, RefreshCcw } from 'lucide-reac
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
 import { EcosystemSection } from '@/components/portfolio/PortfolioSections';
+import { CapabilityIcon } from '@/components/icon/Icons';
 import {
   Alert,
   Badge,
@@ -164,8 +165,13 @@ export function AboutPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {expertise.map((item) => (
             <div key={item.id ?? item.title} className="df-card p-5">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
-              <h3 className="mt-1 font-semibold text-[var(--text-primary)]">{item.title}</h3>
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                  <CapabilityIcon name={item.icon} className="h-4 w-4" />
+                </span>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{item.domain}</p>
+              </div>
+              <h3 className="mt-2.5 font-semibold text-[var(--text-primary)]">{item.title}</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>
               <div className="mt-3.5 flex flex-wrap gap-1.5">
                 {item.tags.map((t) => (

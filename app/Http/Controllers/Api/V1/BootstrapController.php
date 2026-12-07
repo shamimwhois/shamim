@@ -53,6 +53,7 @@ class BootstrapController extends Controller
                 'cv_action' => $settings->cvAction(),
                 'links' => config('portfolio.author.links'),
                 'php_version' => PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION,
+                'appearance' => $settings->appearanceConfig(),
             ],
             'user' => $user !== null ? ApiPresenter::user($user, includePermissions: true) : null,
             'cart_count' => $cartCount,

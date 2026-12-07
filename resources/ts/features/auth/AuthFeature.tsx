@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, KeyRound, Lock, Mail, Terminal, UserPlus } from 'lucide-react';
+import { ArrowLeft, KeyRound, Lock, Mail, UserPlus } from 'lucide-react';
+import { BrandMarkIcon } from '@/components/icon/Icons';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle } from '@/shared/hooks/useAsync';
@@ -84,7 +85,7 @@ export function LoginPage() {
   return (
     <AuthShell
       eyebrow="Sanctum API Authentication"
-      icon={Terminal}
+      icon={BrandMarkIcon}
       title="Sign in to DevFolio"
       subtitle="Access your workspace, articles, licenses, and Bearer API tokens."
       footer={

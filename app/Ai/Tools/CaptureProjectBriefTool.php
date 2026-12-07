@@ -3,6 +3,7 @@
 namespace App\Ai\Tools;
 
 use App\Enums\InquiryStatus;
+use App\Enums\InquiryType;
 use App\Models\AiConversation;
 use App\Models\ContactInquiry;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -42,6 +43,7 @@ class CaptureProjectBriefTool implements Tool
 
         $allowedTypes = ['hiring', 'consulting', 'support', 'general'];
         $mappedType = in_array($projectType, $allowedTypes, true) ? $projectType : 'consulting';
+        $inquiryType = InquiryType::normalize($mappedType);
 
         $details = array_filter([
             $budget !== '' ? "Budget: {$budget}" : null,
@@ -57,7 +59,7 @@ class CaptureProjectBriefTool implements Tool
                 'name' => mb_substr($name, 0, 120),
                 'email' => mb_substr($email, 0, 160),
                 'company' => $company !== '' ? mb_substr($company, 0, 140) : null,
-                'type' => $mappedType,
+                'type' => $inquiryType,
                 'subject' => 'AI Concierge Brief — '.mb_substr($name, 0, 80),
                 'message' => mb_substr(implode("\n", $details), 0, 4000),
                 'status' => InquiryStatus::New,
@@ -67,7 +69,7 @@ class CaptureProjectBriefTool implements Tool
                 'name' => mb_substr($name, 0, 120),
                 'email' => mb_substr($email, 0, 160),
                 'company' => $company !== '' ? mb_substr($company, 0, 140) : $inquiry->company,
-                'type' => $mappedType,
+                'type' => $inquiryType,
                 'message' => mb_substr(implode("\n", $details), 0, 4000),
             ])->save();
         }

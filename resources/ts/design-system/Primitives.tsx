@@ -12,7 +12,7 @@ export function buttonClasses(
 ): string {
   const sizes = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm', lg: 'px-5 py-2.5 text-sm' }[size];
   const variants = {
-    primary: 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] dark:text-slate-950 font-semibold',
+    primary: 'bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] font-semibold',
     secondary:
       'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
     ghost: 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
@@ -110,7 +110,7 @@ export function Badge({
 }) {
   const styles = {
     neutral: 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-hairline)]',
-    emerald: 'bg-[var(--accent-soft)] text-[var(--accent-ink)] border-emerald-500/25',
+    emerald: 'bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[var(--accent-border)]',
     amber: 'bg-[var(--amber-soft)] text-[var(--amber-ink)] border-amber-500/25',
     danger: 'bg-[var(--danger-soft)] text-[var(--danger-ink)] border-red-500/25',
   }[tone];
@@ -297,6 +297,7 @@ export function statusTone(status: string): 'neutral' | 'emerald' | 'amber' | 'd
     case 'new':
     case 'draft':
     case 'awaiting_permission':
+    case 'awaiting_handoff_permission':
     case 'human_handoff':
       return 'amber';
     case 'failed':

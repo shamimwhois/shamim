@@ -63,6 +63,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/conversations/{publicId}/messages', [AssistantController::class, 'sendMessage'])
             ->middleware('throttle:public-writes')
             ->name('api.v1.assistant.messages.store');
+        Route::post('/conversations/{publicId}/intake', [AssistantController::class, 'updateIntake'])
+            ->middleware('throttle:public-writes')
+            ->name('api.v1.assistant.intake.update');
         Route::post('/conversations/{publicId}/handoff', [AssistantController::class, 'approveHandoff'])
             ->middleware('throttle:public-writes')
             ->name('api.v1.assistant.handoff');
@@ -251,6 +254,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::middleware('permission:settings:manage')->group(function (): void {
                 Route::get('/settings', [AdminSettingsController::class, 'show'])->name('api.v1.admin.settings.show');
                 Route::put('/settings', [AdminSettingsController::class, 'update'])->name('api.v1.admin.settings.update');
+                Route::put('/settings/appearance', [AdminSettingsController::class, 'updateAppearance'])->name('api.v1.admin.settings.appearance.update');
                 Route::post('/settings/cv', [AdminSettingsController::class, 'uploadCv'])->name('api.v1.admin.settings.cv.upload');
                 Route::delete('/settings/cv', [AdminSettingsController::class, 'deleteCv'])->name('api.v1.admin.settings.cv.delete');
                 Route::post('/cache/flush', [AdminSettingsController::class, 'flushCache'])->name('api.v1.admin.cache.flush');

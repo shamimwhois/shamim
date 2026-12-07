@@ -43,6 +43,7 @@ class SettingsController extends Controller
                 'business_address' => $billing['address'],
                 'tax_id' => $billing['tax_id'],
                 'invoice_footer' => $billing['footer_note'],
+                'appearance' => $settings->appearanceConfig(),
             ],
         ]);
     }
@@ -118,6 +119,76 @@ class SettingsController extends Controller
         return response()->json([
             'message' => 'Platform and portfolio settings saved.',
             'cv_action' => $settings->cvAction(),
+        ]);
+    }
+
+    public function updateAppearance(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        /** @var array<string, mixed> $rules */
+        $rules = [
+            'layout_preset' => ['required', 'string', Rule::in(SiteSettings::LAYOUT_PRESETS)],
+            'theme_preset' => ['required', 'string', Rule::in(SiteSettings::THEME_PRESETS)],
+            'radius' => ['required', 'string', Rule::in(SiteSettings::RADIUS_PRESETS)],
+            'background_grid' => ['required', 'string', Rule::in(['on', 'off'])],
+            'hero_image_url' => [
+                'nullable',
+                'string',
+                'max:500',
+                function (string $attribute, mixed $value, callable $fail): void {
+                    if ($value === null || trim((string) $value) === '') {
+                        return;
+                    }
+
+                    if (! SiteSettings::isSafeHeroImageUrl((string) $value)) {
+                        $fail('Hero image must be a safe local path (e.g. /images/darkmode.webp) or an HTTPS image URL.');
+                    }
+                },
+            ],
+            'sections' => ['required', 'array'],
+        ];
+
+        foreach (SiteSettings::SECTION_KEYS as $key) {
+            $rules["sections.{$key}"] = ['required', 'boolean'];
+        }
+
+        /** @var array<string, mixed> $validated */
+        $validated = $request->validate($rules);
+
+        $heroImageUrl = is_string($validated['hero_image_url'] ?? null) && trim($validated['hero_image_url']) !== ''
+            ? trim($validated['hero_image_url'])
+            : '/images/darkmode.webp';
+
+        /** @var array<string, mixed> $rawSections */
+        $rawSections = $validated['sections'];
+        $cleanSections = [];
+        foreach (SiteSettings::SECTION_KEYS as $key) {
+            $cleanSections[$key] = (bool) ($rawSections[$key] ?? true);
+        }
+
+        $settings->setMany([
+            'appearance.layout_preset' => (string) $validated['layout_preset'],
+            'appearance.theme_preset' => (string) $validated['theme_preset'],
+            'appearance.radius' => (string) $validated['radius'],
+            'appearance.background_grid' => (string) $validated['background_grid'],
+            'appearance.hero_image_url' => $heroImageUrl,
+            'appearance.sections' => json_encode($cleanSections, JSON_THROW_ON_ERROR),
+        ], 'appearance', $actor->id);
+
+        $appearance = $settings->appearanceConfig();
+
+        $audit->record($actor, 'settings.appearance_updated', 'SiteSettings', 'appearance', null, [
+            'layout_preset' => $appearance['layout_preset'],
+            'theme_preset' => $appearance['theme_preset'],
+            'radius' => $appearance['radius'],
+            'background_grid' => $appearance['background_grid'],
+        ], $request);
+
+        return response()->json([
+            'message' => 'Website layout & theme builder preset saved.',
+            'appearance' => $appearance,
         ]);
     }
 

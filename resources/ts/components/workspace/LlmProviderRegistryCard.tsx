@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { Badge, Button, ConfirmDialog, Modal } from '@/design-system';
+import { LlmDriverIcon } from '@/components/icon/Icons';
 import type { AutomationConfigPayload, LlmProviderRecord } from '@/types/api';
 
 interface CustomLlmTemplate {
@@ -394,20 +395,25 @@ export function LlmProviderRegistryCard({
             >
               <div className="space-y-2.5 min-w-0">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="text-sm font-bold text-[var(--text-primary)]">{provider.name}</h3>
-                      {provider.is_default && (
-                        <Badge tone="emerald">Default LLM</Badge>
-                      )}
-                      <Badge tone="neutral">{provider.is_builtin ? 'Built-In' : 'Custom'}</Badge>
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent)]">
+                      <LlmDriverIcon driver={provider.driver} className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-sm font-bold text-[var(--text-primary)]">{provider.name}</h3>
+                        {provider.is_default && (
+                          <Badge tone="emerald">Default LLM</Badge>
+                        )}
+                        <Badge tone="neutral">{provider.is_builtin ? 'Built-In' : 'Custom'}</Badge>
+                      </div>
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                        <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5">
+                          {provider.driver}
+                        </span>
+                        <span className="truncate font-semibold text-[var(--text-primary)]">{provider.model}</span>
+                      </p>
                     </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                      <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 border border-[var(--border-hairline)]">
-                        {provider.driver}
-                      </span>
-                      <span className="truncate font-semibold text-[var(--text-primary)]">{provider.model}</span>
-                    </p>
                   </div>
 
                   <Badge tone={provider.is_configured ? 'emerald' : 'amber'} className="shrink-0">

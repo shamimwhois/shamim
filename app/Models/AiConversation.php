@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Carbon\CarbonImmutable;
@@ -19,6 +21,12 @@ use Illuminate\Support\Str;
  * @property string|null $visitor_email
  * @property string|null $visitor_company
  * @property string $project_type
+ * @property string $mode
+ * @property string $locale
+ * @property string $intake_stage
+ * @property array<string, mixed>|null $intake_data
+ * @property int $lead_score
+ * @property string|null $support_topic
  * @property string|null $budget_range
  * @property string|null $timeline
  * @property string $status
@@ -40,6 +48,12 @@ use Illuminate\Support\Str;
     'visitor_email',
     'visitor_company',
     'project_type',
+    'mode',
+    'locale',
+    'intake_stage',
+    'intake_data',
+    'lead_score',
+    'support_topic',
     'budget_range',
     'timeline',
     'status',
@@ -57,6 +71,38 @@ class AiConversation extends Model
 
     public const string STATUS_CLOSED = 'closed';
 
+    public const string MODE_GENERAL = 'general';
+
+    public const string MODE_DISCOVERY = 'discovery';
+
+    public const string MODE_INTAKE = 'intake';
+
+    public const string MODE_SUPPORT = 'support';
+
+    public const string MODE_HIRING = 'hiring';
+
+    public const string MODE_HANDOFF = 'handoff';
+
+    public const string LOCALE_EN = 'en';
+
+    public const string LOCALE_BN = 'bn';
+
+    public const string LOCALE_BANGLISH = 'banglish';
+
+    public const string STAGE_IDLE = 'idle';
+
+    public const string STAGE_PROJECT_DISCOVERY = 'project_discovery';
+
+    public const string STAGE_REQUIREMENTS_SCOPE = 'requirements_scope';
+
+    public const string STAGE_PLATFORM_AND_SCALE = 'platform_and_scale';
+
+    public const string STAGE_TIMELINE_AND_BUDGET = 'timeline_and_budget';
+
+    public const string STAGE_CLIENT_CONTACT = 'client_contact';
+
+    public const string STAGE_PROPOSAL_READY = 'proposal_ready';
+
     /** @var list<string> */
     public const array STATUSES = [
         self::STATUS_AI_ACTIVE,
@@ -66,11 +112,41 @@ class AiConversation extends Model
         self::STATUS_CLOSED,
     ];
 
+    /** @var list<string> */
+    public const array MODES = [
+        self::MODE_GENERAL,
+        self::MODE_DISCOVERY,
+        self::MODE_INTAKE,
+        self::MODE_SUPPORT,
+        self::MODE_HIRING,
+        self::MODE_HANDOFF,
+    ];
+
+    /** @var list<string> */
+    public const array STAGES = [
+        self::STAGE_IDLE,
+        self::STAGE_PROJECT_DISCOVERY,
+        self::STAGE_REQUIREMENTS_SCOPE,
+        self::STAGE_PLATFORM_AND_SCALE,
+        self::STAGE_TIMELINE_AND_BUDGET,
+        self::STAGE_CLIENT_CONTACT,
+        self::STAGE_PROPOSAL_READY,
+    ];
+
     protected static function booted(): void
     {
         static::creating(function (self $conversation): void {
             if (! filled($conversation->public_id)) {
                 $conversation->public_id = (string) Str::ulid();
+            }
+            if (! filled($conversation->mode)) {
+                $conversation->mode = self::MODE_GENERAL;
+            }
+            if (! filled($conversation->locale)) {
+                $conversation->locale = self::LOCALE_EN;
+            }
+            if (! filled($conversation->intake_stage)) {
+                $conversation->intake_stage = self::STAGE_IDLE;
             }
         });
     }
@@ -81,6 +157,8 @@ class AiConversation extends Model
     protected function casts(): array
     {
         return [
+            'intake_data' => 'array',
+            'lead_score' => 'integer',
             'handoff_requested_at' => 'immutable_datetime',
             'handoff_approved_at' => 'immutable_datetime',
             'last_message_at' => 'immutable_datetime',
@@ -100,6 +178,85 @@ class AiConversation extends Model
         }
 
         return hash_equals($this->session_token_hash, hash('sha256', $plainToken));
+    }
+
+    /**
+     * Normalized intake progress snapshot for frontend stepper & admin inbox cards.
+     *
+     * @return array{
+     *     stage: string,
+     *     stage_label: string,
+     *     completed_steps: int,
+     *     total_steps: int,
+     *     percent: int,
+     *     lead_score: int,
+     *     missing_fields: list<string>,
+     *     proposal_ready: bool,
+     *     brief_submitted: bool
+     * }
+     */
+    public function intakeProgress(): array
+    {
+        /** @var array<string, mixed> $data */
+        $data = is_array($this->intake_data) ? $this->intake_data : [];
+
+        $hasCategory = filled($data['project_category'] ?? null);
+        $hasScope = filled($data['business_goal'] ?? null)
+            || (is_array($data['features'] ?? null) && count($data['features']) > 0);
+        $hasPlatform = filled($data['platform'] ?? null);
+        $hasBudgetOrTime = filled($this->timeline)
+            || filled($this->budget_range)
+            || filled($data['timeline'] ?? null)
+            || filled($data['budget_range'] ?? null);
+        $hasContact = filled($this->visitor_name)
+            && filled($this->visitor_email)
+            && filter_var((string) $this->visitor_email, FILTER_VALIDATE_EMAIL) !== false;
+
+        $completedSteps = ($hasCategory ? 1 : 0)
+            + ($hasScope ? 1 : 0)
+            + ($hasPlatform ? 1 : 0)
+            + ($hasBudgetOrTime ? 1 : 0)
+            + ($hasContact ? 1 : 0);
+
+        $missing = [];
+        if (! $hasCategory) {
+            $missing[] = 'project_category';
+        }
+        if (! $hasScope) {
+            $missing[] = 'requirements_scope';
+        }
+        if (! $hasPlatform) {
+            $missing[] = 'platform';
+        }
+        if (! $hasBudgetOrTime) {
+            $missing[] = 'timeline_and_budget';
+        }
+        if (! $hasContact) {
+            $missing[] = 'client_contact';
+        }
+
+        $stage = (string) ($this->intake_stage ?: self::STAGE_IDLE);
+        $stageLabel = match ($stage) {
+            self::STAGE_PROJECT_DISCOVERY => 'Project Discovery',
+            self::STAGE_REQUIREMENTS_SCOPE => 'Requirements & Features',
+            self::STAGE_PLATFORM_AND_SCALE => 'Platform & Tech Stack',
+            self::STAGE_TIMELINE_AND_BUDGET => 'Timeline & Budget',
+            self::STAGE_CLIENT_CONTACT => 'Contact & Delivery Details',
+            self::STAGE_PROPOSAL_READY => 'Automated Brief Ready',
+            default => 'Ready to Assist',
+        };
+
+        return [
+            'stage' => $stage,
+            'stage_label' => $stageLabel,
+            'completed_steps' => $completedSteps,
+            'total_steps' => 5,
+            'percent' => (int) round(($completedSteps / 5) * 100),
+            'lead_score' => (int) $this->lead_score,
+            'missing_fields' => $missing,
+            'proposal_ready' => $stage === self::STAGE_PROPOSAL_READY || ($hasCategory && $hasScope && $hasContact),
+            'brief_submitted' => (bool) ($data['brief_submitted'] ?? ($this->contact_inquiry_id !== null)),
+        ];
     }
 
     /**

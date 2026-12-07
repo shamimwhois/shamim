@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Edit3, Globe, Plus, Save, Trash2 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
+import { CAPABILITY_ICON_OPTIONS, CapabilityIcon } from '@/components/icon/Icons';
 import { useDocumentTitle } from '@/shared/hooks/useAsync';
 import {
   Alert,
@@ -78,6 +79,7 @@ export function AdminPortfolioPage() {
     id?: number;
     title: string;
     domain: string;
+    icon: string;
     description: string;
     tagsText: string;
     sort_order: number;
@@ -260,6 +262,7 @@ export function AdminPortfolioPage() {
       const payload = {
         title: editingCapability.title,
         domain: editingCapability.domain,
+        icon: editingCapability.icon || 'cube-transparent',
         description: editingCapability.description,
         tags: tags.length > 0 ? tags : ['PHP 8.5'],
         sort_order: Number(editingCapability.sort_order),
@@ -650,6 +653,7 @@ export function AdminPortfolioPage() {
                 setEditingCapability({
                   title: '',
                   domain: 'backend',
+                  icon: 'cube-transparent',
                   description: '',
                   tagsText: 'PHP 8.5, Laravel 13, Sanctum',
                   sort_order: 10,
@@ -663,8 +667,13 @@ export function AdminPortfolioPage() {
             {data.capabilities.map((cap: PortfolioCapabilityRecord) => (
               <div key={cap.id} className="df-card flex flex-col justify-between p-5">
                 <div>
-                  <Badge>{cap.domain}</Badge>
-                  <h3 className="mt-2 text-sm font-bold text-[var(--text-primary)]">{cap.title}</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                      <CapabilityIcon name={cap.icon} className="h-4 w-4" />
+                    </span>
+                    <Badge>{cap.domain}</Badge>
+                  </div>
+                  <h3 className="mt-2.5 text-sm font-bold text-[var(--text-primary)]">{cap.title}</h3>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{cap.description}</p>
                 </div>
                 <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
@@ -678,6 +687,7 @@ export function AdminPortfolioPage() {
                           id: cap.id,
                           title: cap.title,
                           domain: cap.domain,
+                          icon: cap.icon || 'cube-transparent',
                           description: cap.description,
                           tagsText: cap.tags.join(', '),
                           sort_order: cap.sort_order,
@@ -955,14 +965,28 @@ export function AdminPortfolioPage() {
       >
         {editingCapability && (
           <form onSubmit={(e) => void saveCapability(e)} className="space-y-3 text-xs">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block font-medium text-[var(--text-secondary)]">Title *</label>
                 <input required value={editingCapability.title} onChange={(e) => setEditingCapability({ ...editingCapability, title: e.target.value })} className="df-input" />
               </div>
               <div>
                 <label className="mb-1 block font-medium text-[var(--text-secondary)]">Domain *</label>
-                <input required value={editingCapability.domain} onChange={(e) => setEditingCapability({ ...editingCapability, domain: e.target.value })} placeholder="backend, database, security, frontend, devops" className="df-input font-mono" />
+                <input required value={editingCapability.domain} onChange={(e) => setEditingCapability({ ...editingCapability, domain: e.target.value })} placeholder="backend, data, security, ai" className="df-input font-mono" />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium text-[var(--text-secondary)]">Icon</label>
+                <select
+                  value={editingCapability.icon}
+                  onChange={(e) => setEditingCapability({ ...editingCapability, icon: e.target.value })}
+                  className="df-input"
+                >
+                  {CAPABILITY_ICON_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
             <div>

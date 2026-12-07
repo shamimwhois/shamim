@@ -4,15 +4,18 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
-  CreditCard,
   Download,
   Eye,
   FileDown,
   FileText,
+  Globe,
   Lock,
   Mail,
+  Palette,
+  Receipt,
   RefreshCcw,
   Save,
+  Settings,
   ShieldCheck,
   Trash2,
   Upload,
@@ -43,6 +46,8 @@ import {
 import { PermissionRulesPanel } from '@/features/workspace/PermissionRulesPanel';
 import { AuditLogPanel } from '@/components/workspace/AuditLogPanel';
 import { OrderDetailDrawer } from '@/components/workspace/OrderDetailDrawer';
+import { WebsiteBuilderPanel } from '@/components/workspace/WebsiteBuilderPanel';
+import { PaymentGatewayIcon } from '@/components/icon/Icons';
 import type {
   AccountRole,
   AdminGateway,
@@ -732,7 +737,9 @@ function GatewayConfigCard({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <CreditCard className="h-4 w-4 text-[var(--accent)]" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] text-[var(--accent)]">
+              <PaymentGatewayIcon driver={gateway.driver} className="h-4 w-4" />
+            </span>
             <h2 className="text-base font-bold text-[var(--text-primary)]">{gateway.display_name}</h2>
             <Badge tone={gateway.is_enabled && gateway.is_ready ? 'emerald' : 'neutral'}>
               {gateway.is_enabled && gateway.is_ready ? 'Live Ready' : 'Disabled'}
@@ -1152,9 +1159,70 @@ export function AdminInquiriesPage() {
   );
 }
 
+type SettingsSectionId = 'builder' | 'brand' | 'cv' | 'commerce';
+
+const SETTINGS_NAV_GROUPS: Array<{
+  category: string;
+  items: Array<{
+    id: SettingsSectionId;
+    title: string;
+    subtitle: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }>;
+}> = [
+  {
+    category: 'Experience & Design',
+    items: [
+      {
+        id: 'builder',
+        title: 'Website & Theme Builder',
+        subtitle: '4 layouts · 6 color themes · sections',
+        icon: Palette,
+      },
+    ],
+  },
+  {
+    category: 'Identity & Resume',
+    items: [
+      {
+        id: 'brand',
+        title: 'Brand & Availability',
+        subtitle: 'Brand mark, hiring signal & SLA',
+        icon: Globe,
+      },
+      {
+        id: 'cv',
+        title: 'Resume & 4-Mode CV',
+        subtitle: 'PDF upload, external URL or web',
+        icon: FileDown,
+      },
+    ],
+  },
+  {
+    category: 'Commerce & Billing',
+    items: [
+      {
+        id: 'commerce',
+        title: 'Invoices & Tax Profile',
+        subtitle: 'Currency, VAT bps & legal footer',
+        icon: Receipt,
+      },
+    ],
+  },
+];
+
 export function AdminSettingsPage() {
-  useDocumentTitle('Site & CV Settings');
+  useDocumentTitle('Website Builder & Platform Settings');
   const { refreshBootstrap, notify } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('section') as SettingsSectionId | null;
+  const activeSection: SettingsSectionId =
+    rawTab && ['builder', 'brand', 'cv', 'commerce'].includes(rawTab) ? rawTab : 'builder';
+
+  const setActiveSection = (id: SettingsSectionId) => {
+    setSearchParams({ section: id }, { replace: true });
+  };
+
   const [form, setForm] = useState<AdminSettingsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1181,7 +1249,7 @@ export function AdminSettingsPage() {
     void loadSettings();
   }, [loadSettings]);
 
-  if (loading) return <PageLoader label="Loading platform settings..." />;
+  if (loading) return <PageLoader label="Loading website builder & settings..." />;
   if (error || !form) return <Alert tone="danger" title="Could not load settings">{error ?? 'Unavailable.'}</Alert>;
 
   const handleSave = async (e: React.FormEvent) => {
@@ -1256,200 +1324,321 @@ export function AdminSettingsPage() {
     }
   };
 
+  const allNavItems = SETTINGS_NAV_GROUPS.flatMap((g) => g.items);
+
   return (
-    <div className="space-y-8">
-      <SectionHeader
-        as="h1"
-        eyebrow="Platform Configuration"
-        title="Site Settings & 4-Mode CV Manager"
-        description="Control portfolio branding, recruiter availability signals, uploaded PDF / external / web / hidden CV modes, invoice billing defaults, and public content caches."
-        action={
+    <div className="space-y-6">
+      {/* Top Summary Banner */}
+      <div className="df-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+        <div className="flex items-start gap-3.5">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <Settings className="h-5 w-5" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+                Website Builder &amp; Platform Settings
+              </h1>
+              <Badge tone="emerald">{form.appearance.layout_preset}</Badge>
+              <Badge>{form.appearance.theme_preset}</Badge>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Switch landing page presets, dual-axis color themes, hero portrait visual, 4-mode CV delivery, and commerce billing defaults.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" size="sm" loading={flushing} onClick={() => void handleFlushCache()}>
             <RefreshCcw className="h-3.5 w-3.5" /> Flush Content &amp; SEO Cache
           </Button>
-        }
-      />
-
-      {/* CV Manager Card */}
-      <div className="df-card space-y-4 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
-              <FileDown className="h-4 w-4 text-[var(--accent)]" /> Resume &amp; CV Manager
-            </h2>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Active CTA: <strong className="text-[var(--text-primary)]">{form.cv_action.label}</strong> ({form.cv_mode}) ·{' '}
-              {form.cv_downloads_count} tracked downloads
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {form.cv_mode === 'external' && form.cv_external_url && (
-              <ButtonLink href="/cv/download?preview=1" external variant="secondary" size="sm">
-                Test CV Link (Preview)
-              </ButtonLink>
-            )}
-            {form.has_uploaded_cv && (
-              <>
-                <ButtonLink href="/cv/download?preview=1" variant="secondary" size="sm">
-                  Test PDF Download
-                </ButtonLink>
-                <Button variant="danger" size="sm" onClick={() => setConfirmRemoveCv(true)}>
-                  Remove PDF
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4">
-          <label className="flex cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
-              <Upload className="h-4 w-4 text-[var(--accent)]" />
-              <span>
-                {uploadingCv
-                  ? 'Uploading PDF...'
-                  : form.has_uploaded_cv
-                    ? `Uploaded PDF: ${form.cv_file_name} (choose a new PDF to replace)`
-                    : 'Upload Resume PDF (max 10MB) — stored privately & served with download telemetry'}
-              </span>
-            </div>
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              disabled={uploadingCv}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleUploadCv(f);
-              }}
-              className="text-xs text-[var(--text-secondary)]"
-            />
-          </label>
         </div>
       </div>
 
-      {/* Unified Settings Form */}
-      <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
-        <div className="df-card space-y-4 p-6">
-          <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Brand &amp; Hiring Availability</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Brand Name</label>
-              <input value={form.brand_name} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} className="df-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Brand Mark</label>
-              <input value={form.brand_mark} onChange={(e) => setForm({ ...form, brand_mark: e.target.value })} className="df-input font-mono" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Availability Status</label>
-              <select
-                value={form.availability_status}
-                onChange={(e) => setForm({ ...form, availability_status: e.target.value })}
-                className="df-input"
-              >
-                <option value="open">Open to Roles</option>
-                <option value="consulting">Consulting Only</option>
-                <option value="unavailable">Unavailable</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Availability Headline</label>
-              <input value={form.availability_text} onChange={(e) => setForm({ ...form, availability_text: e.target.value })} className="df-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Work Preference</label>
-              <input value={form.work_preference} onChange={(e) => setForm({ ...form, work_preference: e.target.value })} className="df-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Timezone &amp; Response SLA</label>
-              <div className="grid grid-cols-2 gap-2">
-                <input value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className="df-input" />
-                <input value={form.response_sla} onChange={(e) => setForm({ ...form, response_sla: e.target.value })} className="df-input" />
+      {/* Responsive < lg Horizontal Pill Rail */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden" role="tablist" aria-label="Settings sections">
+        {allNavItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveSection(item.id)}
+              className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                active
+                  ? 'border-[var(--accent)] bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              {item.title}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Two-Column Categorized Sub-Sidebar Workspace */}
+      <div className="flex flex-col items-start gap-6 lg:flex-row">
+        <aside className="hidden w-64 shrink-0 lg:sticky lg:top-20 lg:block">
+          <div className="df-card space-y-5 p-3">
+            {SETTINGS_NAV_GROUPS.map((group) => (
+              <div key={group.category}>
+                <p className="mb-1.5 px-2.5 text-[10px] font-bold tracking-widest uppercase text-[var(--text-muted)]">
+                  {group.category}
+                </p>
+                <nav className="space-y-1" aria-label={group.category}>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setActiveSection(item.id)}
+                        className={`relative flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors ${
+                          active
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {active && (
+                          <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r-full bg-[var(--accent)]" />
+                        )}
+                        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold text-[var(--text-primary)]">
+                            {item.title}
+                          </span>
+                          <span className="block truncate text-[11px] text-[var(--text-muted)]">{item.subtitle}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
-            </div>
+            ))}
           </div>
+        </aside>
 
-          <div className="grid gap-4 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Active CV CTA Mode</label>
-              <select
-                value={form.cv_mode}
-                onChange={(e) => setForm({ ...form, cv_mode: e.target.value as AdminSettingsPayload['cv_mode'] })}
-                className="df-input"
-              >
-                <option value="resume">Interactive Web Resume (/resume)</option>
-                <option value="uploaded" disabled={!form.has_uploaded_cv}>
-                  Uploaded Private PDF {form.has_uploaded_cv ? '' : '(upload PDF first)'}
-                </option>
-                <option value="external">External HTTPS Link</option>
-                <option value="hidden">Hidden</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">External CV HTTPS URL</label>
-              <input
-                type="url"
-                value={form.cv_external_url ?? ''}
-                onChange={(e) => setForm({ ...form, cv_external_url: e.target.value })}
-                placeholder="https://drive.google.com/..."
-                className="df-input"
-              />
-            </div>
-          </div>
-        </div>
+        {/* Fluid Right Content Canvas */}
+        <div className="min-w-0 flex-1 space-y-6">
+          {activeSection === 'builder' && (
+            <WebsiteBuilderPanel
+              initialAppearance={form.appearance}
+              onSaved={async (saved) => {
+                setForm((prev) => (prev ? { ...prev, appearance: saved } : prev));
+                await refreshBootstrap();
+              }}
+            />
+          )}
 
-        <div className="df-card space-y-4 p-6">
-          <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">Commerce &amp; Invoice Profile</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Default Currency</label>
-              <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="df-input">
-                <option value="USD">USD</option>
-                <option value="BDT">BDT</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Tax Rate (Basis Points — 500 = 5%)</label>
-              <input
-                type="number"
-                min={0}
-                max={5000}
-                value={form.tax_rate_bps}
-                onChange={(e) => setForm({ ...form, tax_rate_bps: Number(e.target.value) })}
-                className="df-input font-mono"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Business / Legal Name</label>
-              <input value={form.business_name} onChange={(e) => setForm({ ...form, business_name: e.target.value })} className="df-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Billing Email</label>
-              <input type="email" value={form.billing_email} onChange={(e) => setForm({ ...form, billing_email: e.target.value })} className="df-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Business Address</label>
-              <input value={form.business_address} onChange={(e) => setForm({ ...form, business_address: e.target.value })} className="df-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Tax / VAT ID</label>
-              <input value={form.tax_id} onChange={(e) => setForm({ ...form, tax_id: e.target.value })} className="df-input font-mono" />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Invoice Footer Note</label>
-              <input value={form.invoice_footer} onChange={(e) => setForm({ ...form, invoice_footer: e.target.value })} className="df-input" />
-            </div>
-          </div>
-        </div>
+          {activeSection === 'cv' && (
+            <div className="space-y-6">
+              <div className="df-card space-y-4 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-base font-bold text-[var(--text-primary)]">
+                      <FileDown className="h-4 w-4 text-[var(--accent)]" /> Resume &amp; CV Manager
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      Active CTA: <strong className="text-[var(--text-primary)]">{form.cv_action.label}</strong> ({form.cv_mode}) ·{' '}
+                      {form.cv_downloads_count} tracked downloads
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {form.cv_mode === 'external' && form.cv_external_url && (
+                      <ButtonLink href="/cv/download?preview=1" external variant="secondary" size="sm">
+                        Test CV Link (Preview)
+                      </ButtonLink>
+                    )}
+                    {form.has_uploaded_cv && (
+                      <>
+                        <ButtonLink href="/cv/download?preview=1" variant="secondary" size="sm">
+                          Test PDF Download
+                        </ButtonLink>
+                        <Button variant="danger" size="sm" onClick={() => setConfirmRemoveCv(true)}>
+                          Remove PDF
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" loading={saving}>
-            <Save className="h-4 w-4" /> Save All Settings
-          </Button>
+                <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4">
+                  <label className="flex cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
+                      <Upload className="h-4 w-4 text-[var(--accent)]" />
+                      <span>
+                        {uploadingCv
+                          ? 'Uploading PDF...'
+                          : form.has_uploaded_cv
+                            ? `Uploaded PDF: ${form.cv_file_name} (choose a new PDF to replace)`
+                            : 'Upload Resume PDF (max 10MB) — stored privately & served with download telemetry'}
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      disabled={uploadingCv}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadCv(f);
+                      }}
+                      className="text-xs text-[var(--text-secondary)]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => void handleSave(e)} className="df-card space-y-4 p-6">
+                <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">
+                  CV CTA Mode &amp; External Link
+                </h2>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Active CV CTA Mode</label>
+                    <select
+                      value={form.cv_mode}
+                      onChange={(e) => setForm({ ...form, cv_mode: e.target.value as AdminSettingsPayload['cv_mode'] })}
+                      className="df-input"
+                    >
+                      <option value="resume">Interactive Web Resume (/resume)</option>
+                      <option value="uploaded" disabled={!form.has_uploaded_cv}>
+                        Uploaded Private PDF {form.has_uploaded_cv ? '' : '(upload PDF first)'}
+                      </option>
+                      <option value="external">External HTTPS Link</option>
+                      <option value="hidden">Hidden</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">External CV HTTPS URL</label>
+                    <input
+                      type="url"
+                      value={form.cv_external_url ?? ''}
+                      onChange={(e) => setForm({ ...form, cv_external_url: e.target.value })}
+                      placeholder="https://drive.google.com/..."
+                      className="df-input"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end border-t border-[var(--border-hairline)] pt-4">
+                  <Button type="submit" variant="primary" loading={saving}>
+                    <Save className="h-4 w-4" /> Save CV Mode
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {activeSection === 'brand' && (
+            <form onSubmit={(e) => void handleSave(e)} className="df-card space-y-4 p-6">
+              <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">
+                Brand &amp; Hiring Availability
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Brand Name</label>
+                  <input value={form.brand_name} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} className="df-input" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Brand Mark</label>
+                  <input value={form.brand_mark} onChange={(e) => setForm({ ...form, brand_mark: e.target.value })} className="df-input font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Availability Status</label>
+                  <select
+                    value={form.availability_status}
+                    onChange={(e) => setForm({ ...form, availability_status: e.target.value })}
+                    className="df-input"
+                  >
+                    <option value="open">Open to Roles</option>
+                    <option value="consulting">Consulting Only</option>
+                    <option value="unavailable">Unavailable</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Availability Headline</label>
+                  <input value={form.availability_text} onChange={(e) => setForm({ ...form, availability_text: e.target.value })} className="df-input" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Work Preference</label>
+                  <input value={form.work_preference} onChange={(e) => setForm({ ...form, work_preference: e.target.value })} className="df-input" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Timezone &amp; Response SLA</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className="df-input" />
+                    <input value={form.response_sla} onChange={(e) => setForm({ ...form, response_sla: e.target.value })} className="df-input" />
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-end border-t border-[var(--border-hairline)] pt-4">
+                <Button type="submit" variant="primary" loading={saving}>
+                  <Save className="h-4 w-4" /> Save Brand &amp; Availability
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {activeSection === 'commerce' && (
+            <form onSubmit={(e) => void handleSave(e)} className="df-card space-y-4 p-6">
+              <h2 className="text-sm font-bold tracking-wide uppercase text-[var(--text-primary)]">
+                Commerce &amp; Invoice Profile
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Default Currency</label>
+                  <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="df-input">
+                    <option value="USD">USD</option>
+                    <option value="BDT">BDT</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Tax Rate (Basis Points — 500 = 5%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={form.tax_rate_bps}
+                    onChange={(e) => setForm({ ...form, tax_rate_bps: Number(e.target.value) })}
+                    className="df-input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Business / Legal Name</label>
+                  <input value={form.business_name} onChange={(e) => setForm({ ...form, business_name: e.target.value })} className="df-input" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Billing Email</label>
+                  <input type="email" value={form.billing_email} onChange={(e) => setForm({ ...form, billing_email: e.target.value })} className="df-input" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Business Address</label>
+                  <input value={form.business_address} onChange={(e) => setForm({ ...form, business_address: e.target.value })} className="df-input" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Tax / VAT ID</label>
+                  <input value={form.tax_id} onChange={(e) => setForm({ ...form, tax_id: e.target.value })} className="df-input font-mono" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">Invoice Footer Note</label>
+                  <input value={form.invoice_footer} onChange={(e) => setForm({ ...form, invoice_footer: e.target.value })} className="df-input" />
+                </div>
+              </div>
+              <div className="flex justify-end border-t border-[var(--border-hairline)] pt-4">
+                <Button type="submit" variant="primary" loading={saving}>
+                  <Save className="h-4 w-4" /> Save Commerce Profile
+                </Button>
+              </div>
+            </form>
+          )}
         </div>
-      </form>
+      </div>
 
       <ConfirmDialog
         open={confirmRemoveCv}

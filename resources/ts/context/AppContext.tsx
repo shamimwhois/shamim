@@ -1,9 +1,37 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '@/shared/api/client';
-import type { AssistantCapabilities, AuthUser, BootstrapPayload, SiteConfig } from '@/types/api';
+import type {
+  AssistantCapabilities,
+  AuthUser,
+  BootstrapPayload,
+  SiteAppearanceConfig,
+  SiteConfig,
+} from '@/types/api';
 
 type ThemeMode = 'light' | 'dark';
+
+export const DEFAULT_SITE_APPEARANCE: SiteAppearanceConfig = {
+  layout_preset: 'patch-bay-studio',
+  theme_preset: 'autonomous-emerald',
+  radius: 'balanced',
+  background_grid: 'on',
+  hero_image_url: '/images/darkmode.webp',
+  sections: {
+    show_patch_bay: true,
+    show_ai_brain_explainer: true,
+    show_why_hire: true,
+    show_impact_blueprint: true,
+    show_standards: true,
+    show_projects: true,
+    show_ecosystem: true,
+    show_capabilities: true,
+    show_packages: true,
+    show_articles: true,
+    show_faq: true,
+    show_hire_form: true,
+  },
+};
 
 interface Toast {
   id: number;
@@ -11,11 +39,23 @@ interface Toast {
   text: string;
 }
 
+export interface AiBrainLaunchOptions {
+  mode?: 'general' | 'discovery' | 'intake' | 'support' | 'hiring';
+  locale?: 'en' | 'bn';
+  prompt?: string;
+  nonce: number;
+}
+
 interface AppContextValue {
   loading: boolean;
   site: SiteConfig | null;
+  appearance: SiteAppearanceConfig;
+  isPreviewingAppearance: boolean;
+  setPreviewAppearance: (next: SiteAppearanceConfig | null) => void;
   user: AuthUser | null;
   assistant: AssistantCapabilities | null;
+  assistantLaunch: AiBrainLaunchOptions | null;
+  openAiBrain: (options?: Omit<AiBrainLaunchOptions, 'nonce'>) => void;
   cartCount: number;
   enabledGatewaysCount: number;
   theme: ThemeMode;
@@ -36,8 +76,10 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [site, setSite] = useState<SiteConfig | null>(null);
+  const [previewAppearance, setPreviewAppearanceState] = useState<SiteAppearanceConfig | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [assistant, setAssistant] = useState<AssistantCapabilities | null>(null);
+  const [assistantLaunch, setAssistantLaunch] = useState<AiBrainLaunchOptions | null>(null);
   const [cartCount, setCartCount] = useState(0);
   const [enabledGatewaysCount, setEnabledGatewaysCount] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -47,11 +89,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
   });
 
+  const appearance = useMemo<SiteAppearanceConfig>(
+    () => previewAppearance ?? site?.appearance ?? DEFAULT_SITE_APPEARANCE,
+    [previewAppearance, site?.appearance],
+  );
+
+  // Synchronize orthogonal dual-axis visual tokens on <html> without flash
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    root.dataset.theme = appearance.theme_preset;
+    root.dataset.radius = appearance.radius;
+    root.dataset.grid = appearance.background_grid;
+    const raf1 = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
+    return () => window.cancelAnimationFrame(raf1);
+  }, [appearance.theme_preset, appearance.radius, appearance.background_grid]);
+
+  const setPreviewAppearance = useCallback((next: SiteAppearanceConfig | null) => {
+    setPreviewAppearanceState(next);
+  }, []);
+
+  const openAiBrain = useCallback((options?: Omit<AiBrainLaunchOptions, 'nonce'>) => {
+    setAssistantLaunch({
+      mode: options?.mode,
+      locale: options?.locale,
+      prompt: options?.prompt,
+      nonce: Date.now() + Math.floor(Math.random() * 1000),
+    });
+  }, []);
+
   const applyTheme = useCallback((mode: ThemeMode) => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
     setThemeState(mode);
     localStorage.setItem('devfolio_theme', mode);
-    document.documentElement.classList.toggle('dark', mode === 'dark');
-    document.documentElement.dataset.theme = mode;
+    root.classList.toggle('dark', mode === 'dark');
+    root.setAttribute('theme-mode', mode);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -124,8 +206,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         loading,
         site,
+        appearance,
+        isPreviewingAppearance: previewAppearance !== null,
+        setPreviewAppearance,
         user,
         assistant,
+        assistantLaunch,
+        openAiBrain,
         cartCount,
         enabledGatewaysCount,
         theme,

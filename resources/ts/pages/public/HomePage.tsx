@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
-import { RefreshCcw } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { LayoutGrid, Palette, RefreshCcw, RotateCcw } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
-import type { PortfolioPayload } from '@/types/api';
+import type { LayoutPresetId, PortfolioPayload } from '@/types/api';
 import { Alert, Button, CardGridSkeleton, Skeleton, StatGridSkeleton } from '@/design-system';
 import {
   CapabilitiesSection,
@@ -18,10 +18,20 @@ import {
   LatestArticlesStrip,
   WhyHireMeSection,
 } from '@/components/portfolio/PortfolioSections';
+import { ArchitecturePatchBay } from '@/components/visuals/ArchitecturePatchBay';
+import { AiBrainArchitectureSection } from '@/components/visuals/AiBrainArchitectureSection';
+import { BentoCommandHero, PortraitHeroSection } from '@/components/visuals/LandingHeroVariants';
+
+const LAYOUT_QUICK_SWITCH: Array<{ id: LayoutPresetId; label: string }> = [
+  { id: 'patch-bay-studio', label: 'Patch-Bay Studio' },
+  { id: 'visual-hero-showcase', label: 'Visual Portrait Hero' },
+  { id: 'blueprint-architect', label: '3D Blueprint' },
+  { id: 'bento-command', label: 'Bento Command' },
+];
 
 export function HomePage() {
   useDocumentTitle('Principal Laravel Architect & Systems Engineer');
-  const { site } = useApp();
+  const { site, appearance, isPreviewingAppearance, setPreviewAppearance, hasPermission } = useApp();
   const location = useLocation();
   const { data, loading, error, reload } = useResource<PortfolioPayload>('/portfolio');
 
@@ -69,19 +79,173 @@ export function HomePage() {
     );
   }
 
+  const phpVersion = site?.php_version ?? '8.5';
+  const sections = appearance.sections;
+  const isAdminBuilder = hasPermission('settings:manage');
+
+  const patchBayBlock = sections.show_patch_bay ? (
+    <ArchitecturePatchBay author={data.author} stats={data.stats} projects={data.projects ?? []} />
+  ) : null;
+
+  const aiBrainBlock = sections.show_ai_brain_explainer ? <AiBrainArchitectureSection /> : null;
+  const whyHireBlock = sections.show_why_hire ? <WhyHireMeSection items={data.why_hire_me ?? []} /> : null;
+  const impactBlock = sections.show_impact_blueprint ? (
+    <ImpactBlueprintSection items={data.impact_blueprint ?? []} />
+  ) : null;
+  const standardsBlock = sections.show_standards ? (
+    <EngineeringStandardsSection items={data.engineering_standards ?? []} />
+  ) : null;
+  const projectsBlock = sections.show_projects ? <CaseStudiesSection projects={data.projects ?? []} /> : null;
+  const ecosystemBlock = sections.show_ecosystem ? <EcosystemSection items={data.ecosystem ?? []} /> : null;
+  const capabilitiesBlock = sections.show_capabilities ? (
+    <CapabilitiesSection expertise={data.expertise ?? []} />
+  ) : null;
+  const packagesBlock = sections.show_packages ? (
+    <FeaturedPackagesStrip products={data.featured_products ?? []} />
+  ) : null;
+  const articlesBlock = sections.show_articles ? (
+    <LatestArticlesStrip posts={data.featured_posts ?? []} />
+  ) : null;
+  const faqBlock = sections.show_faq ? (
+    <HiringFaqSection faqs={data.hiring_faq ?? data.faqs ?? []} />
+  ) : null;
+  const hireBlock = sections.show_hire_form ? <HireMeFormSection author={data.author} /> : null;
+
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
-      <HeroSection author={data.author} stats={data.stats} phpVersion={site?.php_version ?? '8.5'} />
-      <WhyHireMeSection items={data.why_hire_me ?? []} />
-      <ImpactBlueprintSection items={data.impact_blueprint ?? []} />
-      <EngineeringStandardsSection items={data.engineering_standards ?? []} />
-      <CaseStudiesSection projects={data.projects ?? []} />
-      <EcosystemSection items={data.ecosystem ?? []} />
-      <CapabilitiesSection expertise={data.expertise ?? []} />
-      <FeaturedPackagesStrip products={data.featured_products ?? []} />
-      <LatestArticlesStrip posts={data.featured_posts ?? []} />
-      <HiringFaqSection faqs={data.hiring_faq ?? data.faqs ?? []} />
-      <HireMeFormSection author={data.author} />
+      {/* Admin-Only Live Website Builder Switcher Strip (Invisible to Visitors) */}
+      {(isAdminBuilder || isPreviewingAppearance) && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2 font-mono text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold text-[var(--accent-ink)]">
+              <LayoutGrid className="h-3.5 w-3.5 text-[var(--accent)]" />
+              {isPreviewingAppearance ? 'LIVE BUILDER PREVIEW' : 'ADMIN STUDIO'}
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {LAYOUT_QUICK_SWITCH.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setPreviewAppearance({ ...appearance, layout_preset: preset.id })}
+                  className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] transition-colors ${
+                    appearance.layout_preset === preset.id
+                      ? 'border-[var(--accent)] bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {isPreviewingAppearance && (
+              <button
+                type="button"
+                onClick={() => setPreviewAppearance(null)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10.5px] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <RotateCcw className="h-3 w-3" /> Reset
+              </button>
+            )}
+            <Link
+              to="/admin/settings"
+              className="inline-flex items-center gap-1 font-semibold text-[var(--accent-ink)] hover:underline"
+            >
+              <Palette className="h-3 w-3" /> Customize &amp; Save
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Active Website Builder Layout Preset Composition */}
+      {appearance.layout_preset === 'patch-bay-studio' && (
+        <>
+          <PortraitHeroSection
+            author={data.author}
+            stats={data.stats}
+            phpVersion={phpVersion}
+            heroImageUrl={appearance.hero_image_url}
+            compact
+          />
+          {patchBayBlock}
+          {aiBrainBlock}
+          {whyHireBlock}
+          {impactBlock}
+          {standardsBlock}
+          {projectsBlock}
+          {ecosystemBlock}
+          {capabilitiesBlock}
+          {packagesBlock}
+          {articlesBlock}
+          {faqBlock}
+          {hireBlock}
+        </>
+      )}
+
+      {appearance.layout_preset === 'visual-hero-showcase' && (
+        <>
+          <PortraitHeroSection
+            author={data.author}
+            stats={data.stats}
+            phpVersion={phpVersion}
+            heroImageUrl={appearance.hero_image_url}
+          />
+          {aiBrainBlock}
+          {patchBayBlock}
+          {impactBlock}
+          {whyHireBlock}
+          {projectsBlock}
+          {standardsBlock}
+          {ecosystemBlock}
+          {capabilitiesBlock}
+          {packagesBlock}
+          {articlesBlock}
+          {faqBlock}
+          {hireBlock}
+        </>
+      )}
+
+      {appearance.layout_preset === 'blueprint-architect' && (
+        <>
+          <HeroSection author={data.author} stats={data.stats} phpVersion={phpVersion} />
+          {standardsBlock}
+          {patchBayBlock}
+          {aiBrainBlock}
+          {whyHireBlock}
+          {impactBlock}
+          {projectsBlock}
+          {ecosystemBlock}
+          {capabilitiesBlock}
+          {packagesBlock}
+          {articlesBlock}
+          {faqBlock}
+          {hireBlock}
+        </>
+      )}
+
+      {appearance.layout_preset === 'bento-command' && (
+        <>
+          <BentoCommandHero
+            author={data.author}
+            stats={data.stats}
+            phpVersion={phpVersion}
+            heroImageUrl={appearance.hero_image_url}
+          />
+          {patchBayBlock}
+          {aiBrainBlock}
+          {whyHireBlock}
+          {impactBlock}
+          {standardsBlock}
+          {projectsBlock}
+          {ecosystemBlock}
+          {capabilitiesBlock}
+          {packagesBlock}
+          {articlesBlock}
+          {faqBlock}
+          {hireBlock}
+        </>
+      )}
     </div>
   );
 }

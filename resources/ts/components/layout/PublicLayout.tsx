@@ -9,9 +9,9 @@ import {
   Rss,
   ShoppingCart,
   Sun,
-  Terminal,
   X,
 } from 'lucide-react';
+import { BrandMarkIcon } from '@/components/icon/Icons';
 import { useApp } from '@/context/AppContext';
 import { ButtonLink, CommandPalette } from '@/design-system';
 import { AiAssistantWidget } from '@/components/assistant/AiAssistantWidget';
@@ -62,9 +62,7 @@ export function PublicLayout() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-8">
             <Link to="/" className="flex items-center gap-2 font-mono text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent)] text-white dark:text-slate-950">
-                <Terminal className="h-4 w-4" />
-              </span>
+              <BrandMarkIcon className="h-7 w-7 shrink-0 rounded-md" />
               <span>{brandMark}</span>
             </Link>
 
@@ -106,7 +104,7 @@ export function PublicLayout() {
               >
                 <ShoppingCart className="h-4 w-4" />
                 {cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold text-white dark:text-slate-950">
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold text-[var(--accent-fg)]">
                     {cartCount}
                   </span>
                 )}

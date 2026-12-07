@@ -3,6 +3,7 @@
 namespace App\Actions\Assistant;
 
 use App\Enums\InquiryStatus;
+use App\Enums\InquiryType;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\ContactInquiry;
@@ -52,10 +53,18 @@ class ApproveTelegramHandoff
 
         // Ensure a durable CRM inquiry record exists regardless of Telegram availability.
         $inquiry = $conversation->inquiry;
+        /** @var array<string, mixed> $intake */
+        $intake = is_array($conversation->intake_data) ? $conversation->intake_data : [];
+        /** @var list<string> $intakeFeatures */
+        $intakeFeatures = is_array($intake['features'] ?? null) ? array_values(array_map('strval', $intake['features'])) : [];
         $inquiryBody = implode("\n", array_filter([
-            "Conversation Ref: {$conversation->shortRef()}",
+            "Conversation Ref: {$conversation->shortRef()} (Lead Score: {$conversation->lead_score}/100)",
+            filled($intake['project_title'] ?? null) ? 'Project: '.(string) $intake['project_title'] : null,
+            filled($intake['platform'] ?? null) ? 'Platform: '.(string) $intake['platform'] : null,
+            $intakeFeatures !== [] ? 'Requirements: '.implode('; ', $intakeFeatures) : null,
             $budget !== '' ? "Budget: {$budget}" : null,
             $timeline !== '' ? "Timeline: {$timeline}" : null,
+            filled($intake['client_phone'] ?? null) ? 'Phone / WhatsApp: '.(string) $intake['client_phone'] : null,
             "Handoff Reason: {$reason}",
             $transcriptSummary !== '' ? "\nTranscript:\n{$transcriptSummary}" : null,
         ]));
@@ -66,10 +75,18 @@ class ApproveTelegramHandoff
                 'name' => mb_substr($name, 0, 120),
                 'email' => mb_substr($email, 0, 160),
                 'company' => $company !== '' ? mb_substr($company, 0, 140) : null,
-                'type' => $projectType,
+                'type' => InquiryType::normalize($projectType),
                 'subject' => "Live Support Escalation [{$conversation->shortRef()}]",
                 'message' => mb_substr($inquiryBody, 0, 4000),
                 'status' => InquiryStatus::New,
+            ])->save();
+        } else {
+            $inquiry->forceFill([
+                'name' => mb_substr($name, 0, 120),
+                'email' => mb_substr($email, 0, 160),
+                'company' => $company !== '' ? mb_substr($company, 0, 140) : $inquiry->company,
+                'type' => InquiryType::normalize($projectType),
+                'message' => mb_substr($inquiryBody, 0, 4000),
             ])->save();
         }
 

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, ExternalLink, GitBranch, Package, RefreshCcw, Rss } from 'lucide-react';
+import { ArrowUpRight, Package, RefreshCcw, Rss } from 'lucide-react';
+import { BrandIcon } from '@/components/icon/Icons';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioHighlightItem, PostSummary, Product, SocialLink } from '@/types/api';
 import { Alert, Badge, Breadcrumbs, Button, CardGridSkeleton, formatDate } from '@/design-system';
@@ -70,10 +71,13 @@ export function SocialHubPage() {
                   rel={link.url.startsWith('http') ? 'noopener noreferrer' : undefined}
                   className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 px-3.5 py-2.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
                 >
-                  <span>{link.label}</span>
+                  <span className="inline-flex items-center gap-2.5">
+                    <BrandIcon name={key} className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                    <span>{link.label}</span>
+                  </span>
                   <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-muted)]">
                     {link.handle ?? 'Open'}
-                    {key === 'rss' ? <Rss className="h-3.5 w-3.5 text-[var(--accent)]" /> : <ExternalLink className="h-3.5 w-3.5" />}
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </span>
                 </a>
               ))}
@@ -130,8 +134,11 @@ export function SocialHubPage() {
                           {item.metric && <Badge tone="emerald" className="shrink-0">{item.metric}</Badge>}
                         </div>
                         <div className="mt-2 flex min-w-0 items-start justify-between gap-2">
-                          <h3 className="flex min-w-0 items-start gap-1.5 text-sm font-bold leading-snug text-[var(--text-primary)]">
-                            <GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                          <h3 className="flex min-w-0 items-start gap-2 text-sm font-bold leading-snug text-[var(--text-primary)]">
+                            <BrandIcon
+                              name={href?.includes('github.com') ? 'github' : href?.includes('linkedin.com') ? 'linkedin' : 'web'}
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                            />
                             <span className="break-words">{item.title}</span>
                           </h3>
                           {href && <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}

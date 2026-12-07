@@ -41,6 +41,46 @@ export interface AssistantCapabilities {
   mcp_public_enabled: boolean;
 }
 
+export type LayoutPresetId =
+  | 'patch-bay-studio'
+  | 'visual-hero-showcase'
+  | 'blueprint-architect'
+  | 'bento-command';
+
+export type ThemePresetId =
+  | 'autonomous-emerald'
+  | 'whaleforge-ocean'
+  | 'neural-violet'
+  | 'command-amber'
+  | 'sentinel-crimson'
+  | 'monochrome-studio';
+
+export type RadiusPresetId = 'sharp' | 'balanced' | 'soft';
+
+export interface SiteAppearanceSections {
+  show_patch_bay: boolean;
+  show_ai_brain_explainer: boolean;
+  show_why_hire: boolean;
+  show_impact_blueprint: boolean;
+  show_standards: boolean;
+  show_projects: boolean;
+  show_ecosystem: boolean;
+  show_capabilities: boolean;
+  show_packages: boolean;
+  show_articles: boolean;
+  show_faq: boolean;
+  show_hire_form: boolean;
+}
+
+export interface SiteAppearanceConfig {
+  layout_preset: LayoutPresetId;
+  theme_preset: ThemePresetId;
+  radius: RadiusPresetId;
+  background_grid: 'on' | 'off';
+  hero_image_url: string;
+  sections: SiteAppearanceSections;
+}
+
 export interface SiteConfig {
   brand_name: string;
   brand_mark: string;
@@ -53,6 +93,7 @@ export interface SiteConfig {
   cv_action: CvAction;
   links: Record<string, SocialLink>;
   php_version: string;
+  appearance?: SiteAppearanceConfig;
 }
 
 export interface BootstrapPayload {
@@ -524,6 +565,7 @@ export interface AdminSettingsPayload {
   business_address: string;
   tax_id: string;
   invoice_footer: string;
+  appearance: SiteAppearanceConfig;
 }
 
 export interface WorkspaceBadges {
@@ -611,7 +653,7 @@ export interface AuditLogItem {
 
 export interface AiMessageItem {
   id: number;
-  sender_type: 'visitor' | 'ai' | 'admin' | 'system';
+  sender_type: 'visitor' | 'ai_agent' | 'human_admin' | 'system' | 'ai' | 'admin';
   sender_name: string | null;
   body: string;
   tool_calls: Array<{ tool: string }>;
@@ -619,11 +661,55 @@ export interface AiMessageItem {
   created_at: string | null;
 }
 
+export interface AiIntakePhase {
+  phase: string;
+  duration: string;
+  deliverable: string;
+}
+
+export interface AiIntakeData {
+  project_category?: string;
+  project_title?: string;
+  business_goal?: string;
+  target_users?: string;
+  features?: string[];
+  integrations?: string[];
+  platform?: string;
+  timeline?: string;
+  budget_range?: string;
+  client_phone?: string;
+  recommended_stack?: string[];
+  estimated_phases?: AiIntakePhase[];
+  estimated_timeline?: string;
+  estimated_range?: string;
+  brief_submitted?: boolean;
+  inquiry_id?: number;
+}
+
+export interface AiIntakeProgress {
+  stage: string;
+  stage_label: string;
+  completed_steps: number;
+  total_steps: number;
+  percent: number;
+  lead_score: number;
+  missing_fields: string[];
+  proposal_ready: boolean;
+  brief_submitted: boolean;
+}
+
 export interface AiConversationItem {
   id?: number;
   public_id: string;
   short_ref: string;
-  status: 'ai_active' | 'awaiting_permission' | 'human_handoff' | 'resolved';
+  status: 'ai_active' | 'awaiting_handoff_permission' | 'awaiting_permission' | 'human_handoff' | 'resolved' | 'closed';
+  mode?: 'general' | 'discovery' | 'intake' | 'support' | 'hiring' | 'handoff';
+  locale?: 'en' | 'bn' | 'banglish';
+  intake_stage?: string;
+  intake_data?: AiIntakeData;
+  intake_progress?: AiIntakeProgress;
+  lead_score?: number;
+  support_topic?: string | null;
   visitor_name: string | null;
   visitor_email: string | null;
   visitor_company: string | null;

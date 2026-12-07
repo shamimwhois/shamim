@@ -19,6 +19,47 @@ use Throwable;
  */
 class SiteSettings
 {
+    /** @var list<string> */
+    public const array LAYOUT_PRESETS = [
+        'patch-bay-studio',
+        'visual-hero-showcase',
+        'blueprint-architect',
+        'bento-command',
+    ];
+
+    /** @var list<string> */
+    public const array THEME_PRESETS = [
+        'autonomous-emerald',
+        'whaleforge-ocean',
+        'neural-violet',
+        'command-amber',
+        'sentinel-crimson',
+        'monochrome-studio',
+    ];
+
+    /** @var list<string> */
+    public const array RADIUS_PRESETS = [
+        'sharp',
+        'balanced',
+        'soft',
+    ];
+
+    /** @var list<string> */
+    public const array SECTION_KEYS = [
+        'show_patch_bay',
+        'show_ai_brain_explainer',
+        'show_why_hire',
+        'show_impact_blueprint',
+        'show_standards',
+        'show_projects',
+        'show_ecosystem',
+        'show_capabilities',
+        'show_packages',
+        'show_articles',
+        'show_faq',
+        'show_hire_form',
+    ];
+
     /**
      * In-request memo to avoid repeated cache lookups within a single HTTP cycle.
      *
@@ -325,6 +366,99 @@ class SiteSettings
             'address' => (string) ($this->get('commerce.business_address') ?? (string) config('portfolio.author.location', 'Dhaka, Bangladesh')),
             'tax_id' => (string) ($this->get('commerce.tax_id') ?? ''),
             'footer_note' => (string) ($this->get('commerce.invoice_footer') ?? 'Thank you for your business. Digital product licenses and downloads are permanently accessible in your account library.'),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Website Builder & Theme Manager Presets
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Validate whether a hero image reference is a safe local asset path or HTTPS URL.
+     */
+    public static function isSafeHeroImageUrl(string $value): bool
+    {
+        $trimmed = trim($value);
+
+        if ($trimmed === '' || strlen($trimmed) > 500) {
+            return false;
+        }
+
+        if (str_starts_with($trimmed, '/')) {
+            if (str_starts_with($trimmed, '//') || str_contains($trimmed, '..') || str_contains($trimmed, '\\')) {
+                return false;
+            }
+
+            return (bool) preg_match('#^/[A-Za-z0-9/_\.\-]+$#', $trimmed);
+        }
+
+        if (! filter_var($trimmed, FILTER_VALIDATE_URL)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) parse_url($trimmed, PHP_URL_SCHEME));
+        $host = parse_url($trimmed, PHP_URL_HOST);
+
+        return $scheme === 'https' && is_string($host) && $host !== '';
+    }
+
+    /**
+     * Database-backed website builder layout preset, theme palette, surface geometry,
+     * hero portrait asset, and landing section visibility flags.
+     *
+     * @return array{
+     *     layout_preset: string,
+     *     theme_preset: string,
+     *     radius: string,
+     *     background_grid: string,
+     *     hero_image_url: string,
+     *     sections: array<string, bool>
+     * }
+     */
+    public function appearanceConfig(): array
+    {
+        $layout = (string) ($this->get('appearance.layout_preset') ?? 'patch-bay-studio');
+        if (! in_array($layout, self::LAYOUT_PRESETS, true)) {
+            $layout = 'patch-bay-studio';
+        }
+
+        $themePreset = (string) ($this->get('appearance.theme_preset') ?? 'autonomous-emerald');
+        if (! in_array($themePreset, self::THEME_PRESETS, true)) {
+            $themePreset = 'autonomous-emerald';
+        }
+
+        $radius = (string) ($this->get('appearance.radius') ?? 'balanced');
+        if (! in_array($radius, self::RADIUS_PRESETS, true)) {
+            $radius = 'balanced';
+        }
+
+        $grid = (string) ($this->get('appearance.background_grid') ?? 'on');
+        if (! in_array($grid, ['on', 'off'], true)) {
+            $grid = 'on';
+        }
+
+        $rawHeroImage = (string) ($this->get('appearance.hero_image_url') ?? '/images/darkmode.webp');
+        $heroImage = self::isSafeHeroImageUrl($rawHeroImage) ? $rawHeroImage : '/images/darkmode.webp';
+
+        $sections = [];
+        $rawSections = $this->get('appearance.sections');
+        $decoded = is_string($rawSections) ? json_decode($rawSections, true) : null;
+
+        foreach (self::SECTION_KEYS as $key) {
+            $sections[$key] = is_array($decoded) && array_key_exists($key, $decoded)
+                ? (bool) $decoded[$key]
+                : true;
+        }
+
+        return [
+            'layout_preset' => $layout,
+            'theme_preset' => $themePreset,
+            'radius' => $radius,
+            'background_grid' => $grid,
+            'hero_image_url' => $heroImage,
+            'sections' => $sections,
         ];
     }
 }

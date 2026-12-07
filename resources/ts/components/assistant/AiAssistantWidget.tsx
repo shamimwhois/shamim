@@ -1,34 +1,89 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot,
+  BrainCircuit,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  Compass,
   Headphones,
+  LifeBuoy,
   MessageSquare,
+  Package,
   RotateCcw,
   Send,
   ShieldCheck,
-  Sparkles,
   UserCheck,
   Wrench,
   X,
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
-import { Alert, Badge, Button } from '@/design-system';
+import { Alert, Badge, Button, CopyButton } from '@/design-system';
+import { BrandIcon, resolveTechBrandKey } from '@/components/icon/Icons';
 import type { AiConversationItem, AiMessageItem } from '@/types/api';
 
-const STORAGE_KEY = 'devfolio_assistant_session_v1';
+const STORAGE_KEY = 'devfolio_assistant_session_v2';
 
 interface StoredSession {
   publicId: string;
   token: string;
 }
 
-const QUICK_PROMPTS = [
-  'Tell me about Shamim’s 15+ years Laravel architecture experience',
-  'I want to build a custom Laravel + React project — how do we start?',
-  'Which Marketplace packages are available?',
-  'I would like to speak with Shamim directly on Telegram',
+type UiLocale = 'en' | 'bn';
+
+interface QuickModeCard {
+  id: string;
+  titleEn: string;
+  titleBn: string;
+  subEn: string;
+  subBn: string;
+  promptEn: string;
+  promptBn: string;
+  icon: 'compass' | 'support' | 'package' | 'telegram';
+}
+
+const QUICK_MODES: QuickModeCard[] = [
+  {
+    id: 'discover',
+    titleEn: 'Plan My Project',
+    titleBn: 'কি প্রজেক্ট লাগবে?',
+    subEn: 'Guided requirements & estimate',
+    subBn: 'স্টেপ-বাই-স্টেপ রিকোয়ারমেন্ট ও প্ল্যান',
+    promptEn: 'What project do I need? Help me plan my project step by step.',
+    promptBn: 'আমার ব্যবসার জন্য কি প্রজেক্ট লাগবে? আমাকে গাইড করুন',
+    icon: 'compass',
+  },
+  {
+    id: 'support',
+    titleEn: '24/7 Client Support',
+    titleBn: 'কাস্টমার সাপোর্ট',
+    subEn: 'Orders, licenses & payments',
+    subBn: 'অর্ডার, লাইসেন্স ও পেমেন্ট হেল্প',
+    promptEn: 'I need customer support for orders, licenses, or payments.',
+    promptBn: 'আমার অর্ডার, লাইসেন্স বা পেমেন্ট নিয়ে কাস্টমার সাপোর্ট দরকার',
+    icon: 'support',
+  },
+  {
+    id: 'packages',
+    titleEn: 'Packages & Process',
+    titleBn: 'প্যাকেজ ও বাজেট',
+    subEn: 'Ready kits & pricing guide',
+    subBn: 'মার্কেটপ্লেস প্যাকেজ ও প্রসেস',
+    promptEn: 'Which marketplace packages are available and how does pricing work?',
+    promptBn: 'মার্কেটপ্লেসে কোন কোন প্যাকেজ আছে এবং প্রজেক্টের বাজেট কেমন হয়?',
+    icon: 'package',
+  },
+  {
+    id: 'telegram',
+    titleEn: 'Talk to Shamim',
+    titleBn: 'লাইভ টেলিগ্রাম',
+    subEn: 'Direct live human support',
+    subBn: 'সরাসরি শামীমের সাথে কথা',
+    promptEn: 'I would like to connect directly with Shamim on Telegram.',
+    promptBn: 'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই',
+    icon: 'telegram',
+  },
 ];
 
 function readStoredSession(): StoredSession | null {
@@ -45,9 +100,64 @@ function readStoredSession(): StoredSession | null {
   }
 }
 
+function isAwaitingPermissionStatus(status: string | undefined): boolean {
+  return status === 'awaiting_handoff_permission' || status === 'awaiting_permission';
+}
+
+function containsBengali(text: string): boolean {
+  return /[\u0980-\u09FF]/.test(text);
+}
+
+/**
+ * Pure React inline markdown renderer supporting `**bold**` and `` `code` `` safely
+ * without `dangerouslySetInnerHTML`.
+ */
+function renderSafeRichText(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((segment, index) => {
+    if (segment.startsWith('**') && segment.endsWith('**') && segment.length > 4) {
+      return (
+        <strong key={index} className="font-semibold text-[var(--text-primary)]">
+          {segment.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (segment.startsWith('`') && segment.endsWith('`') && segment.length > 2) {
+      return (
+        <code
+          key={index}
+          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--accent)]"
+        >
+          {segment.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={index}>{segment}</React.Fragment>;
+  });
+}
+
+function buildCopyableBriefText(conv: AiConversationItem): string {
+  const intake = conv.intake_data ?? {};
+  const lines = [
+    `Project Brief — ${conv.short_ref}`,
+    intake.project_title ? `Title: ${intake.project_title}` : null,
+    intake.project_category ? `Category: ${intake.project_category}` : null,
+    intake.business_goal ? `Goal: ${intake.business_goal}` : null,
+    intake.platform ? `Platform: ${intake.platform}` : null,
+    intake.features?.length ? `Features: ${intake.features.join(', ')}` : null,
+    intake.recommended_stack?.length ? `Recommended Stack: ${intake.recommended_stack.join(', ')}` : null,
+    conv.timeline || intake.estimated_timeline ? `Timeline: ${conv.timeline ?? intake.estimated_timeline}` : null,
+    conv.budget_range || intake.estimated_range ? `Budget / Estimate: ${conv.budget_range ?? intake.estimated_range}` : null,
+    conv.visitor_name ? `Client: ${conv.visitor_name}${conv.visitor_email ? ` <${conv.visitor_email}>` : ''}` : null,
+  ].filter(Boolean);
+
+  return lines.join('\n');
+}
+
 export function AiAssistantWidget() {
-  const { user, site, assistant, notify } = useApp();
+  const { user, site, assistant, assistantLaunch, notify } = useApp();
   const [open, setOpen] = useState(false);
+  const [uiLocale, setUiLocale] = useState<UiLocale>('en');
   const [session, setSession] = useState<StoredSession | null>(() => readStoredSession());
   const [conversation, setConversation] = useState<AiConversationItem | null>(null);
   const [messages, setMessages] = useState<AiMessageItem[]>([]);
@@ -55,6 +165,13 @@ export function AiAssistantWidget() {
   const [input, setInput] = useState('');
   const [booting, setBooting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [showBriefCard, setShowBriefCard] = useState(false);
+
+  // Inline quick brief confirmation state (for 1-click submit from the live brief card)
+  const [briefName, setBriefName] = useState(user?.name ?? '');
+  const [briefEmail, setBriefEmail] = useState(user?.email ?? '');
+  const [briefPhone, setBriefPhone] = useState('');
+  const [submittingBrief, setSubmittingBrief] = useState(false);
 
   // Explicit Telegram Handoff Consent Panel state
   const [showHandoffForm, setShowHandoffForm] = useState(false);
@@ -71,13 +188,36 @@ export function AiAssistantWidget() {
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const lastMessageIdRef = useRef<number>(0);
+  const lastLaunchNonceRef = useRef<number>(0);
 
+  // Keep user & extracted conversation details synced into brief & handoff forms (zero double-typing)
   useEffect(() => {
-    if (user) {
-      setHandoffName((prev) => prev || user.name);
-      setHandoffEmail((prev) => prev || user.email);
+    const nextName = conversation?.visitor_name || user?.name || '';
+    const nextEmail = conversation?.visitor_email || user?.email || '';
+    if (nextName) {
+      setHandoffName((prev) => prev || nextName);
+      setBriefName((prev) => prev || nextName);
     }
-  }, [user]);
+    if (nextEmail) {
+      setHandoffEmail((prev) => prev || nextEmail);
+      setBriefEmail((prev) => prev || nextEmail);
+    }
+    if (conversation?.visitor_company) {
+      setHandoffCompany((prev) => prev || conversation.visitor_company || '');
+    }
+    if (conversation?.budget_range) {
+      setHandoffBudget(conversation.budget_range);
+    }
+    if (conversation?.timeline) {
+      setHandoffTimeline(conversation.timeline);
+    }
+    if (conversation?.intake_data?.client_phone) {
+      setBriefPhone((prev) => prev || conversation.intake_data?.client_phone || '');
+    }
+    if (conversation?.locale === 'bn') {
+      setUiLocale('bn');
+    }
+  }, [user, conversation]);
 
   useEffect(() => {
     const lastId = messages[messages.length - 1]?.id ?? 0;
@@ -85,34 +225,39 @@ export function AiAssistantWidget() {
     if (open) {
       listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, open, showHandoffForm]);
+  }, [messages, open, showHandoffForm, showBriefCard]);
 
-  const startConversation = useCallback(async (): Promise<StoredSession | null> => {
-    setBooting(true);
-    setErrorBanner(null);
-    try {
-      const res = await api.post<{
-        session_token: string;
-        conversation: AiConversationItem;
-        messages: AiMessageItem[];
-      }>('/assistant/conversations', {
-        visitor_name: user?.name ?? null,
-        visitor_email: user?.email ?? null,
-      });
+  const startConversation = useCallback(
+    async (opts?: { locale?: UiLocale; mode?: string }): Promise<StoredSession | null> => {
+      setBooting(true);
+      setErrorBanner(null);
+      try {
+        const res = await api.post<{
+          session_token: string;
+          conversation: AiConversationItem;
+          messages: AiMessageItem[];
+        }>('/assistant/conversations', {
+          visitor_name: user?.name ?? null,
+          visitor_email: user?.email ?? null,
+          locale: opts?.locale ?? uiLocale,
+          mode: opts?.mode ?? 'general',
+        });
 
-      const next: StoredSession = { publicId: res.conversation.public_id, token: res.session_token };
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setSession(next);
-      setConversation(res.conversation);
-      setMessages(res.messages);
-      return next;
-    } catch (err) {
-      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not start assistant session.');
-      return null;
-    } finally {
-      setBooting(false);
-    }
-  }, [user]);
+        const next: StoredSession = { publicId: res.conversation.public_id, token: res.session_token };
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        setSession(next);
+        setConversation(res.conversation);
+        setMessages(res.messages);
+        return next;
+      } catch (err) {
+        setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not start AI Brain session.');
+        return null;
+      } finally {
+        setBooting(false);
+      }
+    },
+    [user, uiLocale],
+  );
 
   // Restore stored session on first open
   useEffect(() => {
@@ -128,7 +273,7 @@ export function AiAssistantWidget() {
         .then((res) => {
           setConversation(res.conversation);
           setMessages(res.messages);
-          if (res.conversation.status === 'awaiting_permission') {
+          if (isAwaitingPermissionStatus(res.conversation.status)) {
             setShowHandoffForm(true);
           }
         })
@@ -142,6 +287,93 @@ export function AiAssistantWidget() {
       void startConversation();
     }
   }, [open, conversation, session, startConversation]);
+
+  const sendMessage = useCallback(
+    async (textOverride?: string, explicitSession?: StoredSession | null) => {
+      const body = (textOverride ?? input).trim();
+      if (!body || sending) return;
+
+      setSending(true);
+      setErrorBanner(null);
+      let activeSession = explicitSession ?? session;
+      if (!activeSession) {
+        activeSession = await startConversation();
+        if (!activeSession) {
+          setSending(false);
+          return;
+        }
+      }
+
+      if (!textOverride) setInput('');
+
+      try {
+        const res = await api.post<{
+          conversation: AiConversationItem;
+          visitor_message: AiMessageItem;
+          reply_message: AiMessageItem | null;
+          suggested_actions: string[];
+          telegram_forwarded: boolean;
+        }>(
+          `/assistant/conversations/${activeSession.publicId}/messages`,
+          { body },
+          { 'X-Assistant-Token': activeSession.token },
+        );
+
+        setConversation(res.conversation);
+        setSuggestedActions(res.suggested_actions ?? []);
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const next = [...prev];
+          if (!seen.has(res.visitor_message.id)) next.push(res.visitor_message);
+          if (res.reply_message && !seen.has(res.reply_message.id)) next.push(res.reply_message);
+          return next;
+        });
+
+        if (res.conversation.intake_progress?.brief_submitted) {
+          setShowBriefCard(true);
+        }
+
+        if (isAwaitingPermissionStatus(res.conversation.status) || res.reply_message?.suggests_human_handoff) {
+          setShowHandoffForm(true);
+          if (res.conversation.handoff_reason) {
+            setHandoffReason(res.conversation.handoff_reason);
+          }
+        }
+      } catch (err) {
+        setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not send message.');
+      } finally {
+        setSending(false);
+      }
+    },
+    [input, sending, session, startConversation],
+  );
+
+  // Listen for global AI Brain launch requests from Hero / Hire Me buttons
+  useEffect(() => {
+    if (!assistantLaunch || assistantLaunch.nonce === lastLaunchNonceRef.current) return;
+    lastLaunchNonceRef.current = assistantLaunch.nonce;
+    if (assistantLaunch.locale) {
+      setUiLocale(assistantLaunch.locale);
+    }
+    setOpen(true);
+
+    if (assistantLaunch.prompt) {
+      const promptToSend = assistantLaunch.prompt;
+      const run = async () => {
+        let activeSession = session;
+        if (!activeSession) {
+          activeSession = await startConversation({
+            locale: assistantLaunch.locale ?? uiLocale,
+            mode: assistantLaunch.mode ?? 'discovery',
+          });
+        }
+        if (activeSession) {
+          await sendMessage(promptToSend, activeSession);
+        }
+      };
+      void run();
+    }
+  }, [assistantLaunch, session, startConversation, sendMessage, uiLocale]);
 
   // Poll for live human replies from Telegram / Admin Inbox when handed off
   useEffect(() => {
@@ -184,54 +416,35 @@ export function AiAssistantWidget() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const sendMessage = async (textOverride?: string) => {
-    const body = (textOverride ?? input).trim();
-    if (!body || sending) return;
-
-    setSending(true);
+  const submitStructuredBrief = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) return;
+    setSubmittingBrief(true);
     setErrorBanner(null);
-    let activeSession = session;
-    if (!activeSession) {
-      activeSession = await startConversation();
-      if (!activeSession) {
-        setSending(false);
-        return;
-      }
-    }
-
-    if (!textOverride) setInput('');
-
     try {
       const res = await api.post<{
         conversation: AiConversationItem;
-        visitor_message: AiMessageItem;
-        reply_message: AiMessageItem | null;
-        suggested_actions: string[];
-        telegram_forwarded: boolean;
+        system_message: AiMessageItem | null;
       }>(
-        `/assistant/conversations/${activeSession.publicId}/messages`,
-        { body },
-        { 'X-Assistant-Token': activeSession.token },
+        `/assistant/conversations/${session.publicId}/intake`,
+        {
+          visitor_name: briefName.trim(),
+          visitor_email: briefEmail.trim(),
+          client_phone: briefPhone.trim() || null,
+          submit_brief: true,
+        },
+        { 'X-Assistant-Token': session.token },
       );
-
       setConversation(res.conversation);
-      setSuggestedActions(res.suggested_actions ?? []);
-      setMessages((prev) => {
-        const next = [...prev, res.visitor_message];
-        if (res.reply_message) next.push(res.reply_message);
-        return next;
-      });
-
-      if (res.conversation.status === 'awaiting_permission' || res.reply_message?.suggests_human_handoff) {
-        setShowHandoffForm(true);
-        if (res.conversation.handoff_reason) {
-          setHandoffReason(res.conversation.handoff_reason);
-        }
+      if (res.system_message) {
+        const sysMsg = res.system_message;
+        setMessages((prev) => [...prev, sysMsg]);
       }
+      notify(uiLocale === 'bn' ? 'আপনার প্রজেক্ট ব্রিফ CRM-এ সেভ হয়েছে!' : 'Project brief saved to Shamim’s CRM!', 'success');
     } catch (err) {
-      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not send message.');
+      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not submit project brief.');
     } finally {
-      setSending(false);
+      setSubmittingBrief(false);
     }
   };
 
@@ -277,90 +490,312 @@ export function AiAssistantWidget() {
     }
   };
 
-  const resetThread = () => {
+  const resetThread = (nextLocale?: UiLocale) => {
+    const targetLocale = nextLocale ?? uiLocale;
     sessionStorage.removeItem(STORAGE_KEY);
     setSession(null);
     setConversation(null);
     setMessages([]);
     setSuggestedActions([]);
     setShowHandoffForm(false);
+    setShowBriefCard(false);
     setHandoffConsent(false);
-    void startConversation();
+    void startConversation({ locale: targetLocale });
+  };
+
+  const handleLocaleSwitch = (nextLocale: UiLocale) => {
+    setUiLocale(nextLocale);
+    if (messages.length <= 1) {
+      resetThread(nextLocale);
+    } else if (session) {
+      void api
+        .post<{ conversation: AiConversationItem }>(
+          `/assistant/conversations/${session.publicId}/intake`,
+          { locale: nextLocale },
+          { 'X-Assistant-Token': session.token },
+        )
+        .then((res) => setConversation(res.conversation))
+        .catch(() => {
+          // Non-blocking locale hint sync
+        });
+    }
   };
 
   const isHumanLive = conversation?.status === 'human_handoff';
+  const progress = conversation?.intake_progress;
+  const intakeData = conversation?.intake_data;
+  const showProgressRibbon = Boolean(
+    !isHumanLive &&
+      (conversation?.mode === 'discovery' ||
+        conversation?.mode === 'intake' ||
+        (progress && progress.completed_steps > 0)),
+  );
+  const copyableBrief = useMemo(() => (conversation ? buildCopyableBriefText(conversation) : ''), [conversation]);
 
   return (
-    <div className="no-print fixed right-5 bottom-5 z-40">
+    <div className="no-print fixed right-4 bottom-4 z-40 sm:right-5 sm:bottom-5">
       {open ? (
         <div
           role="dialog"
           aria-modal="false"
-          aria-label="AI Project Concierge & Human Support"
-          className="df-card flex h-[34rem] max-h-[82vh] w-[24rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden shadow-2xl"
+          aria-label="Autonomous AI Brain & Client Support"
+          className="df-card flex h-[39rem] max-h-[85vh] w-[26.5rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden shadow-2xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white dark:text-slate-950">
-                {isHumanLive ? <Headphones className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
+                {isHumanLive ? <Headphones className="h-4 w-4" /> : <BrainCircuit className="h-4 w-4" />}
               </span>
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-                  {site?.brand_name ?? 'Shamim'} · Project Concierge
+                  {site?.brand_name ?? 'Shamim'} · AI Brain
                 </p>
                 <p className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--text-muted)]">
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isHumanLive ? 'bg-amber-500' : assistant?.ai_ready ? 'bg-emerald-500' : 'bg-[var(--text-muted)]'
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      isHumanLive ? 'bg-amber-500' : 'bg-emerald-500'
                     }`}
                   />
-                  {isHumanLive
-                    ? `Live Human Support (${conversation?.short_ref ?? ''})`
-                    : assistant?.ai_ready
-                      ? 'Laravel AI SDK · Tools Active'
-                      : 'Guided Concierge + Telegram Handoff'}
+                  <span className="truncate">
+                    {isHumanLive
+                      ? `Live Telegram (${conversation?.short_ref ?? ''})`
+                      : assistant?.ai_ready
+                        ? 'Laravel AI SDK · Autonomous'
+                        : 'Autonomous Intake & 24/7 Support'}
+                  </span>
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1">
+
+            <div className="flex shrink-0 items-center gap-1">
+              {/* Bilingual Toggle */}
+              <div
+                className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-[10px] font-semibold"
+                role="group"
+                aria-label="Assistant language"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleLocaleSwitch('en')}
+                  aria-pressed={uiLocale === 'en'}
+                  className={`cursor-pointer rounded px-1.5 py-0.5 transition-colors ${
+                    uiLocale === 'en'
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLocaleSwitch('bn')}
+                  aria-pressed={uiLocale === 'bn'}
+                  className={`bn-text cursor-pointer rounded px-1.5 py-0.5 transition-colors ${
+                    uiLocale === 'bn'
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  বাং
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={resetThread}
+                onClick={() => resetThread()}
                 aria-label="Start new conversation"
                 title="New conversation"
-                className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close project concierge"
-                className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                aria-label="Close AI Brain assistant"
+                className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
+          {/* Live 5-Step Project Intake Progress Ribbon */}
+          {showProgressRibbon && progress && (
+            <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                  <ClipboardList className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span className="truncate">{progress.stage_label}</span>
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="font-mono text-[10px] font-semibold tabular-nums text-[var(--accent)]">
+                    {progress.completed_steps}/{progress.total_steps} · {progress.percent}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowBriefCard((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
+                  >
+                    {uiLocale === 'bn' ? 'ব্রিফ' : 'Brief'}
+                    {showBriefCard ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
+                </div>
+              </div>
+              <div className="mt-1.5 grid grid-cols-5 gap-1" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((step) => (
+                  <span
+                    key={step}
+                    className={`h-1 rounded-full transition-colors ${
+                      step <= progress.completed_steps ? 'bg-[var(--accent)]' : 'bg-[var(--border-hairline)]'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Expandable Live Project Brief & Blueprint Card */}
+          {showBriefCard && conversation && (
+            <div className="max-h-64 space-y-2.5 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75 px-4 py-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>
+                    {intakeData?.project_title ?? (uiLocale === 'bn' ? 'প্রজেক্ট ব্রিফ সারাংশ' : 'Live Project Blueprint')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {progress?.brief_submitted ? (
+                    <Badge tone="emerald">CRM Saved</Badge>
+                  ) : (
+                    <Badge tone="amber">Draft</Badge>
+                  )}
+                  <CopyButton text={copyableBrief} label="Copy" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                {intakeData?.platform && (
+                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                    <p className="font-mono text-[9px] uppercase text-[var(--text-muted)]">Platform</p>
+                    <p className="mt-0.5 font-medium text-[var(--text-primary)]">{intakeData.platform}</p>
+                  </div>
+                )}
+                {(conversation.timeline || intakeData?.estimated_timeline) && (
+                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                    <p className="font-mono text-[9px] uppercase text-[var(--text-muted)]">Timeline</p>
+                    <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+                      {conversation.timeline ?? intakeData?.estimated_timeline}
+                    </p>
+                  </div>
+                )}
+                {(conversation.budget_range || intakeData?.estimated_range) && (
+                  <div className="col-span-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                    <p className="font-mono text-[9px] uppercase text-[var(--text-muted)]">Budget / Indicative Estimate</p>
+                    <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+                      {conversation.budget_range ?? intakeData?.estimated_range}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {intakeData?.features && intakeData.features.length > 0 && (
+                <div>
+                  <p className="mb-1 font-mono text-[9px] uppercase text-[var(--text-muted)]">Captured Features</p>
+                  <div className="flex flex-wrap gap-1">
+                    {intakeData.features.slice(0, 6).map((feat) => (
+                      <Badge key={feat} tone="neutral">
+                        {feat}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {intakeData?.recommended_stack && intakeData.recommended_stack.length > 0 && (
+                <div>
+                  <p className="mb-1 font-mono text-[9px] uppercase text-[var(--text-muted)]">Recommended Stack</p>
+                  <div className="flex flex-wrap gap-1">
+                    {intakeData.recommended_stack.slice(0, 6).map((tech) => {
+                      const brandKey = resolveTechBrandKey(tech);
+                      return (
+                        <Badge key={tech} tone="emerald">
+                          {brandKey && <BrandIcon name={brandKey} className="h-3 w-3" />}
+                          {tech}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {!progress?.brief_submitted && (
+                <form onSubmit={(e) => void submitStructuredBrief(e)} className="space-y-2 border-t border-[var(--border-hairline)] pt-2">
+                  <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    {uiLocale === 'bn'
+                      ? 'দ্রুত CRM-এ প্রজেক্ট ব্রিফ সেভ করতে নাম ও ইমেইল দিন:'
+                      : 'Lock in your automated brief in CRM right now:'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      required
+                      value={briefName}
+                      onChange={(e) => setBriefName(e.target.value)}
+                      placeholder="Your name *"
+                      aria-label="Client name for project brief"
+                      className="df-input py-1 text-xs"
+                    />
+                    <input
+                      required
+                      type="email"
+                      value={briefEmail}
+                      onChange={(e) => setBriefEmail(e.target.value)}
+                      placeholder="Email *"
+                      aria-label="Client email for project brief"
+                      className="df-input py-1 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      value={briefPhone}
+                      onChange={(e) => setBriefPhone(e.target.value)}
+                      placeholder="WhatsApp / Phone (optional)"
+                      aria-label="WhatsApp or phone"
+                      className="df-input flex-1 py-1 text-xs"
+                    />
+                    <Button type="submit" size="sm" variant="primary" loading={submittingBrief}>
+                      Save Brief
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
           {/* Messages Stream */}
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5 text-sm">
             {errorBanner && <Alert tone="danger">{errorBanner}</Alert>}
 
             {booting && messages.length === 0 ? (
-              <p className="py-8 text-center font-mono text-xs text-[var(--text-muted)]">Connecting concierge...</p>
+              <p className="py-8 text-center font-mono text-xs text-[var(--text-muted)]">
+                {uiLocale === 'bn' ? 'AI Brain চালু হচ্ছে...' : 'Connecting AI Brain...'}
+              </p>
             ) : (
               messages.map((msg) => {
                 const isVisitor = msg.sender_type === 'visitor';
-                const isAdmin = msg.sender_type === 'admin';
+                const isAdmin = msg.sender_type === 'human_admin' || msg.sender_type === 'admin';
                 const isSystem = msg.sender_type === 'system';
+                const isBnMsg = containsBengali(msg.body);
 
                 if (isSystem) {
                   return (
                     <div
                       key={msg.id}
-                      className="rounded-lg border border-emerald-500/25 bg-[var(--accent-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--accent-ink)]"
+                      className={`rounded-lg border border-emerald-500/25 bg-[var(--accent-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--accent-ink)] ${
+                        isBnMsg ? 'bn-text' : ''
+                      }`}
                     >
                       <span className="font-mono text-[10px] font-semibold uppercase">Status · </span>
                       {msg.body}
@@ -372,18 +807,27 @@ export function AiAssistantWidget() {
                   <div key={msg.id} className={`flex flex-col ${isVisitor ? 'items-end' : 'items-start'}`}>
                     <span className="mb-1 flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
                       {isAdmin && <UserCheck className="h-3 w-3 text-[var(--accent)]" />}
-                      {isVisitor ? 'You' : isAdmin ? `${msg.sender_name ?? 'Shamim'} (Human)` : msg.sender_name ?? 'AI Concierge'}
+                      {isVisitor
+                        ? uiLocale === 'bn'
+                          ? 'আপনি'
+                          : 'You'
+                        : isAdmin
+                          ? `${msg.sender_name ?? 'Shamim'} (Human)`
+                          : msg.sender_name ?? 'AI Brain'}
                     </span>
                     <div
-                      className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
+                      lang={isBnMsg ? 'bn' : undefined}
+                      className={`max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
+                        isBnMsg ? 'bn-text' : ''
+                      } ${
                         isVisitor
-                          ? 'bg-[var(--accent)] text-white dark:text-slate-950 font-medium'
+                          ? 'bg-[var(--accent)] font-medium text-[var(--accent-fg)]'
                           : isAdmin
                             ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
                             : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                       }`}
                     >
-                      {msg.body}
+                      {isVisitor ? msg.body : renderSafeRichText(msg.body)}
                       {msg.tool_calls && msg.tool_calls.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1 border-t border-[var(--border-hairline)] pt-1.5">
                           {msg.tool_calls.map((tc, idx) => (
@@ -403,19 +847,34 @@ export function AiAssistantWidget() {
               })
             )}
 
-            {/* Quick Starter Chips on fresh conversation */}
+            {/* 4-Mode Quick Launcher on fresh conversation */}
             {messages.length <= 1 && !booting && !showHandoffForm && (
-              <div className="space-y-1.5 pt-1">
-                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Suggested topics</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_PROMPTS.map((q) => (
+              <div className="space-y-2 pt-1">
+                <p className={`font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] ${uiLocale === 'bn' ? 'bn-text' : ''}`}>
+                  {uiLocale === 'bn' ? 'কীভাবে শুরু করতে চান?' : 'Choose how AI Brain can help'}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUICK_MODES.map((item) => (
                     <button
-                      key={q}
+                      key={item.id}
                       type="button"
-                      onClick={() => void sendMessage(q)}
-                      className="cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                      onClick={() => void sendMessage(uiLocale === 'bn' ? item.promptBn : item.promptEn)}
+                      className={`flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-subtle)] ${
+                        uiLocale === 'bn' ? 'bn-text' : ''
+                      }`}
                     >
-                      {q}
+                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-soft)] text-[var(--accent)]">
+                        {item.icon === 'compass' && <Compass className="h-3.5 w-3.5" />}
+                        {item.icon === 'support' && <LifeBuoy className="h-3.5 w-3.5" />}
+                        {item.icon === 'package' && <Package className="h-3.5 w-3.5" />}
+                        {item.icon === 'telegram' && <BrandIcon name="telegram" className="h-3.5 w-3.5" />}
+                      </span>
+                      <span className="text-[11px] font-semibold leading-tight text-[var(--text-primary)]">
+                        {uiLocale === 'bn' ? item.titleBn : item.titleEn}
+                      </span>
+                      <span className="text-[10px] leading-snug text-[var(--text-muted)]">
+                        {uiLocale === 'bn' ? item.subBn : item.subEn}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -430,7 +889,9 @@ export function AiAssistantWidget() {
                     key={act}
                     type="button"
                     onClick={() => void sendMessage(act)}
-                    className="cursor-pointer rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                    className={`cursor-pointer rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-left text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)] ${
+                      containsBengali(act) ? 'bn-text' : ''
+                    }`}
                   >
                     {act}
                   </button>
@@ -446,7 +907,7 @@ export function AiAssistantWidget() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                    <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                    <BrandIcon name="telegram" className="h-4 w-4 shrink-0 text-[var(--accent)]" />
                     <span>Connect Directly with Shamim on Telegram</span>
                   </div>
                   <button
@@ -460,8 +921,8 @@ export function AiAssistantWidget() {
                 </div>
 
                 <p className="leading-relaxed text-[var(--text-secondary)]">
-                  With your explicit permission, your contact details and chat summary will be sent directly to Shamim’s
-                  Telegram Bot so he can reply right inside this chat window.
+                  With your explicit permission, your captured requirements brief and chat summary will go directly to
+                  Shamim’s Telegram Bot so he can reply live right inside this window.
                 </p>
 
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -500,7 +961,7 @@ export function AiAssistantWidget() {
                   >
                     <option value="consulting">Custom Project / Architecture</option>
                     <option value="hiring">Senior / Principal Role</option>
-                    <option value="support">Package / License Support</option>
+                    <option value="support">Package / Client Support</option>
                     <option value="general">General Inquiry</option>
                   </select>
                 </div>
@@ -531,12 +992,12 @@ export function AiAssistantWidget() {
                     className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
                   />
                   <span>
-                    I grant permission to send my brief and chat transcript to Shamim via Telegram for live human support.
+                    I grant permission to send my project brief and chat transcript to Shamim via Telegram for live human support.
                   </span>
                 </label>
 
                 <Button type="submit" variant="primary" size="sm" loading={approvingHandoff} disabled={!handoffConsent} className="w-full">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Escalate to Telegram
+                  <ShieldCheck className="h-3.5 w-3.5" /> Approve &amp; Escalate to Telegram
                 </Button>
               </form>
             )}
@@ -547,13 +1008,16 @@ export function AiAssistantWidget() {
           {/* Human Handoff Trigger Bar */}
           {!isHumanLive && !showHandoffForm && (
             <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-3.5 py-1.5">
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">Need a human engineer?</span>
+              <span className={`font-mono text-[10px] text-[var(--text-muted)] ${uiLocale === 'bn' ? 'bn-text' : ''}`}>
+                {uiLocale === 'bn' ? 'সরাসরি মানুষের সাথে কথা?' : 'Need a human engineer?'}
+              </span>
               <button
                 type="button"
                 onClick={() => setShowHandoffForm(true)}
                 className="inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] font-semibold text-[var(--accent)] hover:underline"
               >
-                <Headphones className="h-3 w-3" /> Request Telegram Support
+                <BrandIcon name="telegram" className="h-3 w-3" />
+                {uiLocale === 'bn' ? 'টেলিগ্রাম সাপোর্ট' : 'Telegram Handoff'}
               </button>
             </div>
           )}
@@ -570,9 +1034,15 @@ export function AiAssistantWidget() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={sending || booting}
-              placeholder={isHumanLive ? 'Reply directly to Shamim on Telegram...' : 'Ask about hiring, projects, or packages...'}
-              aria-label="Message project concierge"
-              className="df-input flex-1 py-2 text-xs"
+              placeholder={
+                isHumanLive
+                  ? 'Reply directly to Shamim on Telegram...'
+                  : uiLocale === 'bn'
+                    ? 'প্রজেক্ট বা সাপোর্ট সম্পর্কে লিখুন (বাংলা/English)...'
+                    : 'Ask what project you need, scope, or support...'
+              }
+              aria-label="Message AI Brain assistant"
+              className={`df-input flex-1 py-2 text-xs ${uiLocale === 'bn' ? 'bn-text' : ''}`}
             />
             <Button type="submit" size="sm" variant="primary" loading={sending} aria-label="Send message">
               <Send className="h-3.5 w-3.5" />
@@ -583,16 +1053,18 @@ export function AiAssistantWidget() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label="Open AI Project Concierge"
-          className="group inline-flex cursor-pointer items-center gap-2.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-lg transition-all hover:-translate-y-0.5 hover:border-[var(--accent)]"
+          aria-label="Open Autonomous AI Brain & Client Support"
+          className="group inline-flex min-h-11 cursor-pointer items-center gap-2.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] shadow-lg transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-white dark:text-slate-950">
-            {isHumanLive ? <MessageSquare className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)]">
+            {isHumanLive ? <MessageSquare className="h-3.5 w-3.5" /> : <BrainCircuit className="h-3.5 w-3.5" />}
           </span>
-          <span className="pr-1">
-            {isHumanLive ? 'Live Human Chat' : 'Project Assistant'}
-          </span>
-          {assistant?.telegram_ready && <Badge tone="emerald">Telegram</Badge>}
+          <span className="pr-0.5">{isHumanLive ? 'Live Human Chat' : 'AI Brain & Support'}</span>
+          {assistant?.telegram_ready && (
+            <Badge tone="emerald">
+              <BrandIcon name="telegram" className="h-3 w-3" /> Live
+            </Badge>
+          )}
         </button>
       )}
     </div>
