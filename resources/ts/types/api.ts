@@ -789,6 +789,7 @@ export interface AiMessageItem {
   sender_name: string | null;
   body: string;
   tool_calls: Array<{ tool: string }>;
+  feedback?: 'helpful' | 'unhelpful' | null;
   suggests_human_handoff?: boolean;
   created_at: string | null;
 }
@@ -797,6 +798,97 @@ export interface AiIntakePhase {
   phase: string;
   duration: string;
   deliverable: string;
+}
+
+export interface AiPricingLineItem {
+  label: string;
+  usd: number;
+  kind: 'base' | 'feature' | 'integration';
+}
+
+export interface AiPricingEstimate {
+  ready: boolean;
+  category?: string | null;
+  min_usd: number | null;
+  max_usd: number | null;
+  min_bdt: number | null;
+  max_bdt: number | null;
+  formatted_usd: string | null;
+  formatted_bdt: string | null;
+  weeks_min: number | null;
+  weeks_max: number | null;
+  formatted_timeline: string | null;
+  confidence: 'none' | 'indicative' | 'medium' | 'high';
+  line_items: AiPricingLineItem[];
+  multiplier_notes: string[];
+}
+
+export interface AiAttachmentItem {
+  public_id: string;
+  original_name: string;
+  detected_mime: string;
+  extension: string;
+  size_bytes: number;
+  sha256_short: string;
+  has_extracted_text: boolean;
+  scan_status: 'clean' | 'quarantined';
+  injection_risk_score?: number;
+  download_url?: string;
+  excerpt?: string | null;
+  created_at: string | null;
+}
+
+export interface AiKnowledgeEntryItem {
+  id: number;
+  category:
+    | 'faq'
+    | 'pricing_rule'
+    | 'architecture_pattern'
+    | 'objection_handling'
+    | 'client_case'
+    | 'custom_instruction';
+  title: string;
+  trigger_keywords: string[];
+  content: string;
+  source_type: 'manual' | 'self_learned_admin' | 'self_learned_conversation' | 'self_learned_document';
+  source_conversation_id: number | null;
+  confidence_score: number;
+  usage_count: number;
+  helpful_votes: number;
+  unhelpful_votes: number;
+  status: 'approved' | 'pending_review' | 'quarantined';
+  risk_score: number;
+  approved_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AiLearningRunItem {
+  id: number;
+  trigger_type: string;
+  conversations_scanned: number;
+  entries_created: number;
+  entries_updated: number;
+  quarantined_count: number;
+  provider_name: string | null;
+  model_name: string | null;
+  summary: string | null;
+  duration_ms: number;
+  created_at: string | null;
+}
+
+export interface AiBrainOverviewPayload {
+  stats: {
+    approved_entries: number;
+    pending_review: number;
+    quarantined_entries: number;
+    helpful_votes: number;
+    unhelpful_votes: number;
+    documents_stored: number;
+  };
+  categories: string[];
+  entries: AiKnowledgeEntryItem[];
+  runs: AiLearningRunItem[];
 }
 
 export interface AiIntakeData {
@@ -810,6 +902,11 @@ export interface AiIntakeData {
   timeline?: string;
   budget_range?: string;
   client_phone?: string;
+  expected_scale?: string;
+  custom_specifics?: string;
+  specifics_confirmed?: boolean;
+  document_summary?: string;
+  pricing_estimate?: AiPricingEstimate;
   recommended_stack?: string[];
   estimated_phases?: AiIntakePhase[];
   estimated_timeline?: string;
@@ -840,6 +937,9 @@ export interface AiConversationItem {
   intake_stage?: string;
   intake_data?: AiIntakeData;
   intake_progress?: AiIntakeProgress;
+  pricing_estimate?: AiPricingEstimate;
+  attachments?: AiAttachmentItem[];
+  attachments_limit?: number;
   lead_score?: number;
   support_topic?: string | null;
   visitor_name: string | null;

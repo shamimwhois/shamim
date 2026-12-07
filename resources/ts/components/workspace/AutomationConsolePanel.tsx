@@ -2,14 +2,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BrainCircuit,
+  Calculator,
   CheckCircle2,
   ClipboardList,
+  Download,
+  FileText,
   Lock,
   MessageSquare,
   RefreshCcw,
   Save,
   Send,
+  ShieldAlert,
+  ShieldCheck,
   Terminal,
+  ThumbsDown,
+  ThumbsUp,
   Wrench,
 } from 'lucide-react';
 import { BrandIcon } from '@/components/icon/Icons';
@@ -36,8 +43,9 @@ import type {
   PaginationMeta,
 } from '@/types/api';
 import { LlmProviderRegistryCard } from './LlmProviderRegistryCard';
+import { BrainLearningStudioTab } from './BrainLearningStudioTab';
 
-type AutomationTab = 'config' | 'inbox' | 'mcp';
+type AutomationTab = 'config' | 'brain' | 'inbox' | 'mcp';
 
 export function AdminAutomationPage() {
   useDocumentTitle('AI Concierge, Telegram & MCP');
@@ -71,6 +79,7 @@ export function AdminAutomationPage() {
   const [loadingInbox, setLoadingInbox] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingRef, setReplyingRef] = useState<string | null>(null);
+  const [downloadingAttId, setDownloadingAttId] = useState<string | null>(null);
 
   const syncForm = (cfg: AutomationConfigPayload) => {
     setConfig(cfg);
@@ -203,6 +212,38 @@ export function AdminAutomationPage() {
     }
   };
 
+  const handleDownloadAttachment = async (att: { public_id: string; original_name: string; download_url?: string }) => {
+    if (!att.download_url) return;
+    setDownloadingAttId(att.public_id);
+    try {
+      const response = await fetch(att.download_url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+          Accept: '*/*',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`Download failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = att.original_name || 'client-document';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      notify(`Downloaded "${att.original_name}" securely.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not download client document.', 'error');
+    } finally {
+      setDownloadingAttId(null);
+    }
+  };
+
   if (loading) return <PageLoader label="Loading AI, Telegram & MCP automation console..." />;
   if (error || !config) return <Alert tone="danger" title="Automation console unavailable">{error ?? 'Unavailable.'}</Alert>;
 
@@ -222,10 +263,13 @@ export function AdminAutomationPage() {
         onChange={setTab}
         items={[
           { value: 'config', label: 'LLM & Telegram Setup', count: config.llm_providers?.length },
+          { value: 'brain', label: 'Self-Learning & Tuning' },
           { value: 'inbox', label: 'Live Handoff Inbox' },
           { value: 'mcp', label: 'MCP Server & Tools', count: mcpTools.length },
         ]}
       />
+
+      {tab === 'brain' && <BrainLearningStudioTab notify={notify} />}
 
       {tab === 'config' && (
         <div className="space-y-6">
@@ -460,6 +504,11 @@ export function AdminAutomationPage() {
                               Score {conv.lead_score}/100
                             </Badge>
                           )}
+                          {conv.pricing_estimate?.ready && conv.pricing_estimate.formatted_usd && (
+                            <Badge tone="emerald">
+                              <Calculator className="h-3 w-3" /> {conv.pricing_estimate.formatted_usd}
+                            </Badge>
+                          )}
                           {conv.contact_inquiry_id && <Badge tone="emerald">BRIEF-#{conv.contact_inquiry_id}</Badge>}
                         </div>
                         <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -521,6 +570,63 @@ export function AdminAutomationPage() {
                             ))}
                           </div>
                         )}
+                        {conv.pricing_estimate?.ready && conv.pricing_estimate.formatted_bdt && (
+                          <p className="mt-2 font-mono text-[11px] tabular-nums text-[var(--accent)]">
+                            Dynamic Estimate: {conv.pricing_estimate.formatted_usd} ({conv.pricing_estimate.formatted_bdt}) ·{' '}
+                            {conv.pricing_estimate.formatted_timeline} [{conv.pricing_estimate.confidence}]
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Stored Private Client Documentation Attachments */}
+                    {conv.attachments && conv.attachments.length > 0 && (
+                      <div className="space-y-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-xs">
+                        <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          Client Documents Stored on Bot ({conv.attachments.length})
+                        </p>
+                        <div className="space-y-1.5">
+                          {conv.attachments.map((att) => (
+                            <div
+                              key={att.public_id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 px-2.5 py-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate font-semibold text-[var(--text-primary)]">{att.original_name}</span>
+                                  <Badge tone={att.scan_status === 'clean' ? 'emerald' : 'danger'}>
+                                    {att.scan_status === 'clean' ? (
+                                      <ShieldCheck className="h-3 w-3" />
+                                    ) : (
+                                      <ShieldAlert className="h-3 w-3" />
+                                    )}
+                                    {att.scan_status}
+                                  </Badge>
+                                  <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                    {Math.max(1, Math.round(att.size_bytes / 1024))} KB · sha256:{att.sha256_short}
+                                  </span>
+                                </div>
+                                {att.excerpt && (
+                                  <p className="mt-1 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
+                                    {att.excerpt}
+                                  </p>
+                                )}
+                              </div>
+                              {att.download_url && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  loading={downloadingAttId === att.public_id}
+                                  onClick={() => void handleDownloadAttachment(att)}
+                                >
+                                  <Download className="h-3 w-3 text-[var(--accent)]" /> Download
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
 
@@ -530,7 +636,17 @@ export function AdminAutomationPage() {
                           <span className="font-mono font-semibold text-[var(--accent)]">
                             [{m.sender_type.toUpperCase()}] {m.sender_name ?? ''}:
                           </span>{' '}
-                          <span className="text-[var(--text-primary)] whitespace-pre-line">{m.body}</span>
+                          <span className="whitespace-pre-line text-[var(--text-primary)]">{m.body}</span>
+                          {m.feedback === 'helpful' && (
+                            <span className="ml-2 inline-flex items-center gap-0.5 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-ink)]">
+                              <ThumbsUp className="h-2.5 w-2.5" /> Helpful
+                            </span>
+                          )}
+                          {m.feedback === 'unhelpful' && (
+                            <span className="ml-2 inline-flex items-center gap-0.5 rounded bg-[var(--danger-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--danger-ink)]">
+                              <ThumbsDown className="h-2.5 w-2.5" /> Needs tuning
+                            </span>
+                          )}
                         </div>
                       ))}
                     </div>

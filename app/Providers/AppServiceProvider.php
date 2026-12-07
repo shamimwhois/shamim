@@ -116,5 +116,15 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(3)->by('ai-img:'.($user !== null ? $user->id : $request->ip()));
         });
+
+        RateLimiter::for('assistant-upload', function (Request $request): Limit {
+            $publicId = (string) $request->route('publicId', '');
+
+            return Limit::perMinute(5)->by('ai-upload:'.$request->ip().'|'.$publicId);
+        });
+
+        RateLimiter::for('assistant-read', function (Request $request): Limit {
+            return Limit::perMinute(45)->by('ai-read:'.$request->ip());
+        });
     }
 }

@@ -530,6 +530,12 @@ test('seller studio API enforces RBAC, requires review approval before publishin
 
     $categoryId = ProductCategory::query()->firstOrFail()->id;
 
+    $tmpZip = tempnam(sys_get_temp_dir(), 'rcb_');
+    $zip = new ZipArchive;
+    $zip->open((string) $tmpZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $zip->addFromString('README.md', '# Redis Circuit Breaker');
+    $zip->close();
+
     $this->actingAs($seller)
         ->post('/api/v1/seller/products', [
             'name' => 'Redis Circuit Breaker',
@@ -542,7 +548,7 @@ test('seller studio API enforces RBAC, requires review approval before publishin
             'license_type' => 'commercial',
             'version' => '1.0.0',
             'status' => ProductStatus::Published->value,
-            'artifact' => UploadedFile::fake()->create('redis-circuit-breaker.zip', 128, 'application/zip'),
+            'artifact' => new UploadedFile((string) $tmpZip, 'redis-circuit-breaker.zip', 'application/zip', null, true),
         ], ['Accept' => 'application/json'])
         ->assertCreated()
         ->assertJsonPath('product.status', ProductStatus::Submitted->value);

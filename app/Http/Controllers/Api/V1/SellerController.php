@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Security\SecureFileUploadGuard;
 use App\Support\ApiPresenter;
 use App\Support\MarkdownRenderer;
 use App\Support\Money;
@@ -147,7 +148,7 @@ class SellerController extends Controller
         ]);
     }
 
-    public function storeProduct(Request $request, MarkdownRenderer $renderer): JsonResponse
+    public function storeProduct(Request $request, MarkdownRenderer $renderer, SecureFileUploadGuard $uploadGuard): JsonResponse
     {
         Gate::authorize('create', Product::class);
 
@@ -159,7 +160,7 @@ class SellerController extends Controller
         $product = new Product;
         $product->user_id = $user->id;
         $downgraded = $this->hydrateProduct($product, $validated, $renderer, $user);
-        $this->handleArtifactUpload($request, $product);
+        $this->handleArtifactUpload($request, $product, $uploadGuard);
         $product->save();
         $product->load(['category', 'seller']);
 
@@ -171,7 +172,7 @@ class SellerController extends Controller
         ], 201);
     }
 
-    public function updateProduct(Request $request, Product $product, MarkdownRenderer $renderer): JsonResponse
+    public function updateProduct(Request $request, Product $product, MarkdownRenderer $renderer, SecureFileUploadGuard $uploadGuard): JsonResponse
     {
         Gate::authorize('update', $product);
 
@@ -187,7 +188,7 @@ class SellerController extends Controller
             $product->artifact_name = null;
             $product->artifact_size = null;
         }
-        $this->handleArtifactUpload($request, $product);
+        $this->handleArtifactUpload($request, $product, $uploadGuard);
         $product->save();
         $product->load(['category', 'seller']);
 
@@ -356,13 +357,16 @@ class SellerController extends Controller
         return $downgraded;
     }
 
-    private function handleArtifactUpload(Request $request, Product $product): void
+    private function handleArtifactUpload(Request $request, Product $product, SecureFileUploadGuard $uploadGuard): void
     {
         $file = $request->file('artifact');
 
         if (! $file instanceof UploadedFile) {
             return;
         }
+
+        // Verify binary magic bytes, Zip-Slip, Zip-Bomb, active PDF exploits & safe display filename before storing
+        $inspected = $uploadGuard->inspectSellerArtifact($file, 'artifact');
 
         if ($product->artifact_path !== null && Storage::disk($product->artifact_disk ?: 'local')->exists($product->artifact_path)) {
             Storage::disk($product->artifact_disk ?: 'local')->delete($product->artifact_path);
@@ -373,8 +377,8 @@ class SellerController extends Controller
         if (is_string($storedPath)) {
             $product->artifact_disk = 'local';
             $product->artifact_path = $storedPath;
-            $product->artifact_name = $file->getClientOriginalName();
-            $product->artifact_size = $file->getSize() ?: null;
+            $product->artifact_name = $inspected['original_name'];
+            $product->artifact_size = $inspected['size_bytes'] ?: null;
         }
     }
 }

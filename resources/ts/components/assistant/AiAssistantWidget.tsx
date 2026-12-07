@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BrainCircuit,
+  Calculator,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardList,
   Compass,
+  FileText,
   Headphones,
   LifeBuoy,
+  Loader2,
   MessageSquare,
   Package,
+  Paperclip,
   RotateCcw,
   Send,
   ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
   UserCheck,
   Wrench,
   X,
@@ -138,6 +144,7 @@ function renderSafeRichText(text: string): React.ReactNode {
 
 function buildCopyableBriefText(conv: AiConversationItem): string {
   const intake = conv.intake_data ?? {};
+  const pricing = conv.pricing_estimate;
   const lines = [
     `Project Brief — ${conv.short_ref}`,
     intake.project_title ? `Title: ${intake.project_title}` : null,
@@ -146,8 +153,15 @@ function buildCopyableBriefText(conv: AiConversationItem): string {
     intake.platform ? `Platform: ${intake.platform}` : null,
     intake.features?.length ? `Features: ${intake.features.join(', ')}` : null,
     intake.recommended_stack?.length ? `Recommended Stack: ${intake.recommended_stack.join(', ')}` : null,
-    conv.timeline || intake.estimated_timeline ? `Timeline: ${conv.timeline ?? intake.estimated_timeline}` : null,
-    conv.budget_range || intake.estimated_range ? `Budget / Estimate: ${conv.budget_range ?? intake.estimated_range}` : null,
+    conv.timeline || pricing?.formatted_timeline || intake.estimated_timeline
+      ? `Timeline: ${conv.timeline ?? pricing?.formatted_timeline ?? intake.estimated_timeline}`
+      : null,
+    pricing?.ready && pricing.formatted_usd
+      ? `Estimated Investment: ${pricing.formatted_usd} (${pricing.formatted_bdt ?? ''})`
+      : conv.budget_range || intake.estimated_range
+        ? `Budget / Estimate: ${conv.budget_range ?? intake.estimated_range}`
+        : null,
+    conv.attachments?.length ? `Attached Docs: ${conv.attachments.map((a) => a.original_name).join(', ')}` : null,
     conv.visitor_name ? `Client: ${conv.visitor_name}${conv.visitor_email ? ` <${conv.visitor_email}>` : ''}` : null,
   ].filter(Boolean);
 
@@ -165,6 +179,8 @@ export function AiAssistantWidget() {
   const [input, setInput] = useState('');
   const [booting, setBooting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [feedbackBusyId, setFeedbackBusyId] = useState<number | null>(null);
   const [showBriefCard, setShowBriefCard] = useState(false);
 
   // Inline quick brief confirmation state (for 1-click submit from the live brief card)
@@ -187,6 +203,7 @@ export function AiAssistantWidget() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastMessageIdRef = useRef<number>(0);
   const lastLaunchNonceRef = useRef<number>(0);
 
@@ -521,14 +538,99 @@ export function AiAssistantWidget() {
     }
   };
 
+  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || uploadingDoc) return;
+
+    setUploadingDoc(true);
+    setErrorBanner(null);
+
+    try {
+      let activeSession = session;
+      if (!activeSession) {
+        activeSession = await startConversation({ mode: 'intake' });
+        if (!activeSession) {
+          setUploadingDoc(false);
+          return;
+        }
+      }
+
+      const formData = new FormData();
+      formData.append('file', file);
+      if (input.trim()) {
+        formData.append('note', input.trim());
+        setInput('');
+      }
+
+      const res = await api.upload<{
+        message: string;
+        conversation: AiConversationItem;
+        visitor_message: AiMessageItem;
+        reply_message: AiMessageItem | null;
+        suggested_actions: string[];
+      }>(`/assistant/conversations/${activeSession.publicId}/attachments`, formData, {
+        'X-Assistant-Token': activeSession.token,
+      });
+
+      setConversation(res.conversation);
+      setSuggestedActions(res.suggested_actions ?? []);
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const next = [...prev];
+        if (!seen.has(res.visitor_message.id)) next.push(res.visitor_message);
+        if (res.reply_message && !seen.has(res.reply_message.id)) next.push(res.reply_message);
+        return next;
+      });
+      setShowBriefCard(true);
+      notify(res.message, 'success');
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not upload project document.');
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleMessageFeedback = async (messageId: number, feedback: 'helpful' | 'unhelpful') => {
+    if (!session || feedbackBusyId === messageId) return;
+    setFeedbackBusyId(messageId);
+    try {
+      await api.post<{ message: string; feedback: 'helpful' | 'unhelpful' }>(
+        `/assistant/conversations/${session.publicId}/messages/${messageId}/feedback`,
+        { feedback },
+        { 'X-Assistant-Token': session.token },
+      );
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback } : m)));
+      notify(
+        feedback === 'helpful'
+          ? uiLocale === 'bn'
+            ? 'ধন্যবাদ! AI Brain এটি মনে রাখবে।'
+            : 'Thanks! Reinforced into AI Brain self-learning.'
+          : uiLocale === 'bn'
+            ? 'ফিডব্যাক নোট করা হয়েছে — AI টিউন করা হবে।'
+            : 'Feedback recorded for AI Brain tuning.',
+        'info',
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not save feedback.');
+    } finally {
+      setFeedbackBusyId(null);
+    }
+  };
+
   const isHumanLive = conversation?.status === 'human_handoff';
   const progress = conversation?.intake_progress;
   const intakeData = conversation?.intake_data;
+  const pricing = conversation?.pricing_estimate;
+  const attachments = conversation?.attachments ?? [];
+  const attachmentsLimit = conversation?.attachments_limit ?? 5;
   const showProgressRibbon = Boolean(
     !isHumanLive &&
       (conversation?.mode === 'discovery' ||
         conversation?.mode === 'intake' ||
-        (progress && progress.completed_steps > 0)),
+        (progress && progress.completed_steps > 0) ||
+        pricing?.ready ||
+        attachments.length > 0),
   );
   const copyableBrief = useMemo(() => (conversation ? buildCopyableBriefText(conversation) : ''), [conversation]);
 
@@ -630,7 +732,12 @@ export function AiAssistantWidget() {
                   <ClipboardList className="h-3.5 w-3.5 text-[var(--accent)]" />
                   <span className="truncate">{progress.stage_label}</span>
                 </span>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {pricing?.ready && pricing.formatted_usd && (
+                    <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--accent-ink)]">
+                      {pricing.formatted_usd}
+                    </span>
+                  )}
                   <span className="font-mono text-[10px] font-semibold tabular-nums text-[var(--accent)]">
                     {progress.completed_steps}/{progress.total_steps} · {progress.percent}%
                   </span>
@@ -640,6 +747,7 @@ export function AiAssistantWidget() {
                     className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
                   >
                     {uiLocale === 'bn' ? 'ব্রিফ' : 'Brief'}
+                    {attachments.length > 0 ? ` (${attachments.length})` : ''}
                     {showBriefCard ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                   </button>
                 </div>
@@ -701,6 +809,89 @@ export function AiAssistantWidget() {
                   </div>
                 )}
               </div>
+
+              {/* Live Requirement-Based Pricing Breakdown */}
+              {pricing?.ready && pricing.formatted_usd && (
+                <div className="space-y-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--bg-surface)] p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                      <Calculator className="h-3 w-3" />
+                      {uiLocale === 'bn' ? 'অটো প্রাইস এস্টিমেট' : 'Dynamic Requirement Estimate'}
+                    </span>
+                    <Badge tone={pricing.confidence === 'high' ? 'emerald' : 'amber'}>
+                      {pricing.confidence}
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-1">
+                    <span className="font-mono text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                      {pricing.formatted_usd}
+                    </span>
+                    {pricing.formatted_bdt && (
+                      <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
+                        {pricing.formatted_bdt}
+                      </span>
+                    )}
+                  </div>
+                  {pricing.line_items.length > 0 && (
+                    <div className="space-y-0.5 border-t border-[var(--border-hairline)] pt-1.5">
+                      {pricing.line_items.slice(0, 6).map((item, idx) => (
+                        <div key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[10.5px]">
+                          <span className="truncate text-[var(--text-secondary)]">{item.label}</span>
+                          <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">
+                            ~${item.usd.toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {pricing.multiplier_notes.length > 0 && (
+                    <p className="border-t border-[var(--border-hairline)] pt-1 font-mono text-[9.5px] text-[var(--text-muted)]">
+                      {pricing.multiplier_notes.join(' · ')}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Stored Private Project Documentation */}
+              {attachments.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <p className="font-mono text-[9px] uppercase text-[var(--text-muted)]">
+                      Stored Project Docs ({attachments.length}/{attachmentsLimit})
+                    </p>
+                    {attachments.length < attachmentsLimit && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="cursor-pointer font-mono text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        + Attach
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    {attachments.map((att) => (
+                      <div
+                        key={att.public_id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[10.5px]"
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--text-primary)]">
+                          <FileText className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                          <span className="truncate">{att.original_name}</span>
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[9.5px]">
+                          <span className="tabular-nums text-[var(--text-muted)]">
+                            {Math.max(1, Math.round(att.size_bytes / 1024))}KB
+                          </span>
+                          <Badge tone={att.scan_status === 'clean' ? 'emerald' : 'danger'}>
+                            {att.scan_status}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {intakeData?.features && intakeData.features.length > 0 && (
                 <div>
@@ -843,6 +1034,38 @@ export function AiAssistantWidget() {
                         </div>
                       )}
                     </div>
+                    {!isVisitor && !isAdmin && msg.sender_type === 'ai_agent' && (
+                      <div className="mt-1 flex items-center gap-1 pl-0.5">
+                        <button
+                          type="button"
+                          disabled={feedbackBusyId === msg.id}
+                          onClick={() => void handleMessageFeedback(msg.id, 'helpful')}
+                          aria-label="Mark response helpful"
+                          aria-pressed={msg.feedback === 'helpful'}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                            msg.feedback === 'helpful'
+                              ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-ink)]'
+                              : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <ThumbsUp className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={feedbackBusyId === msg.id}
+                          onClick={() => void handleMessageFeedback(msg.id, 'unhelpful')}
+                          aria-label="Mark response needs tuning"
+                          aria-pressed={msg.feedback === 'unhelpful'}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                            msg.feedback === 'unhelpful'
+                              ? 'bg-[var(--danger-soft)] font-semibold text-[var(--danger-ink)]'
+                              : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <ThumbsDown className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -1023,24 +1246,52 @@ export function AiAssistantWidget() {
             </div>
           )}
 
-          {/* Input Composer */}
+          {/* Input Composer + Zero-Trust Client Document Upload */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void sendMessage();
             }}
-            className="flex items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5"
+            className="flex items-center gap-1.5 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5"
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
+              onChange={(e) => void handleDocumentUpload(e)}
+              className="hidden"
+              aria-label="Upload project requirements document"
+            />
+            <button
+              type="button"
+              disabled={uploadingDoc || sending || booting || attachments.length >= attachmentsLimit}
+              onClick={() => fileInputRef.current?.click()}
+              title={
+                attachments.length >= attachmentsLimit
+                  ? 'Maximum 5 documents attached'
+                  : uiLocale === 'bn'
+                    ? 'প্রজেক্ট ডকুমেন্ট আপলোড করুন (PDF, DOCX, TXT, Image)'
+                    : 'Attach project document (PDF, DOCX, TXT, Image — max 5MB)'
+              }
+              aria-label="Attach project document"
+              className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {uploadingDoc ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}
+            </button>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              disabled={sending || booting}
+              disabled={sending || booting || uploadingDoc}
               placeholder={
-                isHumanLive
-                  ? 'Reply directly to Shamim on Telegram...'
-                  : uiLocale === 'bn'
-                    ? 'প্রজেক্ট বা সাপোর্ট সম্পর্কে লিখুন (বাংলা/English)...'
-                    : 'Ask what project you need, scope, or support...'
+                uploadingDoc
+                  ? uiLocale === 'bn'
+                    ? 'ডকুমেন্ট স্ক্যান ও বিশ্লেষণ হচ্ছে...'
+                    : 'Scanning & analyzing document...'
+                  : isHumanLive
+                    ? 'Reply directly to Shamim on Telegram...'
+                    : uiLocale === 'bn'
+                      ? 'প্রজেক্ট বা ডকুমেন্ট নিয়ে লিখুন (বাংলা/English)...'
+                      : 'Ask what project you need, attach docs, or request estimate...'
               }
               aria-label="Message AI Brain assistant"
               className={`df-input flex-1 py-2 text-xs ${uiLocale === 'bn' ? 'bn-text' : ''}`}

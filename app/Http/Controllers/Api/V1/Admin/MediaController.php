@@ -7,13 +7,13 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Security\SecureFileUploadGuard;
 use finfo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final class MediaController extends Controller
@@ -96,7 +96,7 @@ final class MediaController extends Controller
         ]);
     }
 
-    public function store(Request $request, AuditLogger $audit): JsonResponse
+    public function store(Request $request, AuditLogger $audit, SecureFileUploadGuard $uploadGuard): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -111,17 +111,11 @@ final class MediaController extends Controller
             return response()->json(['message' => 'No image file received.'], 422);
         }
 
-        // Inspect real binary magic bytes via finfo (never trust client extension or Content-Type)
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $detectedMime = $finfo->file($file->getRealPath());
+        // Pre-storage magic-byte, getimagesize(), pixel-flood & polyglot verification
+        $inspected = $uploadGuard->inspectMediaImage($file, 'file');
+        $detectedMime = $inspected['detected_mime'];
+        $ext = $inspected['extension'];
 
-        if (! is_string($detectedMime) || ! isset(self::ALLOWED_MIMES[$detectedMime])) {
-            throw ValidationException::withMessages([
-                'file' => ['Only genuine JPEG, PNG, or WebP images are permitted.'],
-            ]);
-        }
-
-        $ext = self::ALLOWED_MIMES[$detectedMime];
         $slugBase = is_string($request->input('label')) && trim($request->input('label')) !== ''
             ? Str::slug(trim($request->input('label')))
             : Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
@@ -131,11 +125,11 @@ final class MediaController extends Controller
         Storage::disk('local')->putFileAs('media', $file, $safeFilename);
 
         $fullPath = Storage::disk('local')->path('media/'.$safeFilename);
-        $info = @getimagesize($fullPath);
 
         $audit->record($actor, 'media.uploaded', 'Media', $safeFilename, null, [
             'mime' => $detectedMime,
-            'size_bytes' => (int) filesize($fullPath),
+            'size_bytes' => $inspected['size_bytes'],
+            'sha256' => $inspected['sha256'],
         ], $request);
 
         return response()->json([
@@ -145,9 +139,9 @@ final class MediaController extends Controller
                 'name' => $safeFilename,
                 'url' => '/media/'.$safeFilename,
                 'source' => 'uploaded',
-                'size_bytes' => (int) filesize($fullPath),
-                'width' => is_array($info) ? (int) $info[0] : null,
-                'height' => is_array($info) ? (int) $info[1] : null,
+                'size_bytes' => $inspected['size_bytes'],
+                'width' => $inspected['width'],
+                'height' => $inspected['height'],
                 'mime' => $detectedMime,
                 'deletable' => true,
                 'updated_at' => date(DATE_ATOM, (int) filemtime($fullPath)),
@@ -190,16 +184,27 @@ final class MediaController extends Controller
         abort_if($safe !== $filename || ! preg_match('/^[A-Za-z0-9._-]+$/', $safe), 404);
 
         $baseDir = realpath(Storage::disk('local')->path('media'));
-        $target = $baseDir !== false ? realpath($baseDir.DIRECTORY_SEPARATOR.$safe) : false;
+        abort_if($baseDir === false, 404);
+
+        $rawTarget = $baseDir.DIRECTORY_SEPARATOR.$safe;
+        abort_if(is_link($rawTarget), 404);
+
+        $target = realpath($rawTarget);
 
         abort_if(
-            $baseDir === false || $target === false || ! str_starts_with($target, $baseDir.DIRECTORY_SEPARATOR) || ! is_file($target),
+            $target === false || ! str_starts_with($target, $baseDir.DIRECTORY_SEPARATOR) || ! is_file($target),
             404,
         );
 
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($target);
+        abort_if(! is_string($mime) || ! isset(self::ALLOWED_MIMES[$mime]), 404);
+
         return response()->file($target, [
+            'Content-Type' => $mime,
             'Cache-Control' => 'public, max-age=31536000, immutable',
             'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => 'sandbox',
         ]);
     }
 }

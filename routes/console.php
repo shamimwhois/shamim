@@ -103,3 +103,4 @@ Schedule::command('cache:prune-database')->hourly()->withoutOverlapping();
 Schedule::command('orders:expire-stale')->hourly()->withoutOverlapping();
 Schedule::command('auth:clear-resets')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('queue:prune-failed', ['--hours' => 168])->daily()->withoutOverlapping();
+Schedule::command('ai:self-train', ['--trigger' => 'scheduled'])->dailyAt('04:15')->withoutOverlapping();

@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
@@ -15,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $body
  * @property array<int, array{tool: string, summary?: string}>|null $tool_calls
  * @property bool $suggests_human_handoff
+ * @property string|null $feedback
+ * @property string|null $feedback_note
  * @property int|null $telegram_message_id
  * @property CarbonImmutable|null $created_at
  * @property-read AiConversation $conversation
@@ -26,6 +29,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'body',
     'tool_calls',
     'suggests_human_handoff',
+    'feedback',
+    'feedback_note',
     'telegram_message_id',
 ])]
 class AiMessage extends Model
@@ -39,6 +44,10 @@ class AiMessage extends Model
     public const string SENDER_ADMIN = 'human_admin';
 
     public const string SENDER_SYSTEM = 'system';
+
+    public const string FEEDBACK_HELPFUL = 'helpful';
+
+    public const string FEEDBACK_UNHELPFUL = 'unhelpful';
 
     /**
      * @return array<string, string>
@@ -59,5 +68,13 @@ class AiMessage extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(AiConversation::class, 'conversation_id');
+    }
+
+    /**
+     * @return HasMany<AiAttachment, $this>
+     */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(AiAttachment::class, 'message_id');
     }
 }

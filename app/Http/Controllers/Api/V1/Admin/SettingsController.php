@@ -6,6 +6,7 @@ use App\Enums\AvailabilityStatus;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Security\SecureFileUploadGuard;
 use App\Services\SiteSettings;
 use App\Support\ContentCache;
 use Illuminate\Http\JsonResponse;
@@ -302,7 +303,7 @@ class SettingsController extends Controller
         ]);
     }
 
-    public function uploadCv(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
+    public function uploadCv(Request $request, SiteSettings $settings, AuditLogger $audit, SecureFileUploadGuard $uploadGuard): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -317,12 +318,7 @@ class SettingsController extends Controller
             return response()->json(['message' => 'No PDF file uploaded.'], 422);
         }
 
-        $header = @file_get_contents($file->getRealPath(), false, null, 0, 5);
-        if (! is_string($header) || $header !== '%PDF-') {
-            throw ValidationException::withMessages([
-                'cv_pdf' => ['The uploaded file must be a genuine PDF document (%PDF- header required).'],
-            ]);
-        }
+        $inspected = $uploadGuard->inspectCvPdf($file, 'cv_pdf');
 
         $oldPath = $settings->cvFilePath();
         if ($oldPath !== null && Storage::disk('local')->exists($oldPath)) {
@@ -337,12 +333,13 @@ class SettingsController extends Controller
 
         $settings->setMany([
             'cv.file_path' => $storedPath,
-            'cv.file_name' => $file->getClientOriginalName(),
+            'cv.file_name' => $inspected['original_name'],
             'cv.mode' => 'uploaded',
         ], 'cv', $actor->id);
 
         $audit->record($actor, 'settings.cv_uploaded', 'SiteSettings', 'cv', null, [
-            'file_name' => $file->getClientOriginalName(),
+            'file_name' => $inspected['original_name'],
+            'sha256' => $inspected['sha256'],
         ], $request);
 
         return response()->json([

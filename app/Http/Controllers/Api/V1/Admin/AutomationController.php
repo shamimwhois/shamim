@@ -4,12 +4,19 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Mcp\McpServer;
+use App\Models\AiAttachment;
 use App\Models\AiConversation;
+use App\Models\AiKnowledgeEntry;
+use App\Models\AiLearningRun;
 use App\Models\AiMessage;
 use App\Models\LlmProvider;
 use App\Models\User;
+use App\Services\AiBrain\AiBrainPricingEngine;
+use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AuditLogger;
 use App\Services\AutomationSettings;
+use App\Services\Security\AiPromptSafetyGuard;
+use App\Services\Security\SafeOutboundUrlValidator;
 use App\Services\SiteSettings;
 use App\Services\Telegram\TelegramBotService;
 use App\Support\ContentCache;
@@ -17,26 +24,19 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Laravel\Ai\AnonymousAgent;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 /**
  * Admin console for Multi-LLM Provider Registry (Google DeepMind Gemini, OpenAI
  * & Custom LLMs), Laravel AI SDK Concierge, Two-Way Telegram Bot Handoff,
- * MCP Server inspection, and live human-support inbox replies.
+ * MCP Server inspection, Self-Learning AI Brain Tuning, and live inbox replies.
  */
 class AutomationController extends Controller
 {
-    /** @var list<string> */
-    private const array BLOCKED_HOSTS = [
-        '169.254.169.254',
-        '169.254.170.2',
-        'metadata.google.internal',
-        'metadata.goog',
-        'fd00:ec2::254',
-    ];
-
     /** @var list<string> */
     private const array FORBIDDEN_HEADER_NAMES = [
         'host',
@@ -72,7 +72,7 @@ class AutomationController extends Controller
             'ai_enabled' => ['sometimes', 'boolean'],
             'ai_provider' => ['sometimes', 'string', Rule::in(AutomationSettings::AI_PROVIDERS)],
             'ai_model' => ['nullable', 'string', 'max:140'],
-            'ai_base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule()],
+            'ai_base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule((string) $request->input('ai_provider', $automation->aiProvider()))],
             'ai_api_key' => ['nullable', 'string', 'max:512'],
             'clear_ai_api_key' => ['sometimes', 'boolean'],
             'ai_playbook' => ['nullable', 'string', 'max:3000'],
@@ -197,7 +197,7 @@ class AutomationController extends Controller
             'model' => ['required', 'string', 'max:140'],
             'recommended_models' => ['nullable', 'array', 'max:12'],
             'recommended_models.*' => ['string', 'max:140'],
-            'base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule()],
+            'base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule((string) $request->input('driver', ''))],
             'api_key' => ['nullable', 'string', 'max:512'],
             'requires_api_key' => ['sometimes', 'boolean'],
             'temperature' => ['nullable', 'numeric', 'min:0', 'max:2'],
@@ -300,7 +300,7 @@ class AutomationController extends Controller
             'model' => ['sometimes', 'string', 'max:140'],
             'recommended_models' => ['nullable', 'array', 'max:12'],
             'recommended_models.*' => ['string', 'max:140'],
-            'base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule()],
+            'base_url' => ['nullable', 'url:http,https', 'max:255', $this->safeEndpointUrlRule((string) $request->input('driver', $provider->driver))],
             'api_key' => ['nullable', 'string', 'max:512'],
             'clear_api_key' => ['sometimes', 'boolean'],
             'requires_api_key' => ['sometimes', 'boolean'],
@@ -555,18 +555,22 @@ class AutomationController extends Controller
     }
 
     /**
-     * Block cloud metadata SSRF targets while still allowing HTTPS APIs and local Ollama/vLLM hosts.
+     * Block cloud metadata, RFC1918 private networks, IPv6-mapped IPv4, decimal/hex IP,
+     * and DNS-rebinding SSRF targets while allowing local Ollama / vLLM inference ports.
      */
-    private function safeEndpointUrlRule(): Closure
+    private function safeEndpointUrlRule(string $driver = ''): Closure
     {
-        return static function (string $attribute, mixed $value, Closure $fail): void {
+        $allowLocalInference = in_array(strtolower(trim($driver)), ['ollama', 'openai-compatible'], true);
+        $validator = app(SafeOutboundUrlValidator::class);
+
+        return static function (string $attribute, mixed $value, Closure $fail) use ($validator, $allowLocalInference): void {
             if (! is_string($value) || trim($value) === '') {
                 return;
             }
 
-            $host = strtolower((string) parse_url(trim($value), PHP_URL_HOST));
-            if ($host === '' || in_array($host, self::BLOCKED_HOSTS, true)) {
-                $fail('The '.$attribute.' host is not permitted.');
+            $error = $validator->validateError($value, $allowLocalInference);
+            if ($error !== null) {
+                $fail($error);
             }
         };
     }
@@ -690,10 +694,15 @@ class AutomationController extends Controller
 
         $conversations = AiConversation::query()
             ->withCount('messages')
-            ->with(['messages' => fn ($q) => $q->reorder('id', 'desc')->limit(25)])
+            ->with([
+                'messages' => fn ($q) => $q->reorder('id', 'desc')->limit(25),
+                'attachments',
+            ])
             ->when($status !== '', fn ($q) => $q->where('status', $status))
             ->latest('last_message_at')
             ->paginate(15);
+
+        $pricingEngine = app(AiBrainPricingEngine::class);
 
         return response()->json([
             'data' => $conversations->getCollection()->map(static fn (AiConversation $c): array => [
@@ -709,6 +718,8 @@ class AutomationController extends Controller
                 'intake_stage' => $c->intake_stage,
                 'intake_data' => $c->intake_data ?? [],
                 'intake_progress' => $c->intakeProgress(),
+                'pricing_estimate' => $pricingEngine->estimate(is_array($c->intake_data) ? $c->intake_data : []),
+                'attachments' => $c->attachments->map(static fn (AiAttachment $a): array => $a->toPublicArray(includeAdminDownload: true))->values()->all(),
                 'lead_score' => (int) $c->lead_score,
                 'support_topic' => $c->support_topic,
                 'budget_range' => $c->budget_range,
@@ -724,6 +735,7 @@ class AutomationController extends Controller
                     'sender_name' => $m->sender_name,
                     'body' => $m->body,
                     'tool_calls' => $m->tool_calls ?? [],
+                    'feedback' => $m->feedback,
                     'created_at' => $m->created_at?->toIso8601String(),
                 ])->all(),
             ])->values()->all(),
@@ -740,6 +752,7 @@ class AutomationController extends Controller
         Request $request,
         AiConversation $conversation,
         AuditLogger $audit,
+        AiBrainSelfLearningService $learning,
     ): JsonResponse {
         /** @var User $actor */
         $actor = $request->user();
@@ -760,10 +773,18 @@ class AutomationController extends Controller
             'last_message_at' => now(),
         ])->save();
 
-        $audit->record($actor, 'assistant.admin_replied', 'AiConversation', $conversation->public_id, null, ['message_id' => $message->id], $request);
+        // Automatically teach the AI Brain from verified Admin replies (PII-scrubbed & safety-checked)
+        $learned = $learning->learnFromAdminReply($conversation, $message, $actor);
+
+        $audit->record($actor, 'assistant.admin_replied', 'AiConversation', $conversation->public_id, null, [
+            'message_id' => $message->id,
+            'learned_entry_id' => $learned?->id,
+        ], $request);
 
         return response()->json([
-            'message' => 'Reply sent to customer chat.',
+            'message' => $learned !== null
+                ? 'Reply sent to customer chat and distilled into AI Brain memory.'
+                : 'Reply sent to customer chat.',
             'reply' => [
                 'id' => $message->id,
                 'sender_type' => $message->sender_type,
@@ -798,6 +819,219 @@ class AutomationController extends Controller
         return response()->json([
             'message' => 'Conversation status updated.',
             'status' => $conversation->status,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Self-Learning, Data Tuning & Secure Client Document Downloads
+    |--------------------------------------------------------------------------
+    */
+
+    public function brainOverview(Request $request): JsonResponse
+    {
+        $status = trim((string) $request->query('status', ''));
+
+        $entries = AiKnowledgeEntry::query()
+            ->when($status !== '' && in_array($status, AiKnowledgeEntry::STATUSES, true), fn ($q) => $q->where('status', $status))
+            ->orderByDesc('confidence_score')
+            ->latest('updated_at')
+            ->limit(100)
+            ->get();
+
+        $runs = AiLearningRun::query()->latest('id')->limit(15)->get();
+
+        return response()->json([
+            'stats' => [
+                'approved_entries' => AiKnowledgeEntry::query()->where('status', AiKnowledgeEntry::STATUS_APPROVED)->count(),
+                'pending_review' => AiKnowledgeEntry::query()->where('status', AiKnowledgeEntry::STATUS_PENDING)->count(),
+                'quarantined_entries' => AiKnowledgeEntry::query()->where('status', AiKnowledgeEntry::STATUS_QUARANTINED)->count(),
+                'helpful_votes' => AiMessage::query()->where('feedback', AiMessage::FEEDBACK_HELPFUL)->count(),
+                'unhelpful_votes' => AiMessage::query()->where('feedback', AiMessage::FEEDBACK_UNHELPFUL)->count(),
+                'documents_stored' => AiAttachment::query()->count(),
+            ],
+            'categories' => AiKnowledgeEntry::CATEGORIES,
+            'entries' => $entries->map(static fn (AiKnowledgeEntry $e): array => $e->toAdminArray())->values()->all(),
+            'runs' => $runs->map(static fn (AiLearningRun $r): array => $r->toAdminArray())->values()->all(),
+        ]);
+    }
+
+    public function storeKnowledgeEntry(
+        Request $request,
+        AiPromptSafetyGuard $safety,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'category' => ['required', 'string', Rule::in(AiKnowledgeEntry::CATEGORIES)],
+            'title' => ['required', 'string', 'min:3', 'max:180'],
+            'content' => ['required', 'string', 'min:10', 'max:2500'],
+            'trigger_keywords' => ['nullable', 'array', 'max:12'],
+            'trigger_keywords.*' => ['string', 'max:60'],
+            'confidence_score' => ['nullable', 'integer', 'min:10', 'max:100'],
+            'status' => ['nullable', 'string', Rule::in(AiKnowledgeEntry::STATUSES)],
+        ]);
+
+        $keywords = array_values(array_unique(array_filter(array_map(
+            static fn (mixed $v): string => is_string($v) ? mb_strtolower(trim($v)) : '',
+            is_array($validated['trigger_keywords'] ?? null) ? $validated['trigger_keywords'] : [],
+        ))));
+
+        $cleanContent = $safety->sanitizeUntrustedText((string) $validated['content'], 2500);
+        $status = (string) ($validated['status'] ?? AiKnowledgeEntry::STATUS_APPROVED);
+
+        $entry = AiKnowledgeEntry::query()->create([
+            'category' => (string) $validated['category'],
+            'title' => trim((string) $validated['title']),
+            'trigger_keywords' => $keywords,
+            'content' => $cleanContent,
+            'source_type' => AiKnowledgeEntry::SOURCE_MANUAL,
+            'confidence_score' => (int) ($validated['confidence_score'] ?? 95),
+            'status' => $status,
+            'risk_score' => 0,
+            'approved_by' => $status === AiKnowledgeEntry::STATUS_APPROVED ? $actor->id : null,
+            'approved_at' => $status === AiKnowledgeEntry::STATUS_APPROVED ? now() : null,
+        ]);
+
+        $audit->record($actor, 'automation.brain_entry_created', 'AiKnowledgeEntry', (string) $entry->id, null, [
+            'category' => $entry->category,
+            'title' => $entry->title,
+            'status' => $entry->status,
+        ], $request);
+
+        return response()->json([
+            'message' => 'AI Brain training entry saved.',
+            'entry' => $entry->toAdminArray(),
+        ], 201);
+    }
+
+    public function updateKnowledgeEntry(
+        Request $request,
+        AiKnowledgeEntry $entry,
+        AiPromptSafetyGuard $safety,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'category' => ['sometimes', 'string', Rule::in(AiKnowledgeEntry::CATEGORIES)],
+            'title' => ['sometimes', 'string', 'min:3', 'max:180'],
+            'content' => ['sometimes', 'string', 'min:10', 'max:2500'],
+            'trigger_keywords' => ['nullable', 'array', 'max:12'],
+            'trigger_keywords.*' => ['string', 'max:60'],
+            'confidence_score' => ['sometimes', 'integer', 'min:10', 'max:100'],
+            'status' => ['sometimes', 'string', Rule::in(AiKnowledgeEntry::STATUSES)],
+        ]);
+
+        if (isset($validated['category'])) {
+            $entry->category = (string) $validated['category'];
+        }
+        if (isset($validated['title'])) {
+            $entry->title = trim((string) $validated['title']);
+        }
+        if (isset($validated['content'])) {
+            $entry->content = $safety->sanitizeUntrustedText((string) $validated['content'], 2500);
+        }
+        if (array_key_exists('trigger_keywords', $validated)) {
+            $entry->trigger_keywords = array_values(array_unique(array_filter(array_map(
+                static fn (mixed $v): string => is_string($v) ? mb_strtolower(trim($v)) : '',
+                is_array($validated['trigger_keywords']) ? $validated['trigger_keywords'] : [],
+            ))));
+        }
+        if (isset($validated['confidence_score'])) {
+            $entry->confidence_score = (int) $validated['confidence_score'];
+        }
+        if (isset($validated['status'])) {
+            $entry->status = (string) $validated['status'];
+            if ($entry->status === AiKnowledgeEntry::STATUS_APPROVED) {
+                $entry->approved_by = $actor->id;
+                $entry->approved_at = now();
+            }
+        }
+
+        $entry->save();
+
+        $audit->record($actor, 'automation.brain_entry_updated', 'AiKnowledgeEntry', (string) $entry->id, null, [
+            'status' => $entry->status,
+            'confidence_score' => $entry->confidence_score,
+        ], $request);
+
+        return response()->json([
+            'message' => 'AI Brain knowledge entry updated.',
+            'entry' => $entry->toAdminArray(),
+        ]);
+    }
+
+    public function destroyKnowledgeEntry(
+        Request $request,
+        AiKnowledgeEntry $entry,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $id = (string) $entry->id;
+        $title = $entry->title;
+        $entry->delete();
+
+        $audit->record($actor, 'automation.brain_entry_deleted', 'AiKnowledgeEntry', $id, ['title' => $title], null, $request);
+
+        return response()->json([
+            'message' => 'Knowledge entry removed from AI Brain.',
+        ]);
+    }
+
+    public function trainBrain(
+        Request $request,
+        AiBrainSelfLearningService $learning,
+        AuditLogger $audit,
+    ): JsonResponse {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $run = $learning->runSelfTrainingCycle('manual', $actor);
+
+        $audit->record($actor, 'automation.brain_self_trained', 'AiLearningRun', (string) $run->id, null, [
+            'conversations_scanned' => $run->conversations_scanned,
+            'entries_created' => $run->entries_created,
+            'quarantined_count' => $run->quarantined_count,
+        ], $request);
+
+        return response()->json([
+            'message' => $run->summary ?? 'AI Brain self-training completed.',
+            'run' => $run->toAdminArray(),
+        ]);
+    }
+
+    /**
+     * IDOR-safe, canonical-path-verified Admin download for private client documents.
+     */
+    public function downloadAttachment(AiAttachment $attachment): BinaryFileResponse
+    {
+        $disk = Storage::disk($attachment->stored_disk ?: 'local');
+        $baseDir = realpath($disk->path('assistant-docs'));
+        $rawTarget = $disk->path($attachment->stored_path);
+
+        abort_if($baseDir === false || is_link($rawTarget), 404);
+        $target = realpath($rawTarget);
+
+        abort_if(
+            $target === false
+            || ! str_starts_with($target, $baseDir.DIRECTORY_SEPARATOR)
+            || ! is_file($target),
+            404,
+        );
+
+        $safeDownloadName = preg_replace('/[^A-Za-z0-9._-]+/', '-', basename($attachment->original_name)) ?: 'client-document.'.$attachment->extension;
+
+        return response()->download($target, $safeDownloadName, [
+            'Content-Type' => $attachment->detected_mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => 'sandbox',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 }

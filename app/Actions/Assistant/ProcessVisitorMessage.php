@@ -11,8 +11,10 @@ use App\Services\AiBrain\AiBrainAutonomousEngine;
 use App\Services\AiBrain\AiBrainBriefCompiler;
 use App\Services\AiBrain\AiBrainIntakeExtractor;
 use App\Services\AiBrain\AiBrainLanguageDetector;
+use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AutomationSettings;
 use App\Services\PortfolioContentService;
+use App\Services\Security\AiPromptSafetyGuard;
 use App\Services\Telegram\TelegramBotService;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -27,6 +29,8 @@ final readonly class ProcessVisitorMessage
         private AiBrainIntakeExtractor $extractor,
         private AiBrainBriefCompiler $compiler,
         private AiBrainAutonomousEngine $autonomousBrain,
+        private AiBrainPricingEngine $pricing,
+        private AiPromptSafetyGuard $safety,
     ) {}
 
     /**
@@ -67,15 +71,25 @@ final readonly class ProcessVisitorMessage
             $conversation->forceFill(['status' => AiConversation::STATUS_AI_ACTIVE])->save();
         }
 
-        // Run AI Brain language detection & progressive slot extraction on every turn
-        $locale = $this->languageDetector->detect($cleanBody, $conversation->locale);
+        // Run AI Brain language detection, safety check, slot extraction & live dynamic pricing
+        $safeBody = $this->safety->sanitizeUntrustedText($cleanBody, 2000);
+        $locale = $this->languageDetector->detect($safeBody, $conversation->locale);
         /** @var array<string, mixed> $existingIntake */
         $existingIntake = is_array($conversation->intake_data) ? $conversation->intake_data : [];
-        $extracted = $this->extractor->extract($cleanBody, $existingIntake, $conversation);
+        $extracted = $this->extractor->extract($safeBody, $existingIntake, $conversation);
+
+        $intakeWithPricing = $extracted['intake'];
+        $pricingEstimate = $this->pricing->estimate($intakeWithPricing);
+        if ($pricingEstimate['ready']) {
+            $intakeWithPricing['pricing_estimate'] = $pricingEstimate;
+            $intakeWithPricing['estimated_range'] = "{$pricingEstimate['formatted_usd']} ({$pricingEstimate['formatted_bdt']})";
+            $intakeWithPricing['estimated_timeline'] = $pricingEstimate['formatted_timeline'];
+        }
+        $extracted['intake'] = $intakeWithPricing;
 
         $conversationUpdates = array_merge($extracted['visitor_updates'], [
             'locale' => $locale,
-            'intake_data' => $extracted['intake'],
+            'intake_data' => $intakeWithPricing,
             'lead_score' => max((int) $conversation->lead_score, $extracted['lead_score']),
         ]);
 
@@ -87,10 +101,10 @@ final readonly class ProcessVisitorMessage
         $conversation->refresh();
 
         if ($this->automation->isAiReady()) {
-            return $this->runLaravelAiAgent($conversation, $visitorMessage, $cleanBody, $extracted, $locale);
+            return $this->runLaravelAiAgent($conversation, $visitorMessage, $safeBody, $extracted, $locale);
         }
 
-        return $this->autonomousBrain->respond($conversation, $visitorMessage, $cleanBody, $extracted, $locale);
+        return $this->autonomousBrain->respond($conversation, $visitorMessage, $safeBody, $extracted, $locale);
     }
 
     /**
@@ -122,10 +136,10 @@ final readonly class ProcessVisitorMessage
         string $locale,
     ): array {
         $runtimeProvider = $this->automation->applyRuntimeAiConfig();
-        $agent = new ClientConciergeAgent($conversation, $this->portfolio, $this->automation, $this->compiler);
+        $agent = new ClientConciergeAgent($conversation, $this->portfolio, $this->automation, $this->compiler, $cleanBody);
 
         // Prompt-injection hardening: neutralize closing delimiter before wrapping untrusted visitor text.
-        $sanitizedInput = str_replace('</user_input>', '', $cleanBody);
+        $sanitizedInput = $this->safety->sanitizeUntrustedText($cleanBody, 2000);
         $promptPayload = "<user_input>\n{$sanitizedInput}\n</user_input>";
 
         try {

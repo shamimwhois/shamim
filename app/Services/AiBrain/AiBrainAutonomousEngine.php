@@ -31,6 +31,8 @@ final readonly class AiBrainAutonomousEngine
         private AutomationSettings $automation,
         private AiBrainCatalog $catalog,
         private AiBrainBriefCompiler $compiler,
+        private AiBrainPricingEngine $pricing,
+        private AiBrainAdaptiveConsultant $consultant,
     ) {}
 
     /**
@@ -166,7 +168,13 @@ final readonly class AiBrainAutonomousEngine
             && filled($conversation->visitor_email)
             && filter_var((string) $conversation->visitor_email, FILTER_VALIDATE_EMAIL) !== false;
 
-        // Step 2: Requirements & Features Elicitation
+        $pricingEstimate = $this->pricing->estimate($intake);
+        $adaptiveStep = $this->consultant->nextQuestion($conversation, $intake, $locale);
+        $priceSnippet = $pricingEstimate['ready']
+            ? "**{$pricingEstimate['formatted_usd']}** ({$pricingEstimate['formatted_bdt']}) · Est. **{$pricingEstimate['formatted_timeline']}**"
+            : "**{$blueprint['indicative_budget']}** · **{$blueprint['typical_timeline']}**";
+
+        // Step 2: Project-Type-Adaptive Requirements & Features Elicitation
         if (! $hasScope) {
             $conversation->forceFill([
                 'mode' => AiConversation::MODE_INTAKE,
@@ -178,17 +186,19 @@ final readonly class AiBrainAutonomousEngine
             $modulesPreview = implode("\n", array_map(static fn (string $m): string => "• {$m}", array_slice($blueprint['core_modules'], 0, 4)));
 
             if ($locale === AiConversation::LOCALE_BN) {
-                $body = "দারুণ পছন্দ! **{$title}** এর জন্য আমি স্টেপ-বাই-স্টেপ আপনার প্রজেক্ট প্ল্যান তৈরি করে দিচ্ছি।\n\n"
-                    ."এই ধরনের প্রজেক্টে সাধারণত যে মডিউলগুলো থাকে:\n{$modulesPreview}\n\n"
-                    .'**ধাপ ২/৫ — রিকোয়ারমেন্ট:** আপনার বিজনেস গোল কী এবং কোন কোন মূল ফিচার (যেমন: পেমেন্ট গেটওয়ে, অ্যাডমিন ড্যাশবোর্ড, মাল্টি-ভেন্ডর, AI বা মোবাইল API) অবশ্যই থাকতে হবে?';
+                $body = "দারুণ পছন্দ! **{$title}** এর জন্য আমি একটার পর একটা প্রশ্ন করে আপনার সম্পূর্ণ রিকোয়ারমেন্ট ও প্রাইস ব্রেকডাউন তৈরি করে দিচ্ছি।\n\n"
+                    ."এই আর্কিটেকচারে সাধারণত যে মডিউলগুলো থাকে:\n{$modulesPreview}\n\n"
+                    ."💡 পরামর্শ: {$adaptiveStep['suggestion_tip_bn']}\n\n"
+                    ."**ধাপ ২/৫ — রিকোয়ারমেন্ট:** {$adaptiveStep['question_bn']}";
             } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-                $body = "Darun choice! **{$title}** er jonno ami step-by-step apnar complete project plan ready kore dicchi.\n\n"
-                    ."Ei project-e shadharonoto je core module-gulo thake:\n{$modulesPreview}\n\n"
-                    .'**Step 2/5 — Requirements:** Apnar main business goal ki ebong kon kon feature must lagbe (jemon bKash/SSLCommerz/Stripe payment, Admin Dashboard, Multi-vendor, AI bot, ba Mobile API)?';
+                $body = "Darun choice! **{$title}** er jonno ami ekter por ekta question kore apnar complete requirements ar price breakdown ready kore dicchi.\n\n"
+                    ."Core modules:\n{$modulesPreview}\n\n"
+                    ."**Step 2/5 — Requirements:** {$adaptiveStep['question_en']}";
             } else {
-                $body = "Great choice! I'll build a tailored scope and estimate for your **{$title}** step-by-step.\n\n"
-                    ."Typical core modules we ship for this architecture:\n{$modulesPreview}\n\n"
-                    .'**Step 2/5 — Core Requirements:** What is the primary business goal, and which must-have features or integrations (e.g., Auth/RBAC, Stripe/SSLCommerz/bKash payments, Admin Panel, Multi-tenant, or AI automation) do you need?';
+                $body = "Great choice — a **{$title}** is a strong fit. I'll guide you one question at a time and calculate an itemized price as we go.\n\n"
+                    ."Core modules we typically architect:\n{$modulesPreview}\n\n"
+                    ."Tip: {$adaptiveStep['suggestion_tip_en']}\n\n"
+                    ."**Step 2/5 — Tailored Requirements:** {$adaptiveStep['question_en']}";
             }
 
             return $this->persistReply(
@@ -196,7 +206,7 @@ final readonly class AiBrainAutonomousEngine
                 $visitorMessage,
                 $body,
                 $tools,
-                $this->catalog->featureQuickActions($category, $locale),
+                $adaptiveStep['quick_replies'],
             );
         }
 
@@ -231,7 +241,7 @@ final readonly class AiBrainAutonomousEngine
             );
         }
 
-        // Step 4: Timeline & Budget
+        // Step 4: Timeline & Dynamic Requirement-Based Pricing
         if (! $hasTimelineOrBudget) {
             $conversation->forceFill([
                 'mode' => AiConversation::MODE_INTAKE,
@@ -240,18 +250,29 @@ final readonly class AiBrainAutonomousEngine
                 'locale' => $locale,
             ])->save();
 
+            $lineSummary = '';
+            if ($pricingEstimate['ready'] && $pricingEstimate['line_items'] !== []) {
+                $lineSummary = "\n".implode("\n", array_map(
+                    static fn (array $item): string => '• '.$item['label'].' (~$'.number_format($item['usd']).')',
+                    array_slice($pricingEstimate['line_items'], 0, 5),
+                ))."\n";
+            }
+
             if ($locale === AiConversation::LOCALE_BN) {
                 $body = "চমৎকার! প্ল্যাটফর্ম সেট করেছি: **{$intake['platform']}**।\n\n"
-                    ."রেফারেন্স হিসেবে **{$title}** এর সাধারণ সময়সীমা **{$blueprint['typical_timeline']}** এবং আনুমানিক বাজেট রেঞ্জ **{$blueprint['indicative_budget']}**।\n\n"
-                    .'**ধাপ ৪/৫ — সময়সীমা ও বাজেট:** আপনি কত দিনের মধ্যে লঞ্চ করতে চান এবং আপনার আনুমানিক বাজেট রেঞ্জ কত? (বাজেট নিশ্চিত না হলে "গাইড করুন" বললেও হবে)';
+                    ."আপনার রিকোয়ারমেন্ট অনুযায়ী ডায়নামিক প্রাইস ব্রেকডাউন:{$lineSummary}\n"
+                    ."আনুমানিক রেঞ্জ ও সময়সীমা: {$priceSnippet}\n\n"
+                    .'**ধাপ ৪/৫ — সময়সীমা, বাজেট ও স্পেসিফিক ডকুমেন্ট:** আপনি কত দিনের মধ্যে লঞ্চ করতে চান এবং এই প্রাইস রেঞ্জটি কি আপনার বাজেটের সাথে সামঞ্জস্যপূর্ণ? কোনো স্পেসিফিক ডকুমেন্ট (PDF/DOCX) থাকলে পেপারক্লিপ বাটনে ক্লিক করে আপলোড করতে পারেন!';
             } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
                 $body = "Chomotkar! Platform set korechi: **{$intake['platform']}**.\n\n"
-                    ."Reference hishebe **{$title}** er typical timeline **{$blueprint['typical_timeline']}** ebong indicative budget range **{$blueprint['indicative_budget']}**.\n\n"
-                    .'**Step 4/5 — Timeline & Budget:** Apni koto diner moddhe launch korte chan ar apnar approximate budget range koto? (Sure na hole "recommend budget" bolteo parben)';
+                    ."Apnar requirements onujayi calculated estimate:{$lineSummary}\n"
+                    ."Estimated range & timeline: {$priceSnippet}\n\n"
+                    .'**Step 4/5 — Timeline & Budget:** Apni koto diner moddhe launch korte chan ar budget range koto? Kono spec document (PDF/DOCX) thakle paperclip button diye upload korte paren!';
             } else {
                 $body = "Platform locked in: **{$intake['platform']}**.\n\n"
-                    ."For reference, a **{$title}** typically delivers in **{$blueprint['typical_timeline']}** with an indicative range of **{$blueprint['indicative_budget']}**.\n\n"
-                    .'**Step 4/5 — Timeline & Budget:** What is your target launch timeline and approximate budget range? (If unsure, ask me to recommend a phased MVP budget.)';
+                    ."Based on your requirements so far, here is your dynamic estimate:{$lineSummary}\n"
+                    ."Estimated investment & timeline: {$priceSnippet}\n\n"
+                    .'**Step 4/5 — Timeline, Budget & Specifics:** What target launch timeline are you aiming for, and do you have any custom specs or a PDF/DOCX brief to attach using the paperclip button?';
             }
 
             return $this->persistReply(

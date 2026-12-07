@@ -150,6 +150,22 @@ final readonly class AiBrainIntakeExtractor
             $visitorUpdates['budget_range'] = $detectedBudget;
         }
 
+        // 5b. Detect custom specifics confirmation or special workflow mentions
+        if (preg_match('/\b(no\s+extra\s+specifics|that\'?s\s+all|nothing\s+extra|no\s+specific|standard\s+is\s+fine|show\s+(my\s+)?price|estimate\s+now)\b|না,?\s*এগুলোই|আর\s+কিছু\s+নাই|প্রাইস\s+বলুন/iu', $clean) === 1) {
+            $intake['specifics_confirmed'] = true;
+        } elseif (
+            preg_match('/\b(custom\s+workflow|compliance|gdpr|hipaa|sso|erp\s+sync|courier|steadfast|pathao|redx|multi[\s-]?currency|custom\s+report|specific\s+requirement|reference\s+site|figma|wireframe)\b|কাস্টম|স্পেসিফিক|কুরিয়ার|রেফারেন্স/iu', $clean) === 1
+        ) {
+            $existingSpec = trim((string) ($intake['custom_specifics'] ?? ''));
+            $intake['custom_specifics'] = mb_substr($existingSpec !== '' ? $existingSpec.' | '.$clean : $clean, 0, 800);
+            $intake['specifics_confirmed'] = true;
+        }
+
+        // 5c. Detect expected scale hints
+        if (preg_match('/(\d[\d,.]*\s*[kKmM]?\s*(?:users?|customers?|orders?|vendors?|req|requests?|traffic)|\b(?:enterprise|high[\s-]?traffic|startup\s+mvp|small\s+team|million)\b)/iu', $clean, $scaleMatch) === 1) {
+            $intake['expected_scale'] = mb_substr(trim($scaleMatch[1]), 0, 80);
+        }
+
         // 6. Extract Contact Information (Email, Phone/WhatsApp, Name, Company)
         if (preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $clean, $emailMatch) === 1) {
             $email = strtolower(trim($emailMatch[0]));

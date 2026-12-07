@@ -18,6 +18,7 @@ final readonly class AiBrainBriefCompiler
 {
     public function __construct(
         private AiBrainCatalog $catalog,
+        private AiBrainPricingEngine $pricing,
     ) {}
 
     /**
@@ -51,6 +52,8 @@ final readonly class AiBrainBriefCompiler
             }
         }
 
+        $pricingEstimate = $this->pricing->estimate($intake);
+
         $intake['project_category'] = $blueprint['key'];
         $intake['project_title'] = filled($intake['project_title'] ?? null)
             ? (string) $intake['project_title']
@@ -63,8 +66,11 @@ final readonly class AiBrainBriefCompiler
         $intake['estimated_phases'] = $blueprint['phases'];
         $intake['estimated_timeline'] = filled($intake['timeline'] ?? null)
             ? (string) $intake['timeline']
-            : $blueprint['typical_timeline'];
-        $intake['estimated_range'] = $blueprint['indicative_budget'];
+            : ($pricingEstimate['ready'] ? $pricingEstimate['formatted_timeline'] : $blueprint['typical_timeline']);
+        $intake['estimated_range'] = $pricingEstimate['ready']
+            ? "{$pricingEstimate['formatted_usd']} ({$pricingEstimate['formatted_bdt']})"
+            : $blueprint['indicative_budget'];
+        $intake['pricing_estimate'] = $pricingEstimate;
 
         return $intake;
     }
@@ -103,7 +109,9 @@ final readonly class AiBrainBriefCompiler
             filled($conversation->budget_range ?? $compiled['budget_range'] ?? null)
                 ? 'Budget: '.(string) ($conversation->budget_range ?? $compiled['budget_range'])
                 : null,
-            filled($compiled['estimated_range'] ?? null) ? 'Indicative Estimate: '.(string) $compiled['estimated_range'] : null,
+            filled($compiled['estimated_range'] ?? null) ? 'Calculated Requirement Estimate: '.(string) $compiled['estimated_range'] : null,
+            filled($compiled['custom_specifics'] ?? null) ? 'Client Specifics: '.(string) $compiled['custom_specifics'] : null,
+            filled($compiled['document_summary'] ?? null) ? 'Uploaded Docs Summary: '.mb_strimwidth((string) $compiled['document_summary'], 0, 400, '…') : null,
             filled($compiled['client_phone'] ?? null) ? 'Phone / WhatsApp: '.(string) $compiled['client_phone'] : null,
         ]);
 

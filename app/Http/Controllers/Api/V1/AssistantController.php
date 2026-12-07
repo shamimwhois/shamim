@@ -7,14 +7,21 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Assistant\ApproveTelegramHandoff;
 use App\Actions\Assistant\ProcessVisitorMessage;
 use App\Http\Controllers\Controller;
+use App\Models\AiAttachment;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\User;
 use App\Services\AiBrain\AiBrainBriefCompiler;
+use App\Services\AiBrain\AiBrainPricingEngine;
+use App\Services\AiBrain\AiBrainSelfLearningService;
+use App\Services\AiBrain\AiDocumentParser;
 use App\Services\AutomationSettings;
 use App\Services\PortfolioContentService;
+use App\Services\Security\SecureFileUploadGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -283,6 +290,139 @@ class AssistantController extends Controller
         ]);
     }
 
+    /**
+     * Zero-trust client documentation upload stored privately on the bot's local disk.
+     */
+    public function uploadAttachment(
+        Request $request,
+        string $publicId,
+        SecureFileUploadGuard $uploadGuard,
+        AiDocumentParser $parser,
+        ProcessVisitorMessage $action,
+    ): JsonResponse {
+        $conversation = $this->resolveAuthorizedConversation($request, $publicId);
+
+        if ($conversation->attachments()->count() >= 5) {
+            return response()->json([
+                'message' => 'Maximum 5 project documents can be attached per conversation.',
+                'errors' => ['file' => ['Upload limit reached (5 documents per conversation).']],
+            ], 422);
+        }
+
+        $request->validate([
+            'file' => ['required', 'file', 'max:5120'],
+            'note' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        $file = $request->file('file');
+        if (! $file instanceof UploadedFile) {
+            return response()->json(['message' => 'No document file uploaded.'], 422);
+        }
+
+        // Multi-layer anti-tampering binary inspection (magic bytes, polyglot, Zip-Slip, XXE, PDF JS)
+        $inspected = $uploadGuard->inspectAssistantDocument($file, 'file');
+
+        $directory = 'assistant-docs/'.$conversation->public_id;
+        $storedPath = Storage::disk('local')->putFileAs($directory, $file, $inspected['safe_storage_name']);
+        if (! is_string($storedPath)) {
+            return response()->json(['message' => 'Unable to store uploaded document safely.'], 500);
+        }
+
+        $absolutePath = Storage::disk('local')->path($storedPath);
+        $parsed = $parser->extractText(
+            $absolutePath,
+            $inspected['extension'],
+            $inspected['original_name'],
+            $inspected['width'],
+            $inspected['height'],
+        );
+
+        $isSuspiciousDoc = $parsed['risk_score'] >= 45;
+
+        $attachment = AiAttachment::query()->create([
+            'conversation_id' => $conversation->id,
+            'original_name' => $inspected['original_name'],
+            'stored_disk' => 'local',
+            'stored_path' => $storedPath,
+            'detected_mime' => $inspected['detected_mime'],
+            'extension' => $inspected['extension'],
+            'size_bytes' => $inspected['size_bytes'],
+            'sha256_hash' => $inspected['sha256'],
+            'extracted_text' => $isSuspiciousDoc ? null : ($parsed['text'] !== '' ? $parsed['text'] : null),
+            'scan_status' => $isSuspiciousDoc ? AiAttachment::SCAN_QUARANTINED : AiAttachment::SCAN_CLEAN,
+            'injection_risk_score' => $parsed['risk_score'],
+        ]);
+
+        // Store non-poisoned summary inside conversation intake for pricing & CRM brief compilation
+        if (! $isSuspiciousDoc && $parsed['text'] !== '') {
+            /** @var array<string, mixed> $intake */
+            $intake = is_array($conversation->intake_data) ? $conversation->intake_data : [];
+            $existingSummary = trim((string) ($intake['document_summary'] ?? ''));
+            $snippet = $inspected['original_name'].': '.mb_strimwidth($parsed['text'], 0, 500, '…');
+            $intake['document_summary'] = mb_substr($existingSummary !== '' ? $existingSummary."\n".$snippet : $snippet, 0, 1200);
+            $intake['specifics_confirmed'] = true;
+            $conversation->forceFill(['intake_data' => $intake])->save();
+        }
+
+        $note = is_string($request->input('note')) ? trim($request->input('note')) : '';
+        $turnPrompt = $isSuspiciousDoc
+            ? "Uploaded document: {$inspected['original_name']} (quarantined by security filter; ask visitor to describe requirements in plain text)."
+            : sprintf(
+                'Uploaded project document: %s (%s KB).%s Please review the extracted requirements, suggest any improvements, ask the next focused question, and update my estimated project price.',
+                $inspected['original_name'],
+                (string) max(1, (int) round($inspected['size_bytes'] / 1024)),
+                $note !== '' ? " Note: {$note}" : ($parsed['text'] !== '' ? ' Key excerpt: '.mb_strimwidth($parsed['text'], 0, 420, '…') : ''),
+            );
+
+        $result = $action->handle($conversation, $turnPrompt);
+        $attachment->forceFill(['message_id' => $result['visitor_message']->id])->save();
+        $conversation->refresh();
+
+        return response()->json([
+            'message' => $isSuspiciousDoc
+                ? 'Document stored in quarantine due to embedded prompt-injection text; text was not fed to the AI.'
+                : 'Document verified, scanned, and analyzed by AI Brain.',
+            'attachment' => $attachment->toPublicArray(),
+            'conversation' => $this->presentConversation($conversation),
+            'visitor_message' => $this->presentMessage($result['visitor_message']),
+            'reply_message' => $result['reply_message'] !== null ? $this->presentMessage($result['reply_message']) : null,
+            'suggested_actions' => $result['suggested_actions'],
+        ], 201);
+    }
+
+    /**
+     * Record visitor 👍/👎 reinforcement feedback on an AI Brain reply for self-learning.
+     */
+    public function submitFeedback(
+        Request $request,
+        string $publicId,
+        int $messageId,
+        AiBrainSelfLearningService $learning,
+    ): JsonResponse {
+        $conversation = $this->resolveAuthorizedConversation($request, $publicId);
+
+        $message = $conversation->messages()
+            ->whereKey($messageId)
+            ->where('sender_type', AiMessage::SENDER_AI)
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'feedback' => ['required', 'string', Rule::in([AiMessage::FEEDBACK_HELPFUL, AiMessage::FEEDBACK_UNHELPFUL])],
+            'note' => ['nullable', 'string', 'max:280'],
+        ]);
+
+        $updated = $learning->recordFeedback(
+            $message,
+            (string) $validated['feedback'],
+            isset($validated['note']) ? (string) $validated['note'] : null,
+        );
+
+        return response()->json([
+            'message' => 'Feedback recorded for AI Brain learning.',
+            'ai_message' => $this->presentMessage($updated),
+        ]);
+    }
+
     private function resolveAuthorizedConversation(Request $request, string $publicId): AiConversation
     {
         $conversation = AiConversation::query()->where('public_id', $publicId)->firstOrFail();
@@ -298,6 +438,11 @@ class AssistantController extends Controller
      */
     private function presentConversation(AiConversation $conversation): array
     {
+        /** @var array<string, mixed> $intakeData */
+        $intakeData = is_array($conversation->intake_data) ? $conversation->intake_data : [];
+        $pricingEstimate = app(AiBrainPricingEngine::class)->estimate($intakeData);
+        $attachments = $conversation->attachments()->get();
+
         return [
             'public_id' => $conversation->public_id,
             'short_ref' => $conversation->shortRef(),
@@ -305,8 +450,11 @@ class AssistantController extends Controller
             'mode' => $conversation->mode,
             'locale' => $conversation->locale,
             'intake_stage' => $conversation->intake_stage,
-            'intake_data' => $conversation->intake_data ?? [],
+            'intake_data' => $intakeData,
             'intake_progress' => $conversation->intakeProgress(),
+            'pricing_estimate' => $pricingEstimate,
+            'attachments' => $attachments->map(static fn (AiAttachment $a): array => $a->toPublicArray())->values()->all(),
+            'attachments_limit' => 5,
             'lead_score' => (int) $conversation->lead_score,
             'support_topic' => $conversation->support_topic,
             'visitor_name' => $conversation->visitor_name,
@@ -334,6 +482,7 @@ class AssistantController extends Controller
             'body' => $message->body,
             'tool_calls' => $message->tool_calls ?? [],
             'suggests_human_handoff' => $message->suggests_human_handoff,
+            'feedback' => $message->feedback,
             'created_at' => $message->created_at?->toIso8601String(),
         ];
     }

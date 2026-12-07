@@ -61,10 +61,18 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             ->middleware('throttle:public-writes')
             ->name('api.v1.assistant.conversations.store');
         Route::get('/conversations/{publicId}', [AssistantController::class, 'showConversation'])
+            ->middleware('throttle:assistant-read')
             ->name('api.v1.assistant.conversations.show');
         Route::post('/conversations/{publicId}/messages', [AssistantController::class, 'sendMessage'])
             ->middleware('throttle:public-writes')
             ->name('api.v1.assistant.messages.store');
+        Route::post('/conversations/{publicId}/messages/{messageId}/feedback', [AssistantController::class, 'submitFeedback'])
+            ->whereNumber('messageId')
+            ->middleware('throttle:public-writes')
+            ->name('api.v1.assistant.messages.feedback');
+        Route::post('/conversations/{publicId}/attachments', [AssistantController::class, 'uploadAttachment'])
+            ->middleware('throttle:assistant-upload')
+            ->name('api.v1.assistant.attachments.store');
         Route::post('/conversations/{publicId}/intake', [AssistantController::class, 'updateIntake'])
             ->middleware('throttle:public-writes')
             ->name('api.v1.assistant.intake.update');
@@ -310,6 +318,14 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                     Route::get('/conversations', [AdminAutomationController::class, 'conversations'])->name('api.v1.admin.automation.conversations.index');
                     Route::post('/conversations/{conversation:public_id}/reply', [AdminAutomationController::class, 'replyConversation'])->name('api.v1.admin.automation.conversations.reply');
                     Route::patch('/conversations/{conversation:public_id}/status', [AdminAutomationController::class, 'updateConversationStatus'])->name('api.v1.admin.automation.conversations.status');
+
+                    // Self-Learning AI Brain, Data Tuning & Private Client Document Downloads
+                    Route::get('/brain', [AdminAutomationController::class, 'brainOverview'])->name('api.v1.admin.automation.brain.index');
+                    Route::post('/brain/entries', [AdminAutomationController::class, 'storeKnowledgeEntry'])->name('api.v1.admin.automation.brain.entries.store');
+                    Route::put('/brain/entries/{entry}', [AdminAutomationController::class, 'updateKnowledgeEntry'])->name('api.v1.admin.automation.brain.entries.update');
+                    Route::delete('/brain/entries/{entry}', [AdminAutomationController::class, 'destroyKnowledgeEntry'])->name('api.v1.admin.automation.brain.entries.destroy');
+                    Route::post('/brain/train', [AdminAutomationController::class, 'trainBrain'])->name('api.v1.admin.automation.brain.train');
+                    Route::get('/attachments/{attachment:public_id}/download', [AdminAutomationController::class, 'downloadAttachment'])->name('api.v1.admin.automation.attachments.download');
                 });
             });
         });

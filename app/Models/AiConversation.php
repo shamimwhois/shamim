@@ -42,6 +42,7 @@ use Illuminate\Support\Str;
  * @property-read User|null $user
  * @property-read ContactInquiry|null $inquiry
  * @property-read Collection<int, AiMessage> $messages
+ * @property-read Collection<int, AiAttachment> $attachments
  */
 #[Fillable([
     'visitor_name',
@@ -281,5 +282,13 @@ class AiConversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(AiMessage::class, 'conversation_id')->orderBy('id');
+    }
+
+    /**
+     * @return HasMany<AiAttachment, $this>
+     */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(AiAttachment::class, 'conversation_id')->orderBy('id');
     }
 }
