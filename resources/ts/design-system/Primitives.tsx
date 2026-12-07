@@ -129,12 +129,14 @@ export function StatCard({
   value,
   sub,
   hint,
+  icon,
   tone = 'neutral',
 }: {
   label: string;
   value: React.ReactNode;
   sub?: string;
   hint?: string;
+  icon?: React.ReactNode;
   tone?: 'neutral' | 'emerald' | 'amber' | 'danger';
 }) {
   const caption = hint ?? sub;
@@ -146,10 +148,17 @@ export function StatCard({
   }[tone];
 
   return (
-    <div className="df-card p-5">
-      <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">{label}</p>
-      <p className={`mt-2 font-mono text-2xl font-bold ${valueTone}`}>{value}</p>
-      {caption && <p className="mt-1 text-xs text-[var(--text-secondary)]">{caption}</p>}
+    <div className="df-card min-w-0 overflow-hidden p-4 transition-[border-color,box-shadow] duration-150 hover:border-[var(--border-strong)] sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium text-[var(--text-muted)]">{label}</p>
+        {icon && (
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+            {icon}
+          </span>
+        )}
+      </div>
+      <p className={`mt-2 font-mono text-2xl font-bold tracking-tight tabular-nums ${valueTone}`}>{value}</p>
+      {caption && <p className="mt-1.5 text-xs leading-snug text-[var(--text-secondary)]">{caption}</p>}
     </div>
   );
 }
@@ -233,18 +242,22 @@ export function SectionHeader({
 }) {
   const Heading = as;
   return (
-    <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-      <div className="min-w-0">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="min-w-0 flex-1 basis-[min(100%,24rem)]">
         {eyebrow && (
           <p className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-xs font-medium tracking-wider uppercase text-[var(--accent)]">
             {icon && <span className="inline-flex shrink-0 text-[var(--accent)]">{icon}</span>}
             <span>{eyebrow}</span>
           </p>
         )}
-        <Heading className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">{title}</Heading>
-        {description && <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">{description}</p>}
+        <Heading className="text-balance break-words text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+          {title}
+        </Heading>
+        {description && (
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{description}</p>
+        )}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{action}</div>}
     </div>
   );
 }

@@ -188,7 +188,7 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.value)}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               active
                 ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -197,7 +197,7 @@ export function Tabs<T extends string>({
             <span>{item.label}</span>
             {typeof item.count === 'number' && (
               <span
-                className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
                   active
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'bg-[var(--bg-canvas)] text-[var(--text-muted)]'

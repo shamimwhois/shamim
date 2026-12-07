@@ -77,14 +77,14 @@ export function SplineAreaChart({
   const labelInterval = points.length > 14 ? 5 : points.length > 8 ? 2 : 1;
 
   return (
-    <div className="df-card flex min-w-0 flex-col justify-between p-5">
+    <div className="df-card flex min-w-0 flex-col justify-between overflow-hidden p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-[min(100%,14rem)]">
           <h3 className="text-sm font-bold tracking-tight text-[var(--text-primary)]">{title}</h3>
           {subtitle && <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>}
         </div>
         {activeCoord && (
-          <div className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-2.5 py-1 text-right font-mono">
+          <div className="shrink-0 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-2.5 py-1 text-right font-mono">
             <p className="text-[10px] uppercase text-[var(--text-muted)]">{activeCoord.pt.label}</p>
             <p className="text-xs font-bold tabular-nums text-[var(--accent-ink)]">
               {activeCoord.pt.formattedValue}
