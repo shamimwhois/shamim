@@ -461,4 +461,31 @@ class SiteSettings
             'sections' => $sections,
         ];
     }
+
+    /**
+     * Global public announcement / flash banner controlled from Admin Settings.
+     *
+     * @return array{enabled: bool, text: string, cta_label: string, cta_url: string, tone: string}
+     */
+    public function announcementConfig(): array
+    {
+        $enabled = $this->get('announcement.enabled') === '1';
+        $text = (string) ($this->get('announcement.text') ?? '');
+        $ctaLabel = (string) ($this->get('announcement.cta_label') ?? '');
+        $rawUrl = (string) ($this->get('announcement.cta_url') ?? '');
+        $ctaUrl = $rawUrl !== '' && self::isSafeHeroImageUrl($rawUrl) ? $rawUrl : '';
+        $tone = (string) ($this->get('announcement.tone') ?? 'accent');
+
+        if (! in_array($tone, ['accent', 'amber', 'neutral'], true)) {
+            $tone = 'accent';
+        }
+
+        return [
+            'enabled' => $enabled && trim($text) !== '',
+            'text' => $text,
+            'cta_label' => $ctaLabel,
+            'cta_url' => $ctaUrl,
+            'tone' => $tone,
+        ];
+    }
 }

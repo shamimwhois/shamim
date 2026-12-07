@@ -24,6 +24,9 @@
   --danger-ink: #b91c1c;
   --radius-card: 0.875rem;
   --radius-control: 0.625rem;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.12);
   --shadow-lift: 0 12px 32px -12px rgba(15, 23, 42, 0.18);
   --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -245,12 +248,116 @@ html[data-grid='on'] body {
   }
 }
 
+/* Real-Life Hardware-Accelerated Motion Keyframes */
+@keyframes df-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes df-modal-in {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes df-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes df-toast-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes df-fade-slide {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes df-signal-dash {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes df-pulse-ring {
+  0% { transform: scale(0.9); opacity: 0.75; }
+  75%, 100% { transform: scale(2.2); opacity: 0; }
+}
+
+@keyframes df-chart-draw {
+  from { stroke-dashoffset: 1200; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes df-bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.df-backdrop-in {
+  animation: df-backdrop-in 160ms var(--ease-out) both;
+}
+
+.df-modal-in {
+  animation: df-modal-in 210ms var(--ease-out) both;
+}
+
+.df-drawer-in {
+  animation: df-drawer-in 280ms var(--ease-drawer) both;
+}
+
+.df-toast-in {
+  animation: df-toast-in 200ms var(--ease-out) both;
+}
+
+.df-fade-slide {
+  animation: df-fade-slide 220ms var(--ease-out) both;
+}
+
+.df-signal-flow {
+  stroke-dasharray: 5 4;
+  animation: df-signal-dash 1.2s linear infinite;
+}
+
+.df-pulse-ring {
+  animation: df-pulse-ring 2.2s var(--ease-out) infinite;
+}
+
+.df-chart-line {
+  stroke-dasharray: 1200;
+  animation: df-chart-draw 950ms var(--ease-out) both;
+}
+
+.df-bar-grow {
+  transform-origin: left center;
+  animation: df-bar-grow 700ms var(--ease-out) both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Reduced-Motion Respect */
 @media (prefers-reduced-motion: reduce) {
   .blueprint-stack,
   .blueprint-layer,
-  .df-card-hover {
+  .df-card-hover,
+  .df-backdrop-in,
+  .df-modal-in,
+  .df-drawer-in,
+  .df-toast-in,
+  .df-fade-slide,
+  .df-signal-flow,
+  .df-pulse-ring,
+  .df-chart-line,
+  .df-bar-grow {
     transition: none !important;
+    animation: none !important;
     transform: none !important;
   }
 }
@@ -337,6 +444,7 @@ html[data-grid='on'] body {
 
 .df-prose .df-code-wrap {
   margin: 1.5rem 0;
+  max-width: 100%;
   border-radius: 0.75rem;
   overflow: hidden;
   border: 1px solid #1f2937;

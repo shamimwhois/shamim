@@ -234,7 +234,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           <div
             key={toast.id}
             role="status"
-            className="df-card flex items-center justify-between gap-2.5 px-4 py-3 text-sm font-medium shadow-lg"
+            className="df-card df-toast-in flex items-center justify-between gap-2.5 px-4 py-3 text-sm font-medium shadow-lg"
             style={{
               borderColor:
                 toast.kind === 'error'

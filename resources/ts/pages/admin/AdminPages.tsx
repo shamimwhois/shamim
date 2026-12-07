@@ -11,10 +11,12 @@ import {
   Globe,
   Lock,
   Mail,
+  Megaphone,
   Palette,
   Receipt,
   RefreshCcw,
   Save,
+  Server,
   Settings,
   ShieldCheck,
   Trash2,
@@ -47,6 +49,7 @@ import { PermissionRulesPanel } from '@/features/workspace/PermissionRulesPanel'
 import { AuditLogPanel } from '@/components/workspace/AuditLogPanel';
 import { OrderDetailDrawer } from '@/components/workspace/OrderDetailDrawer';
 import { WebsiteBuilderPanel } from '@/components/workspace/WebsiteBuilderPanel';
+import { AnnouncementBannerPanel, SystemDiagnosticsPanel } from '@/components/workspace/SystemUtilitiesPanels';
 import { PaymentGatewayIcon } from '@/components/icon/Icons';
 import type {
   AccountRole,
@@ -246,8 +249,8 @@ export function AdminUsersPage() {
             <EmptyState title="No matching accounts" description="Adjust your search term or role filter." />
           ) : (
             <>
-              <div className="df-card overflow-x-auto">
-                <table className="w-full text-left text-sm">
+              <div className="df-card w-full max-w-full overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-sm">
                   <thead>
                     <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-mono text-xs uppercase text-[var(--text-muted)]">
                       <th className="px-4 py-3">User</th>
@@ -1159,7 +1162,7 @@ export function AdminInquiriesPage() {
   );
 }
 
-type SettingsSectionId = 'builder' | 'brand' | 'cv' | 'commerce';
+type SettingsSectionId = 'builder' | 'announcement' | 'brand' | 'cv' | 'commerce' | 'diagnostics';
 
 const SETTINGS_NAV_GROUPS: Array<{
   category: string;
@@ -1178,6 +1181,12 @@ const SETTINGS_NAV_GROUPS: Array<{
         title: 'Website & Theme Builder',
         subtitle: '4 layouts · 6 color themes · sections',
         icon: Palette,
+      },
+      {
+        id: 'announcement',
+        title: 'Announcement Banner',
+        subtitle: 'Public top bar message & CTA',
+        icon: Megaphone,
       },
     ],
   },
@@ -1199,13 +1208,19 @@ const SETTINGS_NAV_GROUPS: Array<{
     ],
   },
   {
-    category: 'Commerce & Billing',
+    category: 'Commerce & Operations',
     items: [
       {
         id: 'commerce',
         title: 'Invoices & Tax Profile',
         subtitle: 'Currency, VAT bps & legal footer',
         icon: Receipt,
+      },
+      {
+        id: 'diagnostics',
+        title: 'Cron, Cache & Diagnostics',
+        subtitle: 'Scheduler commands & health',
+        icon: Server,
       },
     ],
   },
@@ -1217,7 +1232,9 @@ export function AdminSettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('section') as SettingsSectionId | null;
   const activeSection: SettingsSectionId =
-    rawTab && ['builder', 'brand', 'cv', 'commerce'].includes(rawTab) ? rawTab : 'builder';
+    rawTab && ['builder', 'announcement', 'brand', 'cv', 'commerce', 'diagnostics'].includes(rawTab)
+      ? rawTab
+      : 'builder';
 
   const setActiveSection = (id: SettingsSectionId) => {
     setSearchParams({ section: id }, { replace: true });
@@ -1355,7 +1372,7 @@ export function AdminSettingsPage() {
       </div>
 
       {/* Responsive < lg Horizontal Pill Rail */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden" role="tablist" aria-label="Settings sections">
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 lg:hidden" role="tablist" aria-label="Settings sections">
         {allNavItems.map((item) => {
           const Icon = item.icon;
           const active = activeSection === item.id;
@@ -1434,6 +1451,18 @@ export function AdminSettingsPage() {
               }}
             />
           )}
+
+          {activeSection === 'announcement' && (
+            <AnnouncementBannerPanel
+              initial={form.announcement}
+              onSaved={async (saved) => {
+                setForm((prev) => (prev ? { ...prev, announcement: saved } : prev));
+                await refreshBootstrap();
+              }}
+            />
+          )}
+
+          {activeSection === 'diagnostics' && <SystemDiagnosticsPanel />}
 
           {activeSection === 'cv' && (
             <div className="space-y-6">

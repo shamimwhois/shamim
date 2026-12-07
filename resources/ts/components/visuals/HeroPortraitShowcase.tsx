@@ -1,5 +1,6 @@
 import { ShieldCheck, Sparkles, Terminal } from 'lucide-react';
 import { BrandIcon } from '@/components/icon/Icons';
+import { LivePulseDot } from '@/components/visuals/MotionPrimitives';
 import { Badge } from '@/design-system';
 
 export function HeroPortraitShowcase({
@@ -23,7 +24,7 @@ export function HeroPortraitShowcase({
       {/* Top Blueprint Telemetry Bar */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 font-mono text-[10.5px]">
         <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
+          <LivePulseDot />
           SHAMIM.ARCH · VISUAL IDENTITY
         </span>
         <Badge tone="emerald" className="shrink-0 whitespace-nowrap">PHP {phpVersion} · Laravel 13</Badge>

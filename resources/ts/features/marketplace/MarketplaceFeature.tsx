@@ -21,7 +21,7 @@ import type { OrderRecord, PaginationMeta, Product, ProductCategory, PublicGatew
 
 function ProductCard({ product }: { product: Product }) {
   return (
-    <Link to={`/marketplace/${product.slug}`} className="df-card df-card-hover flex flex-col p-6">
+    <Link to={`/marketplace/${product.slug}`} className="df-card df-card-hover flex min-w-0 flex-col p-6">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Badge tone={product.is_free ? 'emerald' : 'neutral'}>{product.category?.name ?? 'Package'}</Badge>
         <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{product.formatted_price}</span>
@@ -235,19 +235,19 @@ export function ProductDetailPage() {
       />
 
       <div className="grid gap-8 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-8">
-          <div className="df-card p-6 sm:p-8">
+        <div className="min-w-0 space-y-6 lg:col-span-8">
+          <div className="df-card min-w-0 p-6 sm:p-8">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {product.category && <Badge tone="emerald">{product.category.name}</Badge>}
               <Badge>v{product.version}</Badge>
               <Badge>{product.license_label}</Badge>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight text-[var(--text-primary)]">{product.name}</h1>
+            <h1 className="break-words text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">{product.name}</h1>
             <p className="mt-2 text-base text-[var(--text-secondary)]">{product.tagline}</p>
 
             {safeComposerPackage && (
-              <div className="mt-5 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 pl-3.5">
-                <code className="truncate font-mono text-xs text-[var(--text-primary)]">
+              <div className="mt-5 flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 pl-3.5">
+                <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-primary)]">
                   composer require {safeComposerPackage}
                 </code>
                 <CopyButton text={`composer require ${safeComposerPackage}`} />
@@ -322,7 +322,7 @@ export function ProductDetailPage() {
           )}
         </div>
 
-        <aside className="lg:col-span-4">
+        <aside className="min-w-0 lg:col-span-4">
           <div className="df-card sticky top-24 space-y-5 p-6">
             <div className="flex items-baseline justify-between border-b border-[var(--border-hairline)] pb-4">
               <div>

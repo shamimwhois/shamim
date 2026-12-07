@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { BrandIcon, resolveTechBrandKey } from '@/components/icon/Icons';
+import { LivePulseDot } from '@/components/visuals/MotionPrimitives';
 import { Badge, Button, SectionHeader } from '@/design-system';
 import type { PortfolioPayload } from '@/types/api';
 
@@ -283,7 +284,7 @@ function MonitorWireframe({ system, tab }: { system: SystemNode; tab: MonitorTab
             Edge entry · typed schema · zero-FOUC boundary
           </text>
 
-          <path d="M 158 32 L 158 44" stroke={system.color} strokeWidth="1.5" strokeDasharray="3 2" />
+          <path d="M 158 32 L 158 44" stroke={system.color} strokeWidth="1.6" className="df-signal-flow" />
           <polygon points="154,42 162,42 158,47" fill={system.color} />
 
           <rect x="14" y="48" width="288" height="32" rx="7" fill="var(--bg-surface)" stroke="var(--border-strong)" strokeWidth="1.2" />
@@ -295,7 +296,7 @@ function MonitorWireframe({ system, tab }: { system: SystemNode; tab: MonitorTab
             Domain Actions · RBAC policies · strict PHPStan Lv7
           </text>
 
-          <path d="M 158 80 L 158 92" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="3 2" />
+          <path d="M 158 80 L 158 92" stroke="var(--accent)" strokeWidth="1.6" className="df-signal-flow" />
           <polygon points="154,90 162,90 158,95" fill="var(--accent)" />
 
           <rect x="0" y="96" width="152" height="40" rx="7" fill="var(--bg-surface)" stroke="var(--border-strong)" strokeWidth="1.2" />
@@ -346,11 +347,12 @@ function MonitorWireframe({ system, tab }: { system: SystemNode; tab: MonitorTab
               {i < 3 && (
                 <>
                   <path
-                    d={`M ${x + 74} 82 C ${x + 80} 82, ${x + 80} 82, ${x + 86} 82`}
+                    d={`M ${x + 74} 82 L ${x + 86} 82`}
                     stroke={system.color}
                     strokeWidth="2"
+                    className="df-signal-flow"
                   />
-                  <circle cx={x + 80} cy="82" r="2.5" fill={system.color} />
+                  <circle cx={x + 80} cy="82" r="2.6" fill={system.color} />
                 </>
               )}
             </g>
@@ -381,7 +383,16 @@ function MonitorWireframe({ system, tab }: { system: SystemNode; tab: MonitorTab
               {row.tag}
             </text>
             <rect x="0" y="18" width="324" height="7" rx="3.5" fill="var(--border-hairline)" />
-            <rect x="0" y="18" width={Math.round((324 * row.pct) / 100)} height="7" rx="3.5" fill={system.color} />
+            <rect
+              x="0"
+              y="18"
+              width={Math.round((324 * row.pct) / 100)}
+              height="7"
+              rx="3.5"
+              fill={system.color}
+              className="df-bar-grow"
+              style={{ animationDelay: `${idx * 90}ms` }}
+            />
           </g>
         ))}
       </svg>
@@ -565,6 +576,7 @@ export function ArchitecturePatchBay({
     <section id="patch-bay" className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Interactive Architecture Mindmap & Signal Patch-Bay"
+        icon={<Workflow className="h-3.5 w-3.5" />}
         title="Trace Every Capability to Shipped Production Systems"
         description="Click any engineering capability or production system node to trace live signal wiring, inspect architectural layers, and preview real implementation invariants."
         action={
@@ -594,35 +606,51 @@ export function ArchitecturePatchBay({
         ref={stageRef}
         className="relative hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75 p-5 shadow-[var(--shadow-card)] xl:block"
       >
-        {/* Dynamic Precision SVG Cable Overlay */}
+        {/* Dynamic Precision SVG Cable Overlay with Real Traveling Signal Pulses */}
         <svg
           width={svgSize.width}
           height={svgSize.height}
           className="pointer-events-none absolute inset-0 z-10"
           aria-hidden="true"
         >
-          {cables.map((cable) => (
-            <g key={cable.id}>
-              {cable.active && (
+          {cables.map((cable, idx) => {
+            const pathDomId = `pb-path-${cable.id}`;
+            return (
+              <g key={cable.id}>
+                {cable.active && (
+                  <path
+                    d={cable.d}
+                    fill="none"
+                    stroke={cable.color}
+                    strokeWidth="6"
+                    strokeOpacity="0.16"
+                    strokeLinecap="round"
+                  />
+                )}
                 <path
+                  id={pathDomId}
                   d={cable.d}
                   fill="none"
                   stroke={cable.color}
-                  strokeWidth="6"
-                  strokeOpacity="0.16"
+                  strokeWidth={cable.active ? '2.4' : '1.4'}
+                  strokeOpacity={cable.active ? '0.92' : '0.2'}
                   strokeLinecap="round"
                 />
-              )}
-              <path
-                d={cable.d}
-                fill="none"
-                stroke={cable.color}
-                strokeWidth={cable.active ? '2.4' : '1.4'}
-                strokeOpacity={cable.active ? '0.92' : '0.2'}
-                strokeLinecap="round"
-              />
-            </g>
-          ))}
+                {cable.active && (
+                  <circle r="3.4" fill={cable.color} fillOpacity="0.95">
+                    <animateMotion
+                      dur={`${1.9 + (idx % 4) * 0.25}s`}
+                      begin={`${(idx % 3) * 0.35}s`}
+                      repeatCount="indefinite"
+                      rotate="auto"
+                    >
+                      <mpath href={`#${pathDomId}`} />
+                    </animateMotion>
+                  </circle>
+                )}
+              </g>
+            );
+          })}
         </svg>
 
         <div className="relative z-20 grid grid-cols-12 items-center gap-7">
@@ -631,7 +659,7 @@ export function ArchitecturePatchBay({
             <div className="df-card overflow-hidden border-[var(--border-strong)] p-4">
               <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                 <span className="inline-flex items-center gap-1.5 text-[var(--accent)]">
-                  <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                  <LivePulseDot />
                   SRC 00 · ALWAYS ON
                 </span>
                 <span>UTC+6</span>
@@ -834,7 +862,7 @@ export function ArchitecturePatchBay({
               </div>
 
               {/* Live SVG / Spec Monitor Screen */}
-              <div className="mt-3">
+              <div key={`${activeSystem.id}-${monitorTab}`} className="df-fade-slide mt-3">
                 <MonitorWireframe system={activeSystem} tab={monitorTab} />
               </div>
 

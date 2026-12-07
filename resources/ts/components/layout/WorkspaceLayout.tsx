@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  BarChart3,
+  Bell,
   BrainCircuit,
   Command,
   CreditCard,
   FileText,
   FolderTree,
+  Image as ImageIcon,
   Inbox,
   KeyRound,
   Layers,
@@ -56,6 +59,8 @@ const ROUTE_LABELS: Record<string, string> = {
   '/admin/automation': 'AI Brain, Telegram & MCP',
   '/admin/users': 'Users, RBAC & Audit Logs',
   '/admin/orders': 'Orders & Refunds',
+  '/admin/reports': 'Revenue Reports',
+  '/admin/media': 'Media Gallery',
   '/admin/payments': 'Payment Gateways',
   '/admin/inquiries': 'Hire Inquiries',
   '/admin/settings': 'Website Builder & Settings',
@@ -65,6 +70,7 @@ const ROUTE_LABELS: Record<string, string> = {
 export function WorkspaceLayout() {
   const { user, site, theme, toggleTheme, hasPermission, hasAnyPermission, logout } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [badges, setBadges] = useState<WorkspaceBadges>({});
   const navigate = useNavigate();
@@ -159,7 +165,7 @@ export function WorkspaceLayout() {
       to: '/seller/products',
       label: hasAnyPermission('product:manage-any', 'product:review') ? 'Packages & Review' : 'My Packages',
       icon: Package,
-      badgeCount: badges.pending_review_products,
+      badgeCount: badges.pending_review_products ?? badges.pending_reviews,
     });
   }
   if (hasPermission('sale:view-any')) {
@@ -168,6 +174,11 @@ export function WorkspaceLayout() {
       label: 'Orders & Refunds',
       icon: Receipt,
       badgeCount: badges.pending_manual_orders,
+    });
+    commerceItems.push({
+      to: '/admin/reports',
+      label: 'Revenue Reports',
+      icon: BarChart3,
     });
   }
   if (hasPermission('payment:configure')) {
@@ -180,6 +191,7 @@ export function WorkspaceLayout() {
   const governanceItems: NavGroup['items'] = [];
   if (hasPermission('settings:manage')) {
     governanceItems.push({ to: '/admin/portfolio', label: 'Portfolio & SEO CMS', icon: Layers });
+    governanceItems.push({ to: '/admin/media', label: 'Media Gallery', icon: ImageIcon });
     governanceItems.push({
       to: '/admin/automation',
       label: 'AI Brain & Telegram',
@@ -317,6 +329,41 @@ export function WorkspaceLayout() {
     </div>
   );
 
+  const notificationItems = [
+    {
+      label: 'Manual transfers awaiting verification',
+      count: badges.pending_manual_orders ?? 0,
+      to: '/admin/orders?status=processing',
+      visible: hasPermission('sale:view-any'),
+    },
+    {
+      label: 'Active AI Brain / Telegram handoffs',
+      count: badges.active_handoffs ?? 0,
+      to: '/admin/automation',
+      visible: hasPermission('settings:manage'),
+    },
+    {
+      label: 'Unread hiring & project inquiries',
+      count: badges.unread_inquiries ?? 0,
+      to: '/admin/inquiries',
+      visible: hasPermission('inquiry:manage'),
+    },
+    {
+      label: 'Packages awaiting publication review',
+      count: badges.pending_review_products ?? badges.pending_reviews ?? 0,
+      to: '/seller/products?scope=review',
+      visible: hasAnyPermission('product:manage-any', 'product:review'),
+    },
+    {
+      label: 'Reader comments pending moderation',
+      count: badges.pending_comments ?? 0,
+      to: '/dashboard/comments',
+      visible: hasPermission('comment:moderate'),
+    },
+  ].filter((n) => n.visible && n.count > 0);
+
+  const totalNotifications = notificationItems.reduce((sum, item) => sum + item.count, 0);
+
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)]">
       {/* Desktop Sidebar */}
@@ -327,39 +374,104 @@ export function WorkspaceLayout() {
       {/* Mobile Drawer */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Workspace navigation">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
+          <div className="df-backdrop-in fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
           <aside className="relative z-10 w-68 max-w-[82vw] bg-[var(--bg-surface)] shadow-xl">
             {sidebarContent}
           </aside>
         </div>
       )}
 
+      {/* Slide-Over Notification & Action Queue Drawer */}
+      {notificationsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Action notifications"
+        >
+          <div className="df-backdrop-in fixed inset-0 bg-black/45 backdrop-blur-[1px]" onClick={() => setNotificationsOpen(false)} />
+          <aside className="df-drawer-in relative z-10 flex h-full w-full max-w-sm flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-[var(--accent)]" />
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">Action Queue &amp; Alerts</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen(false)}
+                aria-label="Close notifications"
+                className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+              {notificationItems.length === 0 ? (
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-6 text-center">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">All queues clear</p>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    No pending transfers, comments, handoffs, or unread inquiries right now.
+                  </p>
+                </div>
+              ) : (
+                notificationItems.map((item) => (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setNotificationsOpen(false)}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-xs transition-colors hover:border-[var(--accent)]"
+                  >
+                    <span className="font-medium text-[var(--text-primary)]">{item.label}</span>
+                    <Badge tone="amber" className="shrink-0">{item.count}</Badge>
+                  </Link>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Workspace Main */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open workspace menu"
               aria-expanded={sidebarOpen}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] lg:hidden"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] lg:hidden"
             >
               <Menu className="h-4 w-4" /> Menu
             </button>
-            <Breadcrumbs items={breadcrumbs} className="truncate" />
+            <Breadcrumbs items={breadcrumbs} className="min-w-0 flex-1" />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Open quick navigation (Ctrl+K)"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            <Command className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Quick Jump</span>
-            <kbd className="rounded bg-[var(--bg-subtle)] px-1 text-[10px]">K</kbd>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              aria-label={`Open notifications (${totalNotifications} pending)`}
+              className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {totalNotifications > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[9.5px] font-bold text-[var(--accent-fg)]">
+                  {totalNotifications > 99 ? '99+' : totalNotifications}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open quick navigation (Ctrl+K)"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <Command className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Quick Jump</span>
+              <kbd className="rounded bg-[var(--bg-subtle)] px-1 text-[10px]">K</kbd>
+            </button>
+          </div>
         </header>
 
         <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">

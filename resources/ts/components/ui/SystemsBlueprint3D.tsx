@@ -102,7 +102,10 @@ export function SystemsBlueprint3D({ phpVersion = '8.5' }: { phpVersion?: string
       </div>
 
       {/* Live Selected Layer Invariant Inspector */}
-      <div className="mt-4 rounded-[var(--radius-control)] border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2.5 font-mono text-[11px]">
+      <div
+        key={activeLayer.id}
+        className="df-fade-slide mt-4 rounded-[var(--radius-control)] border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2.5 font-mono text-[11px]"
+      >
         <div className="flex items-center justify-between gap-2">
           <span className="font-bold text-[var(--accent-ink)]">{activeLayer.tier}</span>
           <span className="text-[10px] text-[var(--text-muted)]">Click layers to inspect</span>

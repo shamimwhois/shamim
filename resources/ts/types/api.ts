@@ -81,6 +81,14 @@ export interface SiteAppearanceConfig {
   sections: SiteAppearanceSections;
 }
 
+export interface SiteAnnouncementConfig {
+  enabled: boolean;
+  text: string;
+  cta_label: string;
+  cta_url: string;
+  tone: 'accent' | 'amber' | 'neutral';
+}
+
 export interface SiteConfig {
   brand_name: string;
   brand_mark: string;
@@ -94,6 +102,7 @@ export interface SiteConfig {
   links: Record<string, SocialLink>;
   php_version: string;
   appearance?: SiteAppearanceConfig;
+  announcement?: SiteAnnouncementConfig;
 }
 
 export interface BootstrapPayload {
@@ -566,14 +575,136 @@ export interface AdminSettingsPayload {
   tax_id: string;
   invoice_footer: string;
   appearance: SiteAppearanceConfig;
+  announcement: SiteAnnouncementConfig;
 }
 
 export interface WorkspaceBadges {
   pending_comments?: number;
+  pending_reviews?: number;
   pending_review_products?: number;
   pending_manual_orders?: number;
   unread_inquiries?: number;
   active_handoffs?: number;
+}
+
+export interface DailyTelemetryPoint {
+  date: string;
+  label: string;
+  orders: number;
+  paid_orders: number;
+  revenue_cents: number;
+}
+
+export interface PlatformPostureAlert {
+  code: string;
+  severity: 'warning' | 'info' | 'success';
+  title: string;
+  detail: string;
+  action_to: string;
+  action_label: string;
+}
+
+export interface PlatformAnalyticsPayload {
+  daily_30d: DailyTelemetryPoint[];
+  order_pipeline: {
+    pending: number;
+    processing: number;
+    paid: number;
+    cancelled_or_refunded: number;
+  };
+  financial_by_currency: Array<{
+    currency: string;
+    order_count: number;
+    paid_cents: number;
+    formatted_paid: string;
+    pending_cents: number;
+    formatted_pending: string;
+  }>;
+  this_month: {
+    revenue_cents: number;
+    formatted_revenue: string;
+    paid_orders: number;
+    new_users: number;
+    inquiries: number;
+    published_posts: number;
+  };
+  posture_alerts: PlatformPostureAlert[];
+}
+
+export interface RevenueReportPayload {
+  summary: {
+    currency: string;
+    total_revenue_12m_cents: number;
+    formatted_total_revenue_12m: string;
+    total_paid_orders_12m: number;
+    total_orders_12m: number;
+    formatted_avg_order: string;
+  };
+  monthly: Array<{
+    month: string;
+    label: string;
+    short_label: string;
+    orders: number;
+    paid_orders: number;
+    revenue_cents: number;
+    formatted_revenue: string;
+  }>;
+  by_gateway: Array<{
+    driver: string;
+    paid_count: number;
+    revenue_cents: number;
+    formatted_revenue: string;
+  }>;
+  top_packages: Array<{
+    product_name: string;
+    sales_count: number;
+    gross_cents: number;
+    formatted_gross: string;
+  }>;
+  selected_month: string;
+  drilldown_orders: Array<{
+    id: number;
+    order_number: string;
+    billing_name: string;
+    billing_email: string;
+    status: string;
+    status_label: string;
+    formatted_total: string;
+    created_at: string | null;
+  }>;
+}
+
+export interface MediaAssetItem {
+  id: string;
+  name: string;
+  url: string;
+  source: 'uploaded' | 'builtin';
+  size_bytes: number;
+  width: number | null;
+  height: number | null;
+  mime: string;
+  deletable: boolean;
+  updated_at: string;
+}
+
+export interface SystemDiagnosticsPayload {
+  runtime: {
+    php_version: string;
+    laravel_version: string;
+    environment: string;
+    app_debug: boolean;
+    timezone: string;
+    database_driver: string;
+    cache_store: string;
+    queue_connection: string;
+    session_driver: string;
+    storage_writable: boolean;
+    cache_version: number;
+  };
+  cron_jobs: {
+    hosting: Array<{ label: string; schedule: string; command: string }>;
+    webhooks: Array<{ label: string; url: string }>;
+  };
 }
 
 export interface WorkspaceAuditItem {
@@ -637,6 +768,7 @@ export interface WorkspaceOverviewPayload {
       laravel_version: string;
     };
     recent_audit?: WorkspaceAuditItem[];
+    analytics?: PlatformAnalyticsPayload;
   } | null;
 }
 

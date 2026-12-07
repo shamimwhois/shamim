@@ -11,6 +11,7 @@ use App\Support\ContentCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -44,6 +45,7 @@ class SettingsController extends Controller
                 'tax_id' => $billing['tax_id'],
                 'invoice_footer' => $billing['footer_note'],
                 'appearance' => $settings->appearanceConfig(),
+                'announcement' => $settings->announcementConfig(),
             ],
         ]);
     }
@@ -192,6 +194,114 @@ class SettingsController extends Controller
         ]);
     }
 
+    public function updateAnnouncement(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        /** @var array<string, mixed> $validated */
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'text' => ['nullable', 'string', 'max:220'],
+            'cta_label' => ['nullable', 'string', 'max:60'],
+            'cta_url' => [
+                'nullable',
+                'string',
+                'max:300',
+                function (string $attribute, mixed $value, callable $fail): void {
+                    if ($value === null || trim((string) $value) === '') {
+                        return;
+                    }
+                    if (! SiteSettings::isSafeHeroImageUrl((string) $value)) {
+                        $fail('CTA URL must be a safe relative path (e.g. /marketplace) or an HTTPS link.');
+                    }
+                },
+            ],
+            'tone' => ['required', 'string', Rule::in(['accent', 'amber', 'neutral'])],
+        ]);
+
+        if ((bool) $validated['enabled'] && trim((string) ($validated['text'] ?? '')) === '') {
+            throw ValidationException::withMessages([
+                'text' => ['Enter an announcement message before enabling the top banner.'],
+            ]);
+        }
+
+        $settings->setMany([
+            'announcement.enabled' => (bool) $validated['enabled'] ? '1' : '0',
+            'announcement.text' => trim((string) ($validated['text'] ?? '')),
+            'announcement.cta_label' => trim((string) ($validated['cta_label'] ?? '')),
+            'announcement.cta_url' => trim((string) ($validated['cta_url'] ?? '')),
+            'announcement.tone' => (string) $validated['tone'],
+        ], 'announcement', $actor->id);
+
+        $announcement = $settings->announcementConfig();
+
+        $audit->record($actor, 'settings.announcement_updated', 'SiteSettings', 'announcement', null, [
+            'enabled' => $announcement['enabled'],
+            'tone' => $announcement['tone'],
+        ], $request);
+
+        return response()->json([
+            'message' => $announcement['enabled'] ? 'Public announcement banner published.' : 'Public announcement banner disabled.',
+            'announcement' => $announcement,
+        ]);
+    }
+
+    public function diagnostics(Request $request): JsonResponse
+    {
+        $basePath = base_path();
+        $appUrl = rtrim((string) config('app.url', $request->getSchemeAndHttpHost()), '/');
+
+        return response()->json([
+            'runtime' => [
+                'php_version' => PHP_VERSION,
+                'laravel_version' => app()->version(),
+                'environment' => app()->environment(),
+                'app_debug' => (bool) config('app.debug'),
+                'timezone' => (string) config('app.timezone', 'UTC'),
+                'database_driver' => (string) config('database.default'),
+                'cache_store' => (string) config('cache.default'),
+                'queue_connection' => (string) config('queue.default'),
+                'session_driver' => (string) config('session.driver'),
+                'storage_writable' => is_writable(storage_path('app')),
+                'cache_version' => ContentCache::version(),
+            ],
+            'cron_jobs' => [
+                'hosting' => [
+                    [
+                        'label' => 'Laravel Master Scheduler (Every Minute)',
+                        'schedule' => '* * * * *',
+                        'command' => "cd {$basePath} && php artisan schedule:run >> /dev/null 2>&1",
+                    ],
+                    [
+                        'label' => 'Queue Worker Daemon (Payments, Mail, AI)',
+                        'schedule' => 'Supervisor / Always-On',
+                        'command' => "cd {$basePath} && php artisan queue:work --tries=3 --timeout=90 --sleep=3",
+                    ],
+                    [
+                        'label' => 'Stale Pending Orders Expiration',
+                        'schedule' => 'Hourly (via Scheduler)',
+                        'command' => "cd {$basePath} && php artisan orders:expire-stale",
+                    ],
+                ],
+                'webhooks' => [
+                    [
+                        'label' => 'Public Health Check Endpoint',
+                        'url' => "{$appUrl}/api/v1/health",
+                    ],
+                    [
+                        'label' => 'Telegram Bot Two-Way Webhook',
+                        'url' => "{$appUrl}/webhooks/telegram",
+                    ],
+                    [
+                        'label' => 'Stripe Payment Webhook',
+                        'url' => "{$appUrl}/webhooks/payments/stripe",
+                    ],
+                ],
+            ],
+        ]);
+    }
+
     public function uploadCv(Request $request, SiteSettings $settings, AuditLogger $audit): JsonResponse
     {
         /** @var User $actor */
@@ -270,20 +380,39 @@ class SettingsController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        ContentCache::flush();
-        $settings->forgetMemo();
+        $flushContent = $request->has('content_cache') ? $request->boolean('content_cache') : true;
+        $flushOg = $request->has('og_cache') ? $request->boolean('og_cache') : true;
+        $flushViews = $request->has('compiled_views') ? $request->boolean('compiled_views') : false;
 
-        if (Storage::disk('local')->exists('og-cache')) {
+        $flushed = [];
+
+        if ($flushContent) {
+            ContentCache::flush();
+            $settings->forgetMemo();
+            $flushed[] = 'content_cache';
+        }
+
+        if ($flushOg && Storage::disk('local')->exists('og-cache')) {
             Storage::disk('local')->deleteDirectory('og-cache');
+            $flushed[] = 'og_cache';
+        } elseif ($flushOg) {
+            $flushed[] = 'og_cache';
+        }
+
+        if ($flushViews) {
+            Artisan::call('view:clear');
+            $flushed[] = 'compiled_views';
         }
 
         $audit->record($actor, 'system.cache_flushed', 'ContentCache', (string) ContentCache::version(), null, [
             'version' => ContentCache::version(),
+            'targets' => $flushed,
         ], $request);
 
         return response()->json([
-            'message' => 'Public content, SEO, sitemap, and OG caches flushed cleanly.',
+            'message' => 'Selected caches flushed cleanly ('.implode(', ', $flushed ?: ['none']).').',
             'cache_version' => ContentCache::version(),
+            'flushed' => $flushed,
         ]);
     }
 }

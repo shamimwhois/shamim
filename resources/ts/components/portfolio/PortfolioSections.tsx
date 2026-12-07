@@ -3,22 +3,30 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   BrainCircuit,
   CheckCircle2,
-  ChevronDown,
   Clock,
+  Compass,
+  Cpu,
   ExternalLink,
   FileDown,
+  FolderGit2,
   Globe,
+  HelpCircle,
   Mail,
   MapPin,
+  Minus,
   Package,
+  Plus,
   Send,
   ShieldCheck,
+  TrendingUp,
 } from 'lucide-react';
 import { api, ApiError } from '@/shared/api/client';
 import { useApp } from '@/context/AppContext';
 import { BrandIcon, CapabilityIcon, resolveTechBrandKey } from '@/components/icon/Icons';
+import { AnimatedCounter, LivePulseDot, ScrollReveal } from '@/components/visuals/MotionPrimitives';
 import {
   RoiMiniDiagram,
   StandardsPipelineHeader,
@@ -51,7 +59,10 @@ export function HeroSection({
     <section className="grid items-center gap-12 py-16 lg:grid-cols-12 lg:py-24">
       <div className="lg:col-span-7">
         <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border-hairline)] pb-4 text-xs text-[var(--text-secondary)]">
-          <span className="font-mono font-semibold text-[var(--accent)]">{author.availability_text}</span>
+          <span className="inline-flex items-center gap-2 font-mono font-semibold text-[var(--accent)]">
+            <LivePulseDot />
+            {author.availability_text}
+          </span>
           <span className="text-[var(--border-strong)]" aria-hidden="true">/</span>
           <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
             <MapPin className="h-3.5 w-3.5" /> {author.location}
@@ -110,8 +121,8 @@ export function HeroSection({
         <div className="mt-12 grid grid-cols-2 gap-6 border-t border-[var(--border-hairline)] pt-7 sm:grid-cols-4">
           {stats.map((stat) => (
             <div key={stat.label}>
-              <p className="font-mono text-2xl font-bold tabular-nums tracking-tight text-[var(--text-primary)] sm:text-[1.7rem]">
-                {stat.value}
+              <p className="font-mono text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-[1.7rem]">
+                <AnimatedCounter value={stat.value} />
               </p>
               <p className="mt-1 text-xs leading-snug text-[var(--text-muted)]">{stat.label}</p>
             </div>
@@ -133,30 +144,33 @@ export function WhyHireMeSection({ items }: { items: PortfolioHighlightItem[] })
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Executive Engineering ROI"
+        icon={<TrendingUp className="h-3.5 w-3.5" />}
         title="Why Engineering Leaders Hire Me"
         description="Fifteen years of hands-on Laravel, PHP, MySQL, and TypeScript systems architecture focused on measurable delivery speed and risk elimination."
       />
       <div className="grid gap-5 md:grid-cols-2">
         {items.map((item, idx) => (
-          <div key={item.id} className="df-card df-card-hover flex flex-col justify-between p-6">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                {item.badge && <Badge tone="emerald">{item.badge}</Badge>}
-                {item.metric && <span className="font-mono text-xs font-semibold text-[var(--accent)]">{item.metric}</span>}
+          <ScrollReveal key={item.id} delayMs={idx * 70} className="h-full">
+            <div className="df-card df-card-hover flex h-full flex-col justify-between p-6">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  {item.badge && <Badge tone="emerald">{item.badge}</Badge>}
+                  {item.metric && <span className="font-mono text-xs font-semibold text-[var(--accent)]">{item.metric}</span>}
+                </div>
+                <div className="mt-4 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2">
+                  <RoiMiniDiagram variant={idx} />
+                </div>
+                <h3 className="mt-4 text-lg font-bold tracking-tight text-[var(--text-primary)]">{item.title}</h3>
+                {item.subtitle && <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">{item.subtitle}</p>}
+                <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
               </div>
-              <div className="mt-4 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2">
-                <RoiMiniDiagram variant={idx} />
-              </div>
-              <h3 className="mt-4 text-lg font-bold tracking-tight text-[var(--text-primary)]">{item.title}</h3>
-              {item.subtitle && <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">{item.subtitle}</p>}
-              <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
+              {item.details && (
+                <p className="mt-4 border-t border-[var(--border-hairline)] pt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                  {item.details}
+                </p>
+              )}
             </div>
-            {item.details && (
-              <p className="mt-4 border-t border-[var(--border-hairline)] pt-3 text-xs leading-relaxed text-[var(--text-muted)]">
-                {item.details}
-              </p>
-            )}
-          </div>
+          </ScrollReveal>
         ))}
       </div>
     </section>
@@ -170,33 +184,36 @@ export function ImpactBlueprintSection({ items }: { items: PortfolioHighlightIte
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Onboarding Execution"
+        icon={<Compass className="h-3.5 w-3.5" />}
         title="First 30 / 60 / 90 Days Impact Blueprint"
         description="Predictable, transparent technical leadership from initial codebase audit to sustained throughput and team velocity."
       />
       <WorkflowProgressionBar count={items.length} />
       <div className="grid gap-5 lg:grid-cols-3">
         {items.map((step, idx) => (
-          <div key={step.id} className="df-card df-card-hover flex flex-col justify-between p-6">
-            <div>
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
-                <span className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-fg)]">
-                    {idx + 1}
+          <ScrollReveal key={step.id} delayMs={idx * 80} className="h-full">
+            <div className="df-card df-card-hover flex h-full flex-col justify-between p-6">
+              <div>
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                  <span className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-fg)]">
+                      {idx + 1}
+                    </span>
+                    {step.badge ?? `Phase 0${idx + 1}`}
                   </span>
-                  {step.badge ?? `Phase 0${idx + 1}`}
-                </span>
-                {step.metric && <Badge>{step.metric}</Badge>}
+                  {step.metric && <Badge>{step.metric}</Badge>}
+                </div>
+                <h3 className="mt-4 text-base font-bold tracking-tight text-[var(--text-primary)]">{step.title}</h3>
+                {step.subtitle && <p className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">{step.subtitle}</p>}
+                <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{step.summary}</p>
               </div>
-              <h3 className="mt-4 text-base font-bold tracking-tight text-[var(--text-primary)]">{step.title}</h3>
-              {step.subtitle && <p className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">{step.subtitle}</p>}
-              <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{step.summary}</p>
+              {step.details && (
+                <p className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  {step.details}
+                </p>
+              )}
             </div>
-            {step.details && (
-              <p className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
-                {step.details}
-              </p>
-            )}
-          </div>
+          </ScrollReveal>
         ))}
       </div>
     </section>
@@ -210,6 +227,7 @@ export function EngineeringStandardsSection({ items }: { items: PortfolioHighlig
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Live Proof in This Codebase"
+        icon={<ShieldCheck className="h-3.5 w-3.5" />}
         title="Production Engineering Standards"
         description="Every architectural invariant below is enforced continuously in CI on PHP 8.5, Larastan Level 7, strict TypeScript, and Pest."
       />
@@ -249,6 +267,7 @@ export function CaseStudiesSection({ projects }: { projects: PortfolioPayload['p
     <section id="projects" className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Verified GitHub Systems & Open Source"
+        icon={<FolderGit2 className="h-3.5 w-3.5" />}
         title="Production Architecture & Shipped Repositories"
         description="Complete, test-verified repositories across PHP 8.5, Laravel 13, security libraries, multi-gateway payments, AI SDKs, and systems tooling."
         action={
@@ -363,6 +382,7 @@ export function EcosystemSection({ items }: { items: PortfolioHighlightItem[] })
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Verified Accounts & Open Source"
+        icon={<Globe className="h-3.5 w-3.5" />}
         title="GitHub Ecosystem & Upstream Contributions"
         description="Active GitHub identities, package organizations, developer brands, and verified upstream security work across the PHP/Laravel community."
         action={
@@ -427,6 +447,7 @@ export function CapabilitiesSection({ expertise }: { expertise: PortfolioPayload
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Technical Depth"
+        icon={<Cpu className="h-3.5 w-3.5" />}
         title="Core Engineering Capabilities"
         description="Filter by domain to inspect backend, database, security, DevOps, and TypeScript architecture fluency."
         action={
@@ -490,6 +511,7 @@ export function HiringFaqSection({ faqs }: { faqs: PortfolioHighlightItem[] }) {
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Hiring & Consulting Clarity"
+        icon={<HelpCircle className="h-3.5 w-3.5" />}
         title="Frequently Asked Questions"
         description="Direct answers on engagement models, timezone overlap, architecture audits, and custom Laravel delivery."
       />
@@ -505,12 +527,14 @@ export function HiringFaqSection({ faqs }: { faqs: PortfolioHighlightItem[] }) {
                 className="flex w-full cursor-pointer items-center justify-between gap-4 px-6 py-4 text-left transition-colors hover:bg-[var(--bg-subtle)]/50"
               >
                 <span className="text-sm font-semibold text-[var(--text-primary)]">{faq.title}</span>
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${isOpen ? 'rotate-180 text-[var(--accent)]' : ''}`}
-                />
+                {isOpen ? (
+                  <Minus className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                ) : (
+                  <Plus className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                )}
               </button>
               {isOpen && (
-                <div className="px-6 pb-5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                <div className="df-fade-slide px-6 pb-5 text-sm leading-relaxed text-[var(--text-secondary)]">
                   {faq.summary}
                 </div>
               )}
@@ -529,6 +553,7 @@ export function FeaturedPackagesStrip({ products }: { products: Product[] }) {
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Digital Storefront"
+        icon={<Package className="h-3.5 w-3.5" />}
         title="Production Packages & Kits"
         description="Downloadable Laravel architectures and modules backed by real invoice generation and zero-simulation payment drivers."
         action={
@@ -577,6 +602,7 @@ export function LatestArticlesStrip({ posts }: { posts: PostSummary[] }) {
     <section className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Technical Writing"
+        icon={<BookOpen className="h-3.5 w-3.5" />}
         title="Recent Engineering Notes"
         description="Deep dives into query performance, Sanctum security, payment ledger safety, and PHP 8.5 architecture."
         action={

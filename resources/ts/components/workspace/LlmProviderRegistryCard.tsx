@@ -364,7 +364,7 @@ export function LlmProviderRegistryCard({
 
   return (
     <div className="df-card space-y-5 p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4 sm:flex-nowrap">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex flex-1 items-start gap-2.5 min-w-0">
           <Cpu className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
           <div className="min-w-0">

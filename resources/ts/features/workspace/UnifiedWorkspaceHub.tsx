@@ -2,12 +2,16 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Bot,
+  CheckCircle2,
+  Clock,
   CreditCard,
   FilePlus2,
   History,
   Inbox,
   Layers,
+  Loader2,
   MessageSquare,
   Package,
   PackagePlus,
@@ -15,6 +19,8 @@ import {
   RefreshCcw,
   ShieldCheck,
   ShoppingBag,
+  TrendingUp,
+  XCircle,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
@@ -30,6 +36,7 @@ import {
   formatDate,
   statusTone,
 } from '@/design-system';
+import { SplineAreaChart } from '@/components/workspace/AdminCharts';
 import type { WorkspaceOverviewPayload } from '@/types/api';
 
 export function UnifiedWorkspaceHub() {
@@ -153,15 +160,108 @@ export function UnifiedWorkspaceHub() {
       )}
 
       {platform && (
-        <section className="space-y-3">
+        <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Platform Governance &amp; Revenue
             </h2>
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              PHP {platform.metrics.php_version} · Laravel {platform.metrics.laravel_version}
-            </span>
+            <div className="flex items-center gap-3">
+              <Link
+                to="/admin/reports"
+                className="inline-flex items-center gap-1 font-mono text-xs text-[var(--accent)] hover:underline"
+              >
+                <BarChart3 className="h-3.5 w-3.5" /> 12-Month Reports
+              </Link>
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                PHP {platform.metrics.php_version} · Laravel {platform.metrics.laravel_version}
+              </span>
+            </div>
           </div>
+
+          {/* Security & Operations Posture Alerts */}
+          {platform.analytics && platform.analytics.posture_alerts.length > 0 && (
+            <div className="grid gap-3 md:grid-cols-2">
+              {platform.analytics.posture_alerts.map((alert) => (
+                <div
+                  key={alert.code}
+                  className={`df-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs ${
+                    alert.severity === 'warning'
+                      ? 'border-amber-500/35 bg-[var(--amber-soft)]/50'
+                      : 'border-[var(--accent-border)] bg-[var(--accent-soft)]/35'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[var(--text-primary)]">{alert.title}</p>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{alert.detail}</p>
+                  </div>
+                  <Link
+                    to={alert.action_to}
+                    className="shrink-0 font-mono text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    {alert.action_label} →
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 4 Clickable Order Status Pipeline Tiles */}
+          {platform.analytics && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {[
+                {
+                  label: 'Waiting Action',
+                  count: platform.analytics.order_pipeline.pending,
+                  to: '/admin/orders?status=pending',
+                  icon: Clock,
+                  tone: 'text-[var(--amber-ink)]',
+                },
+                {
+                  label: 'In Process',
+                  count: platform.analytics.order_pipeline.processing,
+                  to: '/admin/orders?status=processing',
+                  icon: Loader2,
+                  tone: 'text-[var(--accent)]',
+                },
+                {
+                  label: 'Paid / Success',
+                  count: platform.analytics.order_pipeline.paid,
+                  to: '/admin/orders?status=paid',
+                  icon: CheckCircle2,
+                  tone: 'text-[var(--accent)]',
+                },
+                {
+                  label: 'Cancelled / Refunded',
+                  count: platform.analytics.order_pipeline.cancelled_or_refunded,
+                  to: '/admin/orders?status=cancelled',
+                  icon: XCircle,
+                  tone: 'text-[var(--danger-ink)]',
+                },
+              ].map((tile) => {
+                const Icon = tile.icon;
+                return (
+                  <Link
+                    key={tile.label}
+                    to={tile.to}
+                    className="df-card df-card-hover flex items-center justify-between gap-3 p-4"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
+                        {tile.label}
+                      </p>
+                      <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-[var(--text-primary)]">
+                        {tile.count}
+                      </p>
+                    </div>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] ${tile.tone}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               label="Paid Revenue"
@@ -187,6 +287,93 @@ export function UnifiedWorkspaceHub() {
               tone={platform.metrics.unread_inquiries > 0 ? 'amber' : 'neutral'}
             />
           </div>
+
+          {/* 30-Day Interactive Animated Spline Charts */}
+          {platform.analytics && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <SplineAreaChart
+                title="Revenue — Last 30 Days"
+                subtitle="Settled invoice volume by day"
+                points={platform.analytics.daily_30d.map((d) => ({
+                  label: d.label,
+                  value: d.revenue_cents,
+                  formattedValue: `$${(d.revenue_cents / 100).toFixed(2)}`,
+                  secondaryLabel: `${d.paid_orders} paid`,
+                }))}
+              />
+              <SplineAreaChart
+                title="Orders — Last 30 Days"
+                subtitle="Total checkout orders created per day"
+                points={platform.analytics.daily_30d.map((d) => ({
+                  label: d.label,
+                  value: d.orders,
+                  formattedValue: `${d.orders} order(s)`,
+                  secondaryLabel: `${d.paid_orders} paid`,
+                }))}
+              />
+            </div>
+          )}
+
+          {/* Multi-Currency Financial Summary + This Month Executive Breakdown */}
+          {platform.analytics && (
+            <div className="grid gap-5 lg:grid-cols-12">
+              <div className="df-card min-w-0 overflow-x-auto lg:col-span-7">
+                <div className="border-b border-[var(--border-hairline)] px-5 py-3.5">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                    <CreditCard className="h-4 w-4 text-[var(--accent)]" /> Multi-Currency Financial Summary
+                  </h3>
+                </div>
+                <table className="w-full min-w-[380px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                      <th className="px-4 py-2.5">Currency</th>
+                      <th className="px-4 py-2.5 text-right">Orders</th>
+                      <th className="px-4 py-2.5 text-right">Settled Paid</th>
+                      <th className="px-4 py-2.5 text-right">Pending / Due</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)]">
+                    {platform.analytics.financial_by_currency.map((row) => (
+                      <tr key={row.currency}>
+                        <td className="px-4 py-3 font-mono font-bold text-[var(--text-primary)]">{row.currency}</td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                          {row.order_count}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[var(--accent-ink)]">
+                          {row.formatted_paid}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--amber-ink)]">
+                          {row.formatted_pending}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="df-card flex flex-col justify-between p-5 lg:col-span-5">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                  <TrendingUp className="h-4 w-4 text-[var(--accent)]" /> This Month Snapshot
+                </h3>
+                <dl className="mt-4 divide-y divide-[var(--border-hairline)] text-xs">
+                  {[
+                    { label: 'Settled Revenue', value: platform.analytics.this_month.formatted_revenue, accent: true },
+                    { label: 'Paid Invoices', value: String(platform.analytics.this_month.paid_orders) },
+                    { label: 'New Accounts', value: String(platform.analytics.this_month.new_users) },
+                    { label: 'Client Inquiries & Briefs', value: String(platform.analytics.this_month.inquiries) },
+                    { label: 'Published Articles', value: String(platform.analytics.this_month.published_posts) },
+                  ].map((item) => (
+                    <div key={item.label} className="flex items-center justify-between py-2.5">
+                      <dt className="text-[var(--text-secondary)]">{item.label}</dt>
+                      <dd className={`font-mono font-bold tabular-nums ${item.accent ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}>
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

@@ -21,7 +21,7 @@ export function buttonClasses(
 
   const display = /\bhidden\b/.test(className) ? '' : 'inline-flex';
 
-  return `${display} cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55 ${sizes} ${variants} ${className}`.trim();
+  return `${display} cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55 ${sizes} ${variants} ${className}`.trim();
 }
 
 export function Button({
@@ -218,12 +218,14 @@ export function CopyButton({ text, label = 'Copy', className = '' }: { text: str
 
 export function SectionHeader({
   eyebrow,
+  icon,
   title,
   description,
   action,
   as = 'h2',
 }: {
   eyebrow?: string;
+  icon?: React.ReactNode;
   title: string;
   description?: string;
   action?: React.ReactNode;
@@ -232,9 +234,12 @@ export function SectionHeader({
   const Heading = as;
   return (
     <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-      <div>
+      <div className="min-w-0">
         {eyebrow && (
-          <p className="mb-1.5 font-mono text-xs font-medium tracking-wider uppercase text-[var(--accent)]">{eyebrow}</p>
+          <p className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-xs font-medium tracking-wider uppercase text-[var(--accent)]">
+            {icon && <span className="inline-flex shrink-0 text-[var(--accent)]">{icon}</span>}
+            <span>{eyebrow}</span>
+          </p>
         )}
         <Heading className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">{title}</Heading>
         {description && <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">{description}</p>}

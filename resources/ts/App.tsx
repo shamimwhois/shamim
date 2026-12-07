@@ -45,6 +45,8 @@ const AdminInquiriesPage = lazy(() => import('@/pages/admin/AdminPages').then((m
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminSettingsPage })));
 const AdminPortfolioPage = lazy(() => import('@/components/workspace/PortfolioCmsPanel').then((m) => ({ default: m.AdminPortfolioPage })));
 const AdminAutomationPage = lazy(() => import('@/components/workspace/AutomationConsolePanel').then((m) => ({ default: m.AdminAutomationPage })));
+const AdminReportsPage = lazy(() => import('@/components/workspace/AdminReportsPage').then((m) => ({ default: m.AdminReportsPage })));
+const AdminMediaPage = lazy(() => import('@/components/workspace/AdminMediaPage').then((m) => ({ default: m.AdminMediaPage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { loading, user } = useApp();
@@ -138,9 +140,11 @@ function AppRoutes() {
             <Route path="/seller/products/:id/edit" element={<RequirePermission permissions={['product:create', 'product:manage-any']}><SellerProductEditPage /></RequirePermission>} />
 
             <Route path="/admin/portfolio" element={<RequirePermission permissions={['settings:manage']}><AdminPortfolioPage /></RequirePermission>} />
+            <Route path="/admin/media" element={<RequirePermission permissions={['settings:manage']}><AdminMediaPage /></RequirePermission>} />
             <Route path="/admin/automation" element={<RequirePermission permissions={['settings:manage']}><AdminAutomationPage /></RequirePermission>} />
             <Route path="/admin/users" element={<RequirePermission permissions={['user:manage', 'role:manage']}><AdminUsersPage /></RequirePermission>} />
             <Route path="/admin/orders" element={<RequirePermission permissions={['sale:view-any']}><AdminOrdersPage /></RequirePermission>} />
+            <Route path="/admin/reports" element={<RequirePermission permissions={['sale:view-any']}><AdminReportsPage /></RequirePermission>} />
             <Route path="/admin/payments" element={<RequirePermission permissions={['payment:configure']}><AdminPaymentsPage /></RequirePermission>} />
             <Route path="/admin/inquiries" element={<RequirePermission permissions={['inquiry:manage']}><AdminInquiriesPage /></RequirePermission>} />
             <Route path="/admin/settings" element={<RequirePermission permissions={['settings:manage']}><AdminSettingsPage /></RequirePermission>} />

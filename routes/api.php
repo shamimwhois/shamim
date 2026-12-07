@@ -3,11 +3,13 @@
 use App\Http\Controllers\Api\V1\Admin\AuditLogController as AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AutomationController as AdminAutomationController;
 use App\Http\Controllers\Api\V1\Admin\InquiryController as AdminInquiryController;
+use App\Http\Controllers\Api\V1\Admin\MediaController as AdminMediaController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\OverviewController as AdminOverviewController;
 use App\Http\Controllers\Api\V1\Admin\PaymentGatewayController as AdminPaymentGatewayController;
 use App\Http\Controllers\Api\V1\Admin\PortfolioCmsController as AdminPortfolioCmsController;
 use App\Http\Controllers\Api\V1\Admin\RbacController as AdminRbacController;
+use App\Http\Controllers\Api\V1\Admin\ReportsController as AdminReportsController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\AssistantController;
@@ -229,6 +231,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::middleware('permission:sale:view-any')->group(function (): void {
                 Route::get('/orders', [AdminOrderController::class, 'index'])->name('api.v1.admin.orders.index');
                 Route::get('/orders/export', [AdminOrderController::class, 'exportCsv'])->name('api.v1.admin.orders.export');
+                Route::get('/reports/revenue', [AdminReportsController::class, 'revenue'])->name('api.v1.admin.reports.revenue');
                 Route::post('/orders/{order:order_number}/verify-manual', [AdminOrderController::class, 'verifyManual'])
                     ->middleware('permission:order:manage')
                     ->name('api.v1.admin.orders.verify');
@@ -255,9 +258,17 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
                 Route::get('/settings', [AdminSettingsController::class, 'show'])->name('api.v1.admin.settings.show');
                 Route::put('/settings', [AdminSettingsController::class, 'update'])->name('api.v1.admin.settings.update');
                 Route::put('/settings/appearance', [AdminSettingsController::class, 'updateAppearance'])->name('api.v1.admin.settings.appearance.update');
+                Route::put('/settings/announcement', [AdminSettingsController::class, 'updateAnnouncement'])->name('api.v1.admin.settings.announcement.update');
                 Route::post('/settings/cv', [AdminSettingsController::class, 'uploadCv'])->name('api.v1.admin.settings.cv.upload');
                 Route::delete('/settings/cv', [AdminSettingsController::class, 'deleteCv'])->name('api.v1.admin.settings.cv.delete');
                 Route::post('/cache/flush', [AdminSettingsController::class, 'flushCache'])->name('api.v1.admin.cache.flush');
+                Route::get('/system/diagnostics', [AdminSettingsController::class, 'diagnostics'])->name('api.v1.admin.system.diagnostics');
+
+                Route::get('/media', [AdminMediaController::class, 'index'])->name('api.v1.admin.media.index');
+                Route::post('/media', [AdminMediaController::class, 'store'])->name('api.v1.admin.media.store');
+                Route::delete('/media/{filename}', [AdminMediaController::class, 'destroy'])
+                    ->where('filename', '[A-Za-z0-9._-]+')
+                    ->name('api.v1.admin.media.destroy');
 
                 // Dynamic Portfolio & SEO CMS
                 Route::prefix('portfolio')->group(function (): void {

@@ -487,7 +487,7 @@ export function BlogShowPage() {
         </div>
 
         <div className="mt-8 grid gap-10 lg:grid-cols-12">
-          <article className="lg:col-span-8">
+          <article className="min-w-0 lg:col-span-8">
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-[var(--text-muted)]">
               {post.category && <Badge tone="emerald">{post.category.name}</Badge>}
               {post.is_featured && <Badge tone="amber">Featured</Badge>}
@@ -568,7 +568,7 @@ export function BlogShowPage() {
           </article>
 
           {/* Sidebar TOC + Related */}
-          <aside className="space-y-6 lg:col-span-4">
+          <aside className="min-w-0 space-y-6 lg:col-span-4">
             {toc.length > 0 && (
               <div className="df-card sticky top-20 p-5">
                 <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">

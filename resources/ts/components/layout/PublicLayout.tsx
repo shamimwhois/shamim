@@ -4,6 +4,7 @@ import {
   Command,
   FileDown,
   LayoutDashboard,
+  Megaphone,
   Menu,
   Moon,
   Rss,
@@ -32,6 +33,7 @@ export function PublicLayout() {
   const { site, user, cartCount, theme, toggleTheme } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   useKeyboardShortcut('k', () => setPaletteOpen((open) => !open), { metaOrCtrl: true });
 
@@ -47,7 +49,16 @@ export function PublicLayout() {
   const brandMark = site?.brand_mark ?? 'shamim';
   const brandName = site?.brand_name ?? 'Md. Shamim Hossain';
   const cv = site?.cv_action;
+  const announcement = site?.announcement;
+  const showAnnouncement = Boolean(announcement?.enabled && announcement.text && !bannerDismissed);
   const showCart = Boolean(user) || cartCount > 0;
+
+  const announcementToneClass =
+    announcement?.tone === 'amber'
+      ? 'border-amber-500/30 bg-[var(--amber-soft)] text-[var(--amber-ink)]'
+      : announcement?.tone === 'neutral'
+        ? 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+        : 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]';
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -57,6 +68,41 @@ export function PublicLayout() {
       >
         Skip to content
       </a>
+
+      {showAnnouncement && announcement && (
+        <div className={`no-print border-b px-4 py-2 text-xs font-medium ${announcementToneClass}`}>
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 sm:px-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center">
+              <Megaphone className="h-3.5 w-3.5 shrink-0" />
+              <span>{announcement.text}</span>
+              {announcement.cta_label && announcement.cta_url && (
+                announcement.cta_url.startsWith('/') ? (
+                  <Link to={announcement.cta_url} className="font-semibold underline underline-offset-2 hover:opacity-80">
+                    {announcement.cta_label} →
+                  </Link>
+                ) : (
+                  <a
+                    href={announcement.cta_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold underline underline-offset-2 hover:opacity-80"
+                  >
+                    {announcement.cta_label} →
+                  </a>
+                )
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="Dismiss announcement"
+              className="shrink-0 cursor-pointer rounded p-1 opacity-75 transition-opacity hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <header className="no-print sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -220,7 +266,7 @@ export function PublicLayout() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 
       <footer className="no-print mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 py-10 sm:flex-row sm:items-center sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 pt-10 pb-24 sm:flex-row sm:items-center sm:px-6 md:pb-10">
           <div>
             <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">{brandName}</p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">

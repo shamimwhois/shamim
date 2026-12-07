@@ -72,11 +72,11 @@ export function Modal({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px] df-backdrop-in" onClick={onClose} />
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`df-card relative z-10 max-h-[90vh] w-full overflow-y-auto p-6 shadow-2xl outline-none ${widthClass}`}
+        className={`df-card df-modal-in relative z-10 max-h-[90vh] w-full overflow-y-auto p-6 shadow-2xl outline-none ${widthClass}`}
       >
         <div className="mb-3 flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-[var(--text-primary)]">{title}</h3>
@@ -143,16 +143,19 @@ export function Breadcrumbs({
   className?: string;
 }) {
   return (
-    <nav aria-label="Breadcrumb" className={`flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--text-muted)] ${className}`}>
+    <nav
+      aria-label="Breadcrumb"
+      className={`flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap font-mono text-xs text-[var(--text-muted)] ${className}`}
+    >
       {items.map((item, idx) => (
         <React.Fragment key={`${item.label}-${idx}`}>
           {idx > 0 && <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
           {item.to && idx < items.length - 1 ? (
-            <Link to={item.to} className="transition-colors hover:text-[var(--accent)]">
+            <Link to={item.to} className="shrink-0 transition-colors hover:text-[var(--accent)]">
               {item.label}
             </Link>
           ) : (
-            <span className="text-[var(--text-primary)] font-medium">{item.label}</span>
+            <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">{item.label}</span>
           )}
         </React.Fragment>
       ))}
@@ -174,7 +177,7 @@ export function Tabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1 ${className}`}
+      className={`inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1 ${className}`}
     >
       {items.map((item) => {
         const active = item.value === value;
@@ -185,7 +188,7 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.value)}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ${
               active
                 ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

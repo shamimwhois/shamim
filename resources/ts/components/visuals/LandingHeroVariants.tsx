@@ -13,6 +13,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { Badge, Button, ButtonLink, SystemsBlueprint3D } from '@/design-system';
 import { HeroPortraitShowcase } from '@/components/visuals/HeroPortraitShowcase';
+import { AnimatedCounter, LivePulseDot } from '@/components/visuals/MotionPrimitives';
 import type { PortfolioPayload } from '@/types/api';
 
 interface HeroVariantProps {
@@ -25,8 +26,8 @@ interface HeroVariantProps {
 function HeroMetaStrip({ author }: { author: PortfolioPayload['author'] }) {
   return (
     <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border-hairline)] pb-4 text-xs text-[var(--text-secondary)]">
-      <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--accent)]">
-        <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+      <span className="inline-flex items-center gap-2 font-mono font-semibold text-[var(--accent)]">
+        <LivePulseDot />
         {author.availability_text}
       </span>
       <span className="text-[var(--border-strong)]" aria-hidden="true">/</span>
@@ -113,8 +114,8 @@ export function PortraitHeroSection({
         <div className="mt-10 grid grid-cols-2 gap-5 border-t border-[var(--border-hairline)] pt-6 sm:grid-cols-4">
           {stats.map((stat) => (
             <div key={stat.label}>
-              <p className="font-mono text-2xl font-bold tabular-nums tracking-tight text-[var(--text-primary)]">
-                {stat.value}
+              <p className="font-mono text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                <AnimatedCounter value={stat.value} />
               </p>
               <p className="mt-1 text-xs leading-snug text-[var(--text-muted)]">{stat.label}</p>
             </div>
@@ -187,7 +188,9 @@ export function BentoCommandHero({ author, stats, phpVersion, heroImageUrl }: He
             <div key={stat.label} className="df-card flex flex-col justify-between p-4">
               <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Telemetry</span>
               <div className="mt-3">
-                <p className="font-mono text-2xl font-bold tabular-nums text-[var(--text-primary)]">{stat.value}</p>
+                <p className="font-mono text-2xl font-bold text-[var(--text-primary)]">
+                  <AnimatedCounter value={stat.value} />
+                </p>
                 <p className="mt-1 text-xs leading-snug text-[var(--text-secondary)]">{stat.label}</p>
               </div>
             </div>

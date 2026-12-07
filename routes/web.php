@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\MediaController as PublicMediaController;
 use App\Http\Controllers\Commerce\InvoiceController;
 use App\Http\Controllers\Commerce\ProductDownloadController;
 use App\Http\Controllers\FeedController;
@@ -25,6 +26,9 @@ Route::get('/robots.txt', RobotsController::class)->name('robots');
 Route::get('/og/{type}/{slug}.png', OgImageController::class)
     ->where(['type' => 'page|post|product', 'slug' => '[A-Za-z0-9._-]+'])
     ->name('og.image');
+Route::get('/media/{filename}', [PublicMediaController::class, 'serve'])
+    ->where('filename', '[A-Za-z0-9._-]+')
+    ->name('media.serve');
 Route::get('/cv/download', CvDownloadController::class)->name('cv.download');
 Route::permanentRedirect('/feed', '/social');
 Route::redirect('/orders', '/dashboard/orders', 302);
@@ -73,5 +77,5 @@ Route::get('/register', SpaController::class)->name('register');
 */
 
 Route::get('/{path}', SpaController::class)
-    ->where('path', '^(?!api(?:/|$)|webhooks(?:/|$)|payments/callback(?:/|$)|og(?:/|$)|orders/[^/]+/invoice(?:/|$)|downloads(?:/|$)|up(?:/|$)|storage(?:/|$)|build(?:/|$)).*$')
+    ->where('path', '^(?!api(?:/|$)|webhooks(?:/|$)|payments/callback(?:/|$)|og(?:/|$)|media(?:/|$)|orders/[^/]+/invoice(?:/|$)|downloads(?:/|$)|up(?:/|$)|storage(?:/|$)|build(?:/|$)).*$')
     ->name('spa.fallback');

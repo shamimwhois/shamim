@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
+import { LivePulseDot } from '@/components/visuals/MotionPrimitives';
 import { Badge, Button, SectionHeader } from '@/design-system';
 
 interface IntakeStage {
@@ -152,6 +153,7 @@ export function AiBrainArchitectureSection() {
     <section id="ai-brain" className="border-t border-[var(--border-hairline)] py-16">
       <SectionHeader
         eyebrow="Autonomous Dual-Subject AI Engine"
+        icon={<BrainCircuit className="h-3.5 w-3.5" />}
         title="One AI Brain, Two Dedicated Operational Engines"
         description="Built directly into Laravel 13 with English-first UX and multilingual support — cleanly split into Part 01 (Autonomous Client Project Intake) and Part 02 (24/7 Grounded Customer Support)."
         action={
@@ -171,17 +173,19 @@ export function AiBrainArchitectureSection() {
       <div className="mb-8 df-card overflow-hidden p-5 sm:p-6">
         <div className="flex flex-col items-center">
           <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)]">
+            <LivePulseDot />
             <BrainCircuit className="h-4 w-4 text-[var(--accent)]" />
             <span>SHAMIMSTACK AUTONOMOUS AI BRAIN · INTENT ROUTER &amp; MULTI-LLM CORE</span>
           </div>
 
-          {/* Crisp SVG Mindmap Fork Connecting Core to Both Subjects */}
+          {/* Crisp SVG Mindmap Fork with Live Traveling Data Packets */}
           <svg
             viewBox="0 0 640 54"
             className="my-1 hidden h-12 w-full max-w-2xl md:block"
             aria-hidden="true"
           >
             <path
+              id="ai-fork-left"
               d="M 320 2 L 320 20 C 320 34, 150 22, 150 50"
               fill="none"
               stroke="var(--accent)"
@@ -189,12 +193,23 @@ export function AiBrainArchitectureSection() {
               strokeLinecap="round"
             />
             <path
+              id="ai-fork-right"
               d="M 320 2 L 320 20 C 320 34, 490 22, 490 50"
               fill="none"
               stroke="var(--border-strong)"
               strokeWidth="2.2"
               strokeLinecap="round"
             />
+            <circle r="3.4" fill="var(--accent)">
+              <animateMotion dur="2.1s" repeatCount="indefinite">
+                <mpath href="#ai-fork-left" />
+              </animateMotion>
+            </circle>
+            <circle r="3.4" fill="var(--accent)" fillOpacity="0.85">
+              <animateMotion dur="2.3s" begin="0.8s" repeatCount="indefinite">
+                <mpath href="#ai-fork-right" />
+              </animateMotion>
+            </circle>
             <circle cx="320" cy="4" r="4" fill="var(--accent)" />
             <circle cx="150" cy="48" r="4.5" fill="var(--accent)" />
             <circle cx="490" cy="48" r="4.5" fill="var(--border-strong)" />
@@ -260,7 +275,7 @@ export function AiBrainArchitectureSection() {
                 </div>
 
                 {/* Selected Stage Live Visual Inspector */}
-                <div className="mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                <div key={stage.code} className="df-fade-slide mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-mono text-[10px] font-bold uppercase text-[var(--accent)]">
@@ -367,7 +382,7 @@ export function AiBrainArchitectureSection() {
                 </div>
 
                 {/* Selected Support Channel Visual Inspector */}
-                <div className="mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                <div key={channel.id} className="df-fade-slide mt-4 space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[10.5px] font-bold uppercase text-[var(--accent)]">
                       {channel.tool}

@@ -53,12 +53,12 @@ export function SocialHubPage() {
       <Breadcrumbs items={[{ label: 'Portfolio', to: '/' }, { label: 'Social Hub' }]} className="mb-8" />
 
       <div className="grid gap-8 lg:grid-cols-12">
-        <aside className="space-y-5 lg:col-span-4">
-          <div className="df-card p-6">
+        <aside className="min-w-0 space-y-5 lg:col-span-4">
+          <div className="df-card min-w-0 p-6">
             <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
               {profile.availability_text}
             </p>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)]">{profile.name}</h1>
+            <h1 className="mt-2 break-words text-2xl font-bold tracking-tight text-[var(--text-primary)]">{profile.name}</h1>
             <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">{profile.role}</p>
             <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{profile.bio}</p>
 
@@ -69,15 +69,15 @@ export function SocialHubPage() {
                   href={link.url}
                   target={link.url.startsWith('http') ? '_blank' : undefined}
                   rel={link.url.startsWith('http') ? 'noopener noreferrer' : undefined}
-                  className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 px-3.5 py-2.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 px-3.5 py-2.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
                 >
-                  <span className="inline-flex items-center gap-2.5">
+                  <span className="inline-flex min-w-0 shrink-0 items-center gap-2.5">
                     <BrandIcon name={key} className="h-4 w-4 shrink-0 text-[var(--accent)]" />
                     <span>{link.label}</span>
                   </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-muted)]">
-                    {link.handle ?? 'Open'}
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs text-[var(--text-muted)]">
+                    <span className="truncate">{link.handle ?? 'Open'}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
                   </span>
                 </a>
               ))}
@@ -112,7 +112,7 @@ export function SocialHubPage() {
           )}
         </aside>
 
-        <section className="space-y-8 lg:col-span-8">
+        <section className="min-w-0 space-y-8 lg:col-span-8">
           {ecosystem.length > 0 && (
             <div className="space-y-4">
               <div className="border-b border-[var(--border-hairline)] pb-4">

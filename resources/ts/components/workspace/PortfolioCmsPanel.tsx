@@ -665,20 +665,20 @@ export function AdminPortfolioPage() {
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {data.capabilities.map((cap: PortfolioCapabilityRecord) => (
-              <div key={cap.id} className="df-card flex flex-col justify-between p-5">
-                <div>
+              <div key={cap.id} className="df-card flex min-w-0 flex-col justify-between p-5">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] text-[var(--accent)]">
                       <CapabilityIcon name={cap.icon} className="h-4 w-4" />
                     </span>
                     <Badge>{cap.domain}</Badge>
                   </div>
-                  <h3 className="mt-2.5 text-sm font-bold text-[var(--text-primary)]">{cap.title}</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{cap.description}</p>
+                  <h3 className="mt-2.5 break-words text-sm font-bold text-[var(--text-primary)]">{cap.title}</h3>
+                  <p className="mt-1 break-words text-xs leading-relaxed text-[var(--text-secondary)]">{cap.description}</p>
                 </div>
-                <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
-                  <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">{cap.tags.join(', ')}</span>
-                  <div className="flex gap-2">
+                <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--text-muted)]">{cap.tags.join(', ')}</span>
+                  <div className="flex shrink-0 gap-2">
                     <Button
                       size="sm"
                       variant="secondary"

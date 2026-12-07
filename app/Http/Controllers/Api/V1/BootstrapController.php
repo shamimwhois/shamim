@@ -54,6 +54,7 @@ class BootstrapController extends Controller
                 'links' => config('portfolio.author.links'),
                 'php_version' => PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION,
                 'appearance' => $settings->appearanceConfig(),
+                'announcement' => $settings->announcementConfig(),
             ],
             'user' => $user !== null ? ApiPresenter::user($user, includePermissions: true) : null,
             'cart_count' => $cartCount,
