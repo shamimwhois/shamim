@@ -9,6 +9,7 @@ use App\Models\AiMessage;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AutomationSettings;
+use App\Services\NotificationCenterService;
 use App\Services\PortfolioContentService;
 use App\Services\Telegram\TelegramBotService;
 
@@ -205,6 +206,9 @@ class HandleTelegramWebhook
 
         // Auto-learn from Shamim's verified Telegram reply (PII-scrubbed & OWASP ASI06 safe)
         $learned = $this->learning->learnFromAdminReply($conversation, $savedReply, null);
+
+        // Notify signed-in member in real time across Web & Android app
+        app(NotificationCenterService::class)->onAdminRepliedToConversation($conversation, $savedReply);
 
         $otherOpenCount = AiConversation::query()
             ->where('status', AiConversation::STATUS_HUMAN_HANDOFF)

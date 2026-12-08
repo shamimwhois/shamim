@@ -30,7 +30,13 @@ data class DevFolioUiState(
     val darkTheme: Boolean = true,
     val themePreset: String = "autonomous-emerald",
     val apiBaseUrl: String = BuildConfig.API_BASE_URL,
-    val serverVersion: String = "4.1.0",
+    val canonicalSiteUrl: String = "https://www.shamimstack.com",
+    val apiConnected: Boolean = false,
+    val apiLatencyMs: Int? = null,
+    val phpVersion: String = "",
+    val laravelVersion: String = "",
+    val lastSyncedAt: String? = null,
+    val serverVersion: String = "4.3.0",
     val aiReady: Boolean = false,
     val telegramReady: Boolean = false,
     val enabledGatewaysCount: Int = 0,
@@ -99,6 +105,14 @@ data class DevFolioUiState(
     val adminConversations: List<AiConversationDto> = emptyList(),
     val adminGateways: List<AdminGatewayDto> = emptyList(),
     val adminLoading: Boolean = false,
+    val activeAdminConversationPublicId: String? = null,
+    val adminSupportFilter: String = "all",
+    val adminReplying: Boolean = false,
+
+    // Real-Time Push & In-App Notification Center
+    val notifications: List<UserNotificationDto> = emptyList(),
+    val unreadNotificationsCount: Int = 0,
+    val activePopupNotification: UserNotificationDto? = null,
 )
 
 class AppViewModel(
@@ -116,9 +130,13 @@ class AppViewModel(
     )
     val state: StateFlow<DevFolioUiState> = _state.asStateFlow()
 
+    var onPushNotification: ((UserNotificationDto) -> Unit)? = null
+    private var notificationsBootstrapped: Boolean = false
+
     init {
         refreshAll()
         startAiPollingLoop()
+        startLiveNotificationsAndSupportLoop()
     }
 
     fun selectTab(tab: AppTab) {
@@ -259,17 +277,53 @@ class AppViewModel(
         return false
     }
 
+    fun pingHealth(showToastOnResult: Boolean = false) {
+        viewModelScope.launch {
+            val started = System.currentTimeMillis()
+            when (val res = client.getHealth()) {
+                is ApiResult.Success -> {
+                    val elapsed = (System.currentTimeMillis() - started).toInt().coerceAtLeast(1)
+                    _state.update {
+                        it.copy(
+                            apiBaseUrl = vault.getApiBaseUrl(),
+                            apiConnected = res.data.status.equals("ok", ignoreCase = true),
+                            apiLatencyMs = elapsed,
+                            phpVersion = res.data.phpVersion,
+                            laravelVersion = res.data.laravelVersion,
+                            lastSyncedAt = res.data.timestamp,
+                        )
+                    }
+                    if (showToastOnResult) {
+                        showToast("Live API online (${elapsed}ms) · ${vault.getApiBaseUrl()}")
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(apiConnected = false, apiLatencyMs = null) }
+                    if (showToastOnResult) {
+                        showToast("Server check failed: ${res.message}")
+                    }
+                }
+            }
+        }
+    }
+
     fun refreshAll() {
         viewModelScope.launch {
+            val cfgStart = System.currentTimeMillis()
             var cfg = client.getMobileConfig()
             if (cfg is ApiResult.Failure && cfg.statusCode == 0) {
                 if (tryAutoDiscoverDebugEndpoint()) {
                     cfg = client.getMobileConfig()
                 }
             }
+            val cfgElapsed = (System.currentTimeMillis() - cfgStart).toInt().coerceAtLeast(1)
             when (val resolved = cfg) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
+                        apiBaseUrl = vault.getApiBaseUrl(),
+                        canonicalSiteUrl = resolved.data.app.siteUrl.ifBlank { "https://www.shamimstack.com" },
+                        apiConnected = true,
+                        apiLatencyMs = cfgElapsed,
                         themePreset = vault.getThemePresetPreference() ?: resolved.data.theme.preset,
                         serverVersion = resolved.data.app.serverVersion,
                         aiReady = resolved.data.features.aiReady,
@@ -277,8 +331,10 @@ class AppViewModel(
                         enabledGatewaysCount = resolved.data.features.enabledGatewaysCount,
                     )
                 }
-                is ApiResult.Failure -> Unit
+                is ApiResult.Failure -> _state.update { it.copy(apiConnected = false) }
             }
+
+            pingHealth(showToastOnResult = false)
 
             when (val boot = client.getBootstrap()) {
                 is ApiResult.Success -> {
@@ -1014,7 +1070,7 @@ class AppViewModel(
                     communicationRating = rating,
                     timelinessRating = rating,
                     wouldRecommend = rating >= 4,
-                    headline = "$rating/5 satisfaction via DevFolio Android App",
+                    headline = "$rating/5 satisfaction via ShamimStack Android App",
                     body = bodyText,
                     conversationPublicId = publicId,
                     assistantToken = token,
@@ -1081,6 +1137,8 @@ class AppViewModel(
                     }
                     showToast("Signed in as ${signedInUser?.name ?: email}")
                     client.registerMobileDevice(deviceName, BuildConfig.VERSION_NAME)
+                    notificationsBootstrapped = false
+                    loadNotifications(initial = true)
                     loadWorkspaceData()
                 }
                 is ApiResult.Failure -> _state.update { it.copy(authBusy = false, authError = res.message) }
@@ -1111,6 +1169,8 @@ class AppViewModel(
                     }
                     showToast("Welcome, ${createdUser?.name ?: name}!")
                     client.registerMobileDevice(deviceName, BuildConfig.VERSION_NAME)
+                    notificationsBootstrapped = false
+                    loadNotifications(initial = true)
                     loadWorkspaceData()
                 }
                 is ApiResult.Failure -> _state.update { it.copy(authBusy = false, authError = res.message) }
@@ -1128,6 +1188,7 @@ class AppViewModel(
             client.logout()
             vault.clearAuth()
             vault.setAssistantSession(null, null)
+            notificationsBootstrapped = false
             _state.update {
                 it.copy(
                     user = null,
@@ -1138,6 +1199,10 @@ class AppViewModel(
                     aiMessages = emptyList(),
                     aiSuggestions = emptyList(),
                     aiEditingCustomerInfo = false,
+                    activeAdminConversationPublicId = null,
+                    notifications = emptyList(),
+                    unreadNotificationsCount = 0,
+                    activePopupNotification = null,
                     activeProductDetail = null,
                     activeOrderDetail = null,
                     checkoutRedirectUrl = null,
@@ -1524,14 +1589,203 @@ class AppViewModel(
     }
 
     fun adminReplyConversation(publicId: String, reply: String) {
-        if (reply.isBlank()) return
+        if (reply.isBlank() || _state.value.adminReplying) return
         viewModelScope.launch {
+            _state.update { it.copy(adminReplying = true) }
             when (val res = client.replyAdminConversation(publicId, reply.trim())) {
                 is ApiResult.Success -> {
-                    showToast("Reply sent live to visitor & echoed to Telegram.")
-                    loadAdminData()
+                    _state.update { it.copy(adminReplying = false) }
+                    showToast("Reply sent live to customer & synced to Telegram.")
+                    refreshAdminConversations()
                 }
-                is ApiResult.Failure -> showToast(res.message)
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(adminReplying = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminUpdateConversationStatus(publicId: String, status: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateAdminConversationStatus(publicId, status)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    val msg = when (status) {
+                        "resolved" -> "Conversation marked resolved."
+                        "ai_active" -> "Returned conversation to AI Brain."
+                        else -> res.data.message.ifBlank { "Conversation status updated." }
+                    }
+                    showToast(msg)
+                    refreshAdminConversations()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun openAdminConversation(publicId: String) {
+        _state.update { it.copy(activeAdminConversationPublicId = publicId) }
+        refreshAdminConversations()
+    }
+
+    fun closeAdminConversation() {
+        _state.update { it.copy(activeAdminConversationPublicId = null) }
+    }
+
+    fun setAdminSupportFilter(filter: String) {
+        _state.update { it.copy(adminSupportFilter = filter) }
+    }
+
+    fun refreshAdminConversations() {
+        if (_state.value.user?.isAdmin != true) return
+        viewModelScope.launch {
+            when (val conv = client.getAdminConversations()) {
+                is ApiResult.Success -> _state.update { it.copy(adminConversations = conv.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    // --- Real-Time Push & In-App Notification Center ---
+
+    fun loadNotifications(initial: Boolean = false) {
+        val currentUser = _state.value.user ?: return
+        viewModelScope.launch {
+            val afterId = if (initial || !notificationsBootstrapped) 0 else vault.getLastNotificationId()
+            when (val res = client.getNotifications(afterId = afterId, limit = 25)) {
+                is ApiResult.Success -> {
+                    val payload = res.data
+                    if (payload.latestId > vault.getLastNotificationId()) {
+                        vault.setLastNotificationId(payload.latestId)
+                    }
+
+                    if (!notificationsBootstrapped || initial) {
+                        notificationsBootstrapped = true
+                        _state.update {
+                            it.copy(
+                                notifications = payload.data,
+                                unreadNotificationsCount = payload.unreadCount,
+                            )
+                        }
+                        return@launch
+                    }
+
+                    val fresh = payload.data
+                    _state.update { st ->
+                        val existingIds = st.notifications.map { it.id }.toSet()
+                        val merged = (fresh.filter { it.id !in existingIds } + st.notifications).take(40)
+                        st.copy(
+                            notifications = merged,
+                            unreadNotificationsCount = payload.unreadCount,
+                            activePopupNotification = fresh.firstOrNull() ?: st.activePopupNotification,
+                        )
+                    }
+
+                    if (fresh.isNotEmpty()) {
+                        fresh.reversed().take(3).forEach { notif ->
+                            onPushNotification?.invoke(notif)
+                        }
+                        // Live-refresh affected Admin & Client data panels immediately on incoming alerts
+                        if (currentUser.isAdmin) {
+                            if (fresh.any { it.type in setOf("chat_message", "member_chat_joined", "human_handoff") }) {
+                                refreshAdminConversations()
+                            }
+                            if (fresh.any { it.type in setOf("new_inquiry", "new_order", "new_review") }) {
+                                loadWorkspaceData()
+                            }
+                        } else if (fresh.any { it.type == "admin_reply" }) {
+                            restoreAssistantSessionIfAny()
+                        } else if (fresh.any { it.type == "payment_verified" }) {
+                            loadOrders()
+                        }
+                    }
+                }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun dismissPopupNotification() {
+        _state.update { it.copy(activePopupNotification = null) }
+    }
+
+    fun markNotificationRead(id: Int) {
+        _state.update { st ->
+            val wasUnread = st.notifications.any { it.id == id && !it.isRead }
+            st.copy(
+                notifications = st.notifications.map { if (it.id == id) it.copy(isRead = true) else it },
+                unreadNotificationsCount = if (wasUnread) (st.unreadNotificationsCount - 1).coerceAtLeast(0) else st.unreadNotificationsCount,
+            )
+        }
+        viewModelScope.launch {
+            client.markNotificationRead(id)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        _state.update { st ->
+            st.copy(
+                notifications = st.notifications.map { it.copy(isRead = true) },
+                unreadNotificationsCount = 0,
+            )
+        }
+        viewModelScope.launch {
+            client.markAllNotificationsRead()
+        }
+    }
+
+    fun handleNotificationClick(item: UserNotificationDto) {
+        dismissPopupNotification()
+        if (!item.isRead) markNotificationRead(item.id)
+        handleDeepLinkIntent(
+            section = item.payloadString("workspace_section"),
+            conversationPublicId = item.payloadString("conversation_public_id"),
+            targetTab = item.payloadString("target_tab"),
+        )
+    }
+
+    fun handleDeepLinkIntent(section: String?, conversationPublicId: String?, targetTab: String?) {
+        val currentUser = _state.value.user
+        if (targetTab == "ai_brain") {
+            selectTab(AppTab.AiBrain)
+            return
+        }
+        if (currentUser?.isAdmin == true) {
+            val targetSection = when {
+                !section.isNullOrBlank() -> section
+                !conversationPublicId.isNullOrBlank() -> "inbox"
+                else -> "overview_mgmt"
+            }
+            openWorkspaceSection(targetSection)
+            if (!conversationPublicId.isNullOrBlank()) {
+                openAdminConversation(conversationPublicId)
+            }
+            return
+        }
+        if (currentUser != null && !section.isNullOrBlank()) {
+            openWorkspaceSection(section)
+        }
+    }
+
+    private fun startLiveNotificationsAndSupportLoop() {
+        viewModelScope.launch {
+            while (true) {
+                delay(4000L)
+                val st = _state.value
+                val currentUser = st.user ?: continue
+                loadNotifications(initial = !notificationsBootstrapped)
+                if (
+                    currentUser.isAdmin &&
+                    (st.activeAdminConversationPublicId != null ||
+                        (st.activeTab == AppTab.Workspace && resolvedWorkspaceSection() == "inbox"))
+                ) {
+                    refreshAdminConversations()
+                }
             }
         }
     }

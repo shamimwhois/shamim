@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ReviewInvite;
 use App\Models\User;
 use App\Services\CustomerReviewService;
+use App\Services\NotificationCenterService;
 use App\Services\Telegram\TelegramBotService;
 use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
@@ -427,7 +428,8 @@ class CustomerReviewController extends Controller
             $reviews->flushCache();
         }
 
-        // Non-blocking Telegram notification so Admin can moderate & reply rapidly.
+        // Non-blocking Telegram + real-time Admin App/Web notification so Admin can moderate & reply rapidly.
+        app(NotificationCenterService::class)->onNewReview($review);
         try {
             $telegram->notifyNewReview($review);
         } catch (Throwable) {

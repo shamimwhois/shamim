@@ -2,13 +2,13 @@ import {
   ArrowRight,
   BrainCircuit,
   ClipboardCheck,
-  FileDown,
   Globe,
   Headphones,
   Layers,
   Mail,
   MapPin,
   Radio,
+  Smartphone,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { Badge, Button, ButtonLink, SystemsBlueprint3D } from '@/design-system';
@@ -41,7 +41,7 @@ function HeroMetaStrip({ author }: { author: PortfolioPayload['author'] }) {
   );
 }
 
-function HeroActionRow({ author }: { author: PortfolioPayload['author'] }) {
+function HeroActionRow() {
   const { openAiBrain } = useApp();
 
   return (
@@ -64,17 +64,9 @@ function HeroActionRow({ author }: { author: PortfolioPayload['author'] }) {
         <Mail className="h-4 w-4" /> Direct Inquiry
       </ButtonLink>
 
-      {author.cv_action.visible && (
-        author.cv_action.mode === 'resume' ? (
-          <ButtonLink to="/resume" size="lg" variant="secondary">
-            <FileDown className="h-4 w-4" /> {author.cv_action.label}
-          </ButtonLink>
-        ) : (
-          <ButtonLink href={author.cv_action.url} external={author.cv_action.external} size="lg" variant="secondary">
-            <FileDown className="h-4 w-4" /> {author.cv_action.label}
-          </ButtonLink>
-        )
-      )}
+      <ButtonLink to="/download" size="lg" variant="secondary">
+        <Smartphone className="h-4 w-4 text-[var(--accent)]" /> Download App
+      </ButtonLink>
 
       <ButtonLink to="/marketplace" size="lg" variant="ghost">
         Explore Packages <ArrowRight className="h-4 w-4" />
@@ -111,7 +103,7 @@ export function PortraitHeroSection({
           {author.tagline}
         </p>
 
-        <HeroActionRow author={author} />
+        <HeroActionRow />
 
         <div className="mt-10 grid grid-cols-2 gap-5 border-t border-[var(--border-hairline)] pt-6 sm:grid-cols-4">
           {stats.map((stat) => (
@@ -171,7 +163,7 @@ export function BentoCommandHero({ author, stats, phpVersion, heroImageUrl }: He
               {author.tagline}
             </p>
           </div>
-          <HeroActionRow author={author} />
+          <HeroActionRow />
         </div>
 
         {/* Visual Portrait Showcase Bento Tile */}

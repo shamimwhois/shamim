@@ -24,6 +24,23 @@ use Illuminate\Support\Facades\Route;
 Route::get('/feed.xml', FeedController::class)->name('feed');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 Route::get('/robots.txt', RobotsController::class)->name('robots');
+Route::get('/.well-known/assetlinks.json', static function () {
+    return response()->json([
+        [
+            'relation' => [
+                'delegate_permission/common.handle_all_urls',
+                'delegate_permission/common.get_login_creds',
+            ],
+            'target' => [
+                'namespace' => 'android_app',
+                'package_name' => 'com.shamimstack.devfolio',
+                'sha256_cert_fingerprints' => [
+                    'F1:13:DA:A4:5A:AA:91:49:19:5F:EE:1F:A3:52:26:9E:EE:09:5A:10:1C:ED:79:BA:86:F4:4E:04:6E:E5:AB:18',
+                ],
+            ],
+        ],
+    ], 200, ['Cache-Control' => 'public, max-age=3600']);
+})->name('well-known.assetlinks');
 Route::get('/og/{type}/{slug}.png', OgImageController::class)
     ->where(['type' => 'page|post|product', 'slug' => '[A-Za-z0-9._-]+'])
     ->name('og.image');

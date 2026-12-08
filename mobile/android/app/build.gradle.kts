@@ -34,8 +34,8 @@ android {
   namespace = "com.shamimstack.devfolio"
   compileSdk = 36
 
-  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.1.0"
-  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 2
+  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.3.0"
+  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 3
 
   val keystorePropsFile = rootProject.file("keystore.properties")
   val keystoreProps = Properties().apply {
@@ -65,7 +65,7 @@ android {
         storePassword = ksPassword
         keyAlias = ksKeyAlias
         keyPassword = ksKeyPassword
-        enableV1Signing = true
+        enableV1Signing = false
         enableV2Signing = true
         enableV3Signing = true
       }
@@ -95,7 +95,7 @@ android {
       if (hasReleaseSigning) {
         signingConfig = signingConfigs.getByName("release")
       }
-      buildConfigField("String", "API_BASE_URL", "\"https://shamimstack.com/api/v1\"")
+      buildConfigField("String", "API_BASE_URL", "\"https://www.shamimstack.com/api/v1\"")
       buildConfigField("String", "LAN_API_BASE_URL", "\"\"")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }

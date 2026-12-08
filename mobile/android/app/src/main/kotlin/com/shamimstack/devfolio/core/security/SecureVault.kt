@@ -29,6 +29,8 @@ interface TokenVault {
     fun setDarkThemePreference(isDark: Boolean)
     fun getThemePresetPreference(): String?
     fun setThemePresetPreference(preset: String)
+    fun getLastNotificationId(): Int
+    fun setLastNotificationId(id: Int)
     fun clearAuth()
 }
 
@@ -198,10 +200,18 @@ class EncryptedTokenVault(context: Context) : TokenVault {
     override fun getApiBaseUrl(): String {
         val stored = nonSensitivePrefs.getString(KEY_API_BASE_URL, null)?.trim()
             ?: encryptedPrefs?.getString(KEY_API_BASE_URL, null)?.trim()
-        return if (!stored.isNullOrBlank() && ApiUrlPolicy.isAllowed(stored)) {
+        val resolved = if (!stored.isNullOrBlank() && ApiUrlPolicy.isAllowed(stored)) {
             stored.trimEnd('/')
         } else {
             BuildConfig.API_BASE_URL.trimEnd('/')
+        }
+        // Automatically migrate legacy apex host to canonical www.shamimstack.com to avoid HTTP 301 POST-to-GET drops
+        return if (resolved.equals("https://shamimstack.com/api/v1", ignoreCase = true)) {
+            val canonical = "https://www.shamimstack.com/api/v1"
+            nonSensitivePrefs.edit().putString(KEY_API_BASE_URL, canonical).apply()
+            canonical
+        } else {
+            resolved
         }
     }
 
@@ -231,9 +241,19 @@ class EncryptedTokenVault(context: Context) : TokenVault {
         nonSensitivePrefs.edit().putString(KEY_THEME_PRESET, preset.trim()).apply()
     }
 
+    override fun getLastNotificationId(): Int =
+        nonSensitivePrefs.getInt(KEY_LAST_NOTIFICATION_ID, 0).coerceAtLeast(0)
+
+    override fun setLastNotificationId(id: Int) {
+        if (id > getLastNotificationId()) {
+            nonSensitivePrefs.edit().putInt(KEY_LAST_NOTIFICATION_ID, id).apply()
+        }
+    }
+
     override fun clearAuth() {
         memoryAuthToken = null
         encryptedPrefs?.edit()?.remove(KEY_AUTH_TOKEN)?.apply()
+        nonSensitivePrefs.edit().remove(KEY_LAST_NOTIFICATION_ID).apply()
     }
 
     private companion object {
@@ -249,6 +269,7 @@ class EncryptedTokenVault(context: Context) : TokenVault {
         const val KEY_API_BASE_URL = "api_base_url"
         const val KEY_DARK_THEME = "dark_theme_pref"
         const val KEY_THEME_PRESET = "theme_preset_pref"
+        const val KEY_LAST_NOTIFICATION_ID = "last_notification_id"
     }
 }
 
@@ -261,6 +282,7 @@ class MemoryTokenVault(
     private var customerInfo: AssistantCustomerInfo = AssistantCustomerInfo()
     private var darkTheme: Boolean? = true
     private var themePreset: String? = null
+    private var lastNotificationId: Int = 0
 
     override fun getAuthToken(): String? = authToken
     override fun setAuthToken(token: String?) { authToken = token?.takeIf { it.isNotBlank() } }
@@ -283,5 +305,10 @@ class MemoryTokenVault(
     override fun setDarkThemePreference(isDark: Boolean) { darkTheme = isDark }
     override fun getThemePresetPreference(): String? = themePreset
     override fun setThemePresetPreference(preset: String) { themePreset = preset }
-    override fun clearAuth() { authToken = null }
+    override fun getLastNotificationId(): Int = lastNotificationId
+    override fun setLastNotificationId(id: Int) { if (id > lastNotificationId) lastNotificationId = id }
+    override fun clearAuth() {
+        authToken = null
+        lastNotificationId = 0
+    }
 }

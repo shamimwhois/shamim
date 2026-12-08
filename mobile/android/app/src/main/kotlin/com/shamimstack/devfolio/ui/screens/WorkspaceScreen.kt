@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shamimstack.devfolio.core.model.AdminCustomerReviewDto
+import com.shamimstack.devfolio.core.model.AiConversationDto
 import com.shamimstack.devfolio.core.model.OrderDto
 import com.shamimstack.devfolio.core.model.ProductCategoryDto
 import com.shamimstack.devfolio.core.model.SellerProductDto
@@ -656,61 +658,208 @@ fun WorkspaceScreen(
             }
         }
 
-        // LIVE SUPPORT INBOX
+        // LIVE SUPPORT INBOX (Full Native Admin Live Support Desk)
         if (section == "inbox" && user.isAdmin) {
-            if (state.adminConversations.isEmpty()) {
-                item { DevFolioCard { Text("No active support conversations yet.", color = p.textSecondary) } }
-            } else {
-                items(state.adminConversations.take(12), key = { "conv_${it.publicId}" }) { conv ->
-                    val draft = replyDrafts[conv.publicId].orEmpty()
+            item {
+                val liveHandoffCount = state.adminConversations.count { it.status == "human_handoff" }
+                val onlineCount = state.adminConversations.count { it.visitorIsOnline }
+                DevFolioCard(accentBorder = liveHandoffCount > 0, accentWash = liveHandoffCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "ADMIN LIVE SUPPORT DESK",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.accentInk,
+                            )
+                            Text(
+                                "Real-Time Customer Support",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
+                            )
+                            Text(
+                                "$liveHandoffCount live handoff · $onlineCount online now · Auto-syncs every 4s",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.textMuted,
+                            )
+                        }
+                        IconButton(onClick = { vm.refreshAdminConversations() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Sync inbox", tint = p.accent)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val filters = listOf(
+                        "all" to "All (${state.adminConversations.size})",
+                        "human_handoff" to "Live Handoff ($liveHandoffCount)",
+                        "online" to "Online ($onlineCount)",
+                        "ai_active" to "AI Active",
+                        "resolved" to "Resolved",
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        filters.forEach { (key, label) ->
+                            val selected = state.adminSupportFilter == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { vm.setAdminSupportFilter(key) },
+                                label = { Text(label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = p.accentSoft,
+                                    selectedLabelColor = p.accentInk,
+                                    labelColor = p.textSecondary,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = p.borderHairline,
+                                    selectedBorderColor = p.accentBorder,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            val filteredConversations = state.adminConversations.filter { c ->
+                when (state.adminSupportFilter) {
+                    "human_handoff" -> c.status == "human_handoff"
+                    "online" -> c.visitorIsOnline
+                    "ai_active" -> c.status == "ai_active" || c.status == "awaiting_permission"
+                    "resolved" -> c.status == "resolved" || c.status == "closed"
+                    else -> true
+                }
+            }
+
+            if (filteredConversations.isEmpty()) {
+                item {
                     DevFolioCard {
+                        Text(
+                            "No conversations match this filter right now.",
+                            color = p.textSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            } else {
+                items(filteredConversations, key = { "conv_${it.publicId}" }) { conv ->
+                    val draft = replyDrafts[conv.publicId].orEmpty()
+                    val lastMsg = conv.messages.lastOrNull()
+                    DevFolioCard(accentBorder = conv.status == "human_handoff" || conv.visitorIsOnline) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                "${conv.visitorName ?: "Visitor"} (${conv.shortRef})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = p.textPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${conv.visitorName ?: "Visitor"} · ${conv.shortRef}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textPrimary,
+                                )
+                                if (!conv.visitorEmail.isNullOrBlank() || !conv.clientPhone.isNullOrBlank()) {
+                                    Text(
+                                        listOfNotNull(
+                                            conv.visitorEmail?.takeIf { it.isNotBlank() },
+                                            conv.clientPhone?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = p.textMuted,
+                                    )
+                                }
+                            }
                             StatusPill(
-                                conv.status,
-                                if (conv.status == "human_handoff") PillTone.Amber else PillTone.Neutral,
+                                text = when (conv.status) {
+                                    "human_handoff" -> "Live Handoff"
+                                    "resolved" -> "Resolved"
+                                    else -> "AI Active"
+                                },
+                                tone = when (conv.status) {
+                                    "human_handoff" -> PillTone.Amber
+                                    "resolved" -> PillTone.Neutral
+                                    else -> PillTone.Accent
+                                },
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             if (conv.isAuthenticatedMember) {
                                 StatusPill("Verified Member", PillTone.Accent)
                             }
                             StatusPill(
-                                if (conv.visitorIsOnline) "In Chat" else "Away",
+                                if (conv.visitorIsOnline) "● Online in Chat" else "Away",
                                 if (conv.visitorIsOnline) PillTone.Accent else PillTone.Neutral,
                             )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        conv.messages.takeLast(2).forEach { m ->
-                            val who = m.senderName?.takeIf { it.isNotBlank() } ?: when {
-                                m.isVisitor -> "VISITOR"
-                                m.isHumanAdmin -> "SHAMIM"
-                                m.isSystem -> "SYSTEM"
-                                else -> "AI"
+                            conv.pricingEstimate?.formattedUsd?.takeIf { it.isNotBlank() }?.let { est ->
+                                StatusPill(est, PillTone.Amber)
                             }
-                            Text(
-                                "$who: ${m.body}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = p.textSecondary,
-                                maxLines = 3,
-                            )
+                            StatusPill("${conv.messagesCount} msgs", PillTone.Neutral)
+                        }
+                        if (lastMsg != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.subtle,
+                                border = BorderStroke(1.dp, p.borderHairline),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                val who = lastMsg.senderName?.takeIf { it.isNotBlank() } ?: when {
+                                    lastMsg.isVisitor -> "Customer"
+                                    lastMsg.isHumanAdmin -> "Shamim"
+                                    lastMsg.isSystem -> "System"
+                                    else -> "AI"
+                                }
+                                Text(
+                                    "$who: ${lastMsg.body}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.textSecondary,
+                                    maxLines = 2,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(
+                                onClick = { vm.openAdminConversation(conv.publicId) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Open Live Support Chat", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (conv.status != "resolved") {
+                                OutlinedButton(
+                                    onClick = { vm.adminUpdateConversationStatus(conv.publicId, "resolved") },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    Text("Resolve", fontSize = 11.sp, color = p.textPrimary)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(
                                 value = draft,
                                 onValueChange = { replyDrafts[conv.publicId] = it },
-                                placeholder = { Text("Write a reply...", fontSize = 12.sp) },
+                                placeholder = { Text("Quick live reply...", fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -719,10 +868,10 @@ fun WorkspaceScreen(
                                     vm.adminReplyConversation(conv.publicId, draft)
                                     replyDrafts[conv.publicId] = ""
                                 },
-                                enabled = draft.isNotBlank(),
+                                enabled = draft.isNotBlank() && !state.adminReplying,
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.accent, contentColor = p.accentFg),
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send Reply")
+                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send Quick Reply")
                             }
                         }
                     }
@@ -1021,6 +1170,87 @@ fun WorkspaceScreen(
                     }
                 }
             }
+            item {
+                DevFolioCard(accentBorder = state.apiConnected) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "LIVE PLATFORM & API ENDPOINTS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.accentInk,
+                            )
+                            Text(
+                                "shamimstack.com · Real-Time Sync",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
+                            )
+                        }
+                        StatusPill(
+                            text = if (state.apiConnected) {
+                                state.apiLatencyMs?.let { "Online · ${it}ms" } ?: "Online"
+                            } else {
+                                "Offline"
+                            },
+                            tone = if (state.apiConnected) PillTone.Accent else PillTone.Amber,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val liveRows = listOf(
+                        "Website" to state.canonicalSiteUrl,
+                        "Active API Base" to state.apiBaseUrl,
+                        "Health Check" to "${state.apiBaseUrl}/health",
+                        "Auth & Login" to "${state.apiBaseUrl}/auth/login",
+                        "Live AI & Support" to "${state.apiBaseUrl}/assistant/conversations",
+                        "Push Notifications" to "${state.apiBaseUrl}/notifications",
+                        "APK Release Feed" to "${state.apiBaseUrl}/mobile/release",
+                        "App Links Verify" to "${state.canonicalSiteUrl}/.well-known/assetlinks.json",
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        liveRows.forEach { (label, url) ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(p.subtle)
+                                    .border(1.dp, p.borderHairline, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                                Text(
+                                    text = url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = p.textPrimary,
+                                )
+                            }
+                        }
+                    }
+                    if (state.phpVersion.isNotBlank() || state.laravelVersion.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Runtime: PHP ${state.phpVersion.ifBlank { "8.5" }} · Laravel ${state.laravelVersion.ifBlank { "13" }} · App v${state.serverVersion}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = p.textMuted,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { vm.pingHealth(showToastOnResult = true) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ping Live Server", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
         }
 
         item { Spacer(Modifier.height(24.dp)) }
@@ -1086,6 +1316,20 @@ fun WorkspaceScreen(
                     showCreatePackageSheet = false
                 }
             },
+        )
+    }
+
+    val activeSupportConv = state.activeAdminConversationPublicId?.let { id ->
+        state.adminConversations.find { it.publicId == id }
+    }
+    if (activeSupportConv != null && user.isAdmin) {
+        AdminLiveSupportChatSheet(
+            conv = activeSupportConv,
+            replying = state.adminReplying,
+            onDismiss = { vm.closeAdminConversation() },
+            onRefresh = { vm.refreshAdminConversations() },
+            onSendReply = { text -> vm.adminReplyConversation(activeSupportConv.publicId, text) },
+            onUpdateStatus = { status -> vm.adminUpdateConversationStatus(activeSupportConv.publicId, status) },
         )
     }
 
@@ -1637,6 +1881,211 @@ private fun AdminModerateReviewSheet(
                 colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
             ) {
                 Text("Save Changes", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminLiveSupportChatSheet(
+    conv: AiConversationDto,
+    replying: Boolean,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onSendReply: (String) -> Unit,
+    onUpdateStatus: (String) -> Unit,
+) {
+    val p = LocalDevFolioPalette.current
+    var draft by remember(conv.publicId) { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(conv.messages.size) {
+        if (conv.messages.isNotEmpty()) {
+            listState.animateScrollToItem(conv.messages.lastIndex)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = p.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.88f)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = conv.visitorName ?: "Website Visitor",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textPrimary,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            conv.shortRef,
+                            conv.visitorEmail?.takeIf { it.isNotBlank() },
+                            conv.clientPhone?.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.textMuted,
+                    )
+                }
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh thread", tint = p.accent)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (conv.isAuthenticatedMember) {
+                    StatusPill("Verified Member", PillTone.Accent)
+                }
+                StatusPill(
+                    if (conv.visitorIsOnline) "● Online Now" else "Away",
+                    if (conv.visitorIsOnline) PillTone.Accent else PillTone.Neutral,
+                )
+                StatusPill(
+                    when (conv.status) {
+                        "human_handoff" -> "Live Handoff"
+                        "resolved" -> "Resolved"
+                        else -> "AI Active"
+                    },
+                    if (conv.status == "human_handoff") PillTone.Amber else PillTone.Neutral,
+                )
+                conv.pricingEstimate?.formattedUsd?.takeIf { it.isNotBlank() }?.let { est ->
+                    StatusPill(est, PillTone.Amber)
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { onUpdateStatus("resolved") },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Icon(Icons.Rounded.CheckCircleOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = p.accent)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Mark Resolved", fontSize = 11.sp, color = p.textPrimary)
+                }
+                OutlinedButton(
+                    onClick = { onUpdateStatus("ai_active") },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Icon(Icons.Rounded.SmartToy, contentDescription = null, modifier = Modifier.size(14.dp), tint = p.accentInk)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Resume AI", fontSize = 11.sp, color = p.textPrimary)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = p.borderHairline)
+            Spacer(Modifier.height(8.dp))
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
+                items(conv.messages, key = { "adm_msg_${it.id}" }) { msg ->
+                    val isAdminMsg = msg.isHumanAdmin
+                    val isSystemMsg = msg.isSystem
+                    val bubbleBg = when {
+                        isAdminMsg -> p.accent
+                        isSystemMsg -> p.subtle
+                        msg.isAi -> p.accentSoft
+                        else -> p.elevated
+                    }
+                    val bubbleText = if (isAdminMsg) p.accentFg else p.textPrimary
+                    val senderLabel = msg.senderName?.takeIf { it.isNotBlank() } ?: when {
+                        msg.isVisitor -> conv.visitorName ?: "Customer"
+                        msg.isHumanAdmin -> "Shamim (Admin)"
+                        msg.isSystem -> "System"
+                        else -> "AI Brain"
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = when {
+                            isAdminMsg -> Alignment.End
+                            isSystemMsg -> Alignment.CenterHorizontally
+                            else -> Alignment.Start
+                        },
+                    ) {
+                        Text(
+                            text = senderLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = p.textMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = bubbleBg,
+                            border = if (isAdminMsg) null else BorderStroke(1.dp, p.borderHairline),
+                            modifier = Modifier.widthIn(max = 310.dp),
+                        ) {
+                            Text(
+                                text = msg.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = bubbleText,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = p.borderHairline)
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("Reply live to customer...", fontSize = 12.sp) },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                )
+                FilledIconButton(
+                    onClick = {
+                        val toSend = draft
+                        draft = ""
+                        onSendReply(toSend)
+                    },
+                    enabled = draft.isNotBlank() && !replying,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.accent, contentColor = p.accentFg),
+                ) {
+                    if (replying) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accentFg)
+                    } else {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send Support Reply")
+                    }
+                }
             }
         }
     }

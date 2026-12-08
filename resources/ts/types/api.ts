@@ -1229,3 +1229,32 @@ export interface AdminReviewInviteRecord {
   used_at: string | null;
   created_at: string | null;
 }
+
+export interface UserNotificationItem {
+  id: number;
+  type:
+    | 'chat_message'
+    | 'member_chat_joined'
+    | 'human_handoff'
+    | 'admin_reply'
+    | 'new_inquiry'
+    | 'new_review'
+    | 'new_order'
+    | 'payment_verified'
+    | 'system'
+    | string;
+  severity: 'info' | 'success' | 'warning' | 'urgent';
+  title: string;
+  body: string;
+  action_route: string | null;
+  action_payload: Record<string, unknown>;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string | null;
+}
+
+export interface UserNotificationsResponse {
+  unread_count: number;
+  latest_id: number;
+  data: UserNotificationItem[];
+}

@@ -16,6 +16,7 @@ use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AuditLogger;
 use App\Services\AutomationSettings;
+use App\Services\NotificationCenterService;
 use App\Services\Security\AiPromptSafetyGuard;
 use App\Services\Security\SafeOutboundUrlValidator;
 use App\Services\SiteSettings;
@@ -857,11 +858,14 @@ class AutomationController extends Controller
             'last_message_at' => now(),
         ])->save();
 
-        // Mirror Admin's web reply to Telegram so mobile/desktop Telegram stays in sync & replyable
-        $telegramEcho = $telegram->forwardAdminWebReply($conversation, $actor->name, $message->body, 'Web Inbox');
+        // Mirror Admin's web/app reply to Telegram so mobile/desktop Telegram stays in sync & replyable
+        $telegramEcho = $telegram->forwardAdminWebReply($conversation, $actor->name, $message->body, 'Admin Support');
         if ($telegramEcho['ok'] && $telegramEcho['message_id'] !== null) {
             $message->forceFill(['telegram_message_id' => $telegramEcho['message_id']])->save();
         }
+
+        // Notify signed-in client in real time when Admin replies
+        app(NotificationCenterService::class)->onAdminRepliedToConversation($conversation, $message);
 
         // Automatically teach the AI Brain from verified Admin replies (PII-scrubbed & safety-checked)
         $learned = $learning->learnFromAdminReply($conversation, $message, $actor);

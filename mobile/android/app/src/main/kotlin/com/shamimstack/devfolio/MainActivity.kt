@@ -1,18 +1,31 @@
 package com.shamimstack.devfolio
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,10 +37,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shamimstack.devfolio.core.model.*
 import com.shamimstack.devfolio.core.network.DevFolioClient
+import com.shamimstack.devfolio.core.notifications.NotificationHelper
 import com.shamimstack.devfolio.core.security.EncryptedTokenVault
 import com.shamimstack.devfolio.core.theme.DevFolioTheme
 import com.shamimstack.devfolio.core.theme.LocalDevFolioPalette
@@ -48,12 +64,25 @@ import com.shamimstack.devfolio.ui.components.AccountSidebarDrawerContent
 import com.shamimstack.devfolio.ui.components.RatingDistributionCard
 import com.shamimstack.devfolio.ui.components.ReviewCardItem
 import com.shamimstack.devfolio.ui.screens.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
+data class NotificationDeepLink(
+    val notificationId: Int = 0,
+    val section: String? = null,
+    val conversationPublicId: String? = null,
+    val targetTab: String? = null,
+)
+
 class MainActivity : ComponentActivity() {
+    private val pendingDeepLink = MutableStateFlow<NotificationDeepLink?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        NotificationHelper.ensureChannels(applicationContext)
+        captureDeepLink(intent)
 
         val vault = EncryptedTokenVault(applicationContext)
         val client = DevFolioClient(vault)
@@ -66,6 +95,7 @@ class MainActivity : ComponentActivity() {
                 },
             )
             val state by vm.state.collectAsStateWithLifecycle()
+            val deepLink by pendingDeepLink.collectAsStateWithLifecycle()
             val view = LocalView.current
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, view)
@@ -73,9 +103,55 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = !state.darkTheme
             }
 
+            // Wire real Android system push notifications & WorkManager background sync
+            LaunchedEffect(vm) {
+                vm.onPushNotification = { notif ->
+                    NotificationHelper.showPushNotification(applicationContext, notif)
+                }
+            }
+
+            LaunchedEffect(state.user?.id) {
+                if (state.user != null) {
+                    NotificationHelper.scheduleBackgroundSync(applicationContext)
+                } else {
+                    NotificationHelper.cancelBackgroundSync(applicationContext)
+                }
+            }
+
+            LaunchedEffect(deepLink, state.user?.id) {
+                val link = deepLink ?: return@LaunchedEffect
+                if (state.user != null) {
+                    if (link.notificationId > 0) vm.markNotificationRead(link.notificationId)
+                    vm.handleDeepLinkIntent(link.section, link.conversationPublicId, link.targetTab)
+                    pendingDeepLink.value = null
+                }
+            }
+
             DevFolioTheme(darkTheme = state.darkTheme, presetId = state.themePreset) {
                 DevFolioAppShell(state = state, vm = vm)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureDeepLink(intent)
+    }
+
+    private fun captureDeepLink(intent: Intent?) {
+        val extras = intent?.extras ?: return
+        val section = extras.getString(NotificationHelper.EXTRA_WORKSPACE_SECTION)
+        val convId = extras.getString(NotificationHelper.EXTRA_CONVERSATION_PUBLIC_ID)
+        val targetTab = extras.getString(NotificationHelper.EXTRA_TARGET_TAB)
+        val notifId = extras.getInt(NotificationHelper.EXTRA_NOTIFICATION_ID, 0)
+        if (!section.isNullOrBlank() || !convId.isNullOrBlank() || !targetTab.isNullOrBlank()) {
+            pendingDeepLink.value = NotificationDeepLink(
+                notificationId = notifId,
+                section = section,
+                conversationPublicId = convId,
+                targetTab = targetTab,
+            )
         }
     }
 }
@@ -87,10 +163,40 @@ fun DevFolioAppShell(
     vm: AppViewModel,
 ) {
     val p = LocalDevFolioPalette.current
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showDebugServerDialog by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+
+    // Request Android 13+ POST_NOTIFICATIONS runtime permission when signed in
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            NotificationHelper.ensureChannels(context)
+        }
+    }
+
+    LaunchedEffect(state.user?.id) {
+        if (
+            state.user != null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context)
+        ) {
+            delay(800L)
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Auto-dismiss floating foreground popup banner after 8 seconds
+    LaunchedEffect(state.activePopupNotification?.id) {
+        if (state.activePopupNotification != null) {
+            delay(8000L)
+            vm.dismissPopupNotification()
+        }
+    }
 
     val activeSection = remember(state.user, state.workspaceSection) {
         vm.resolvedWorkspaceSection()
@@ -135,6 +241,9 @@ fun DevFolioAppShell(
                 },
                 onClose = {
                     scope.launch { drawerState.close() }
+                },
+                onPingServer = {
+                    vm.pingHealth(showToastOnResult = true)
                 },
             )
         },
@@ -207,6 +316,41 @@ fun DevFolioAppShell(
                             }
                         },
                         actions = {
+                            if (state.user != null) {
+                                IconButton(
+                                    onClick = {
+                                        vm.loadNotifications(initial = false)
+                                        showNotificationsSheet = true
+                                    },
+                                ) {
+                                    Box {
+                                        Icon(
+                                            imageVector = if (state.unreadNotificationsCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.Notifications,
+                                            contentDescription = "Notifications",
+                                            tint = if (state.unreadNotificationsCount > 0) p.accent else p.textSecondary,
+                                        )
+                                        if (state.unreadNotificationsCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 4.dp, y = (-4).dp)
+                                                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(p.danger)
+                                                    .padding(horizontal = 4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = if (state.unreadNotificationsCount > 99) "99+" else "${state.unreadNotificationsCount}",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = androidx.compose.ui.graphics.Color.White,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             IconButton(onClick = { vm.refreshAll() }) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = p.textSecondary)
                             }
@@ -323,6 +467,215 @@ fun DevFolioAppShell(
                         )
                     }
                 }
+
+                // Live Foreground Floating Popup Notification Banner
+                val popup = state.activePopupNotification
+                AnimatedVisibility(
+                    visible = popup != null,
+                    enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    if (popup != null) {
+                        val borderColor = when (popup.severity) {
+                            "urgent" -> p.danger
+                            "warning" -> p.amber
+                            else -> p.accentBorder
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = p.elevated,
+                            border = BorderStroke(1.5.dp, borderColor),
+                            shadowElevation = 10.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.handleNotificationClick(popup) },
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = null,
+                                            tint = if (popup.severity == "urgent") p.danger else p.accent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = popup.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.dismissPopupNotification() },
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = p.textMuted, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = popup.body,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(
+                                        onClick = { vm.dismissPopupNotification() },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("Dismiss", fontSize = 11.sp, color = p.textMuted)
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Button(
+                                        onClick = { vm.handleNotificationClick(popup) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                                    ) {
+                                        Text("Open & Reply", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Native Notifications Center Bottom Sheet
+    if (showNotificationsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showNotificationsSheet = false },
+            containerColor = p.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Notifications, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("Notifications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                            Text(
+                                "${state.unreadNotificationsCount} unread · Live sync active",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.textMuted,
+                            )
+                        }
+                    }
+                    if (state.unreadNotificationsCount > 0) {
+                        TextButton(onClick = { vm.markAllNotificationsRead() }) {
+                            Text("Mark all read", fontSize = 12.sp, color = p.accentInk, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (state.notifications.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.DoneAll, contentDescription = null, tint = p.accent, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text("All caught up!", style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                            Text(
+                                "Live customer chats, hiring leads, orders & reviews pop up here automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textMuted,
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(state.notifications, key = { "notif_${it.id}" }) { notif ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (notif.isRead) p.canvas else p.accentSoft,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (notif.isRead) p.borderHairline else p.accentBorder,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showNotificationsSheet = false
+                                        vm.handleNotificationClick(notif)
+                                    },
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = notif.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (!notif.isRead) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(p.accent),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = notif.body,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = p.textSecondary,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -348,7 +701,8 @@ fun DevFolioAppShell(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val presets = buildList {
-                            add("USB" to "http://127.0.0.1:8000/api/v1")
+                            add("shamimstack.com" to "https://www.shamimstack.com/api/v1")
+                            add("USB Local" to "http://127.0.0.1:8000/api/v1")
                             add("Emulator" to "http://10.0.2.2:8000/api/v1")
                             if (BuildConfig.LAN_API_BASE_URL.isNotBlank()) {
                                 add("Wi-Fi LAN" to BuildConfig.LAN_API_BASE_URL)

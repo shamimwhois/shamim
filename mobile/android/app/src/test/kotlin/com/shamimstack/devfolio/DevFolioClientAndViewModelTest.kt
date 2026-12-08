@@ -390,4 +390,141 @@ class DevFolioClientAndViewModelTest {
         assertTrue(hireBody.contains("\"hiring_role\":\"system_design\""))
         assertTrue(hireBody.contains("\"engagement_model\":\"contract\""))
     }
+
+    @Test
+    fun postLoginAndAuthHeadersSurviveCanonicalRedirectAndRejectCrossOriginLeak() = runTest {
+        // 1. Simulate Hostinger 301 canonical redirect on POST /auth/login
+        val redirectedLoginUrl = server.url("/api/v1/auth/login?canonical=1").toString()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(301)
+                .addHeader("Location", redirectedLoginUrl),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "message": "Signed in.",
+                  "token": "sanctum-redirect-survived-token",
+                  "user": {
+                    "id": 1,
+                    "name": "Shamim Admin",
+                    "email": "test@example.com",
+                    "role": "admin"
+                  }
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val loginRes = client.login("test@example.com", "password", "Android Pixel")
+        assertTrue("Login must succeed across 301 redirect: $loginRes", loginRes is ApiResult.Success)
+        assertEquals("sanctum-redirect-survived-token", (loginRes as ApiResult.Success).data.token)
+
+        val firstReq = server.takeRequest()
+        val secondReq = server.takeRequest()
+        assertEquals("POST", firstReq.method)
+        assertEquals("POST", secondReq.method) // MUST stay POST, never downgraded to GET (405)
+        assertTrue(secondReq.body.readUtf8().contains("\"email\":\"test@example.com\""))
+
+        // 2. Authenticated POST across 301 MUST preserve Authorization: Bearer header
+        vault.setAuthToken("sanctum-redirect-survived-token")
+        val redirectedReplyUrl = server.url("/api/v1/admin/automation/conversations/conv-9/reply?canonical=1").toString()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(301)
+                .addHeader("Location", redirectedReplyUrl),
+        )
+        server.enqueue(MockResponse().setBody("""{"message":"Reply sent."}"""))
+
+        val replyRes = client.replyAdminConversation("conv-9", "Live support reply")
+        assertTrue(replyRes is ApiResult.Success)
+        val r1 = server.takeRequest()
+        val r2 = server.takeRequest()
+        assertEquals("POST", r1.method)
+        assertEquals("POST", r2.method)
+        assertEquals("Bearer sanctum-redirect-survived-token", r2.getHeader("Authorization"))
+        assertTrue(r2.body.readUtf8().contains("Live support reply"))
+
+        // 3. Cross-origin redirect to untrusted host MUST NOT be followed (no Bearer leak)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "https://evil.example.com/api/v1/notifications"),
+        )
+        val crossOriginRes = client.getNotifications()
+        assertTrue(crossOriginRes is ApiResult.Failure)
+        assertEquals(302, (crossOriginRes as ApiResult.Failure).statusCode)
+    }
+
+    @Test
+    fun notificationsEndpointsAndAdminSupportStatusWorkEndToEnd() = runTest {
+        vault.setAuthToken("admin-live-token")
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "unread_count": 2,
+                  "latest_id": 15,
+                  "data": [
+                    {
+                      "id": 15,
+                      "type": "chat_message",
+                      "severity": "urgent",
+                      "title": "Live Support: Farhana",
+                      "body": "Need urgent help with payment setup",
+                      "action_route": "/admin/automation",
+                      "action_payload": {
+                        "conversation_public_id": "conv-live-1",
+                        "workspace_section": "inbox"
+                      },
+                      "is_read": false,
+                      "created_at": "2026-12-08T15:00:00Z"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+        server.enqueue(MockResponse().setBody("""{"message":"Notification marked as read."}"""))
+        server.enqueue(MockResponse().setBody("""{"message":"All notifications marked as read."}"""))
+        server.enqueue(MockResponse().setBody("""{"message":"Conversation status updated."}"""))
+
+        val listRes = client.getNotifications(afterId = 10, unreadOnly = true, limit = 20)
+        assertTrue(listRes is ApiResult.Success)
+        val payload = (listRes as ApiResult.Success).data
+        assertEquals(2, payload.unreadCount)
+        assertEquals(15, payload.latestId)
+        assertEquals("conv-live-1", payload.data.first().payloadString("conversation_public_id"))
+        assertEquals("inbox", payload.data.first().payloadString("workspace_section"))
+        val listReq = server.takeRequest()
+        assertEquals("/api/v1/notifications?limit=20&after_id=10&unread_only=1", listReq.path)
+
+        val readOne = client.markNotificationRead(15)
+        assertTrue(readOne is ApiResult.Success)
+        assertEquals("/api/v1/notifications/15/read", server.takeRequest().path)
+
+        val readAll = client.markAllNotificationsRead()
+        assertTrue(readAll is ApiResult.Success)
+        assertEquals("/api/v1/notifications/read-all", server.takeRequest().path)
+
+        val statusRes = client.updateAdminConversationStatus("conv-live-1", "resolved")
+        assertTrue(statusRes is ApiResult.Success)
+        val statusReq = server.takeRequest()
+        assertEquals("PATCH", statusReq.method)
+        assertEquals("/api/v1/admin/automation/conversations/conv-live-1/status", statusReq.path)
+        assertTrue(statusReq.body.readUtf8().contains("\"status\":\"resolved\""))
+
+        server.enqueue(
+            MockResponse().setBody(
+                """{"status":"ok","api_version":"v1","php_version":"8.5.13","laravel_version":"13.45.0","timestamp":"2026-12-08T16:00:00Z"}""",
+            ),
+        )
+        val healthRes = client.getHealth()
+        assertTrue(healthRes is ApiResult.Success)
+        val h = (healthRes as ApiResult.Success).data
+        assertEquals("ok", h.status)
+        assertEquals("8.5.13", h.phpVersion)
+        assertEquals("13.45.0", h.laravelVersion)
+    }
 }

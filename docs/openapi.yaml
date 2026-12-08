@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: ShamimStack (DevFolio) REST API, AI Brain, Direct Telegram Bot, Reviews & MCP Platform
-  version: 4.2.0
+  title: ShamimStack (DevFolio) REST API, AI Brain, Direct Telegram Bot, Live Notifications, Reviews & MCP Platform
+  version: 4.3.0
   description: >
     Complete JSON REST API & JSON-RPC 2.0 MCP Server powering https://shamimstack.com — the React 19 + TypeScript SPA
     and native Kotlin/Compose Android app, 100% database-driven Principal Portfolio CMS, 6-Role Hiring System,
@@ -12,10 +12,10 @@ info:
     Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token),
     Telegram WebApp HMAC-SHA256 initData (X-Telegram-Init-Data), and live RBAC Permission Rules (PermissionRegistry).
 servers:
-  - url: https://shamimstack.com/api/v1
-    description: Production ShamimStack API v1
   - url: https://www.shamimstack.com/api/v1
-    description: Production ShamimStack API v1 (www)
+    description: Production ShamimStack API v1 (canonical)
+  - url: https://shamimstack.com/api/v1
+    description: Production ShamimStack API v1 (apex)
   - url: /api/v1
     description: Relative v1 API base path (local / staging)
 components:
@@ -57,6 +57,43 @@ paths:
       responses:
         '200':
           description: Latest APK version metadata, SHA-256 checksum, download count, and release history
+  /notifications:
+    get:
+      summary: Fetch real-time authenticated notifications (supports ?after_id=, ?unread_only=1, ?limit=)
+      tags: [Notifications]
+      security:
+        - sanctumBearer: []
+        - sanctumCookie: []
+      responses:
+        '200':
+          description: Unread count, latest ID, and real-time notification feed
+  /notifications/read-all:
+    post:
+      summary: Mark all unread notifications for the authenticated user as read
+      tags: [Notifications]
+      security:
+        - sanctumBearer: []
+        - sanctumCookie: []
+      responses:
+        '200':
+          description: All notifications marked as read
+  /notifications/{notification}/read:
+    post:
+      summary: Mark a single owned notification as read
+      tags: [Notifications]
+      security:
+        - sanctumBearer: []
+        - sanctumCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Notification marked as read
+        '404':
+          description: Notification not found or owned by another user
   /assistant/conversations/{publicId}/presence:
     post:
       summary: Heartbeat visitor online/left chat presence and trigger live Telegram activity notifications for authenticated members

@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AutomationSettings;
+use App\Services\NotificationCenterService;
 use App\Services\PortfolioContentService;
 use App\Services\Telegram\TelegramBotService;
 use Illuminate\Http\JsonResponse;
@@ -167,6 +168,9 @@ class TelegramMiniAppController extends Controller
         if ($echo['ok'] && $echo['message_id'] !== null) {
             $message->forceFill(['telegram_message_id' => $echo['message_id']])->save();
         }
+
+        // Notify signed-in member in real time across Web & Android app
+        app(NotificationCenterService::class)->onAdminRepliedToConversation($conversation, $message);
 
         $learned = $learning->learnFromAdminReply($conversation, $message, $actor instanceof User ? $actor : null);
 

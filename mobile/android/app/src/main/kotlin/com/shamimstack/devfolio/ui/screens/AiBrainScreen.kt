@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -502,7 +503,7 @@ fun AiBrainScreen(
                             onClick = { vm.openAuthScreen(false) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Rounded.Login, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (isBn) "অ্যাকাউন্ট আছে? লগইন করে সরাসরি চ্যাট করুন" else "Already have an account? Sign in to skip",

@@ -4,6 +4,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class HealthResponseDto(
+    val status: String = "ok",
+    @SerialName("api_version") val apiVersion: String = "v1",
+    @SerialName("php_version") val phpVersion: String = "",
+    @SerialName("laravel_version") val laravelVersion: String = "",
+    val timestamp: String? = null,
+)
+
+@Serializable
 data class MobileConfigResponse(
     val app: MobileAppMeta = MobileAppMeta(),
     val theme: MobileThemeMeta = MobileThemeMeta(),
@@ -12,10 +21,13 @@ data class MobileConfigResponse(
 
 @Serializable
 data class MobileAppMeta(
-    val name: String = "DevFolio",
+    val name: String = "ShamimStack",
     @SerialName("brand_mark") val brandMark: String = "shamim",
+    @SerialName("site_url") val siteUrl: String = "https://www.shamimstack.com",
+    @SerialName("api_base_url") val apiBaseUrl: String = "https://www.shamimstack.com/api/v1",
     @SerialName("api_version") val apiVersion: String = "v1",
-    @SerialName("server_version") val serverVersion: String = "4.1.0",
+    @SerialName("server_version") val serverVersion: String = "4.3.0",
+    @SerialName("signing_cert_sha256") val signingCertSha256: String = "",
     val currency: String = "USD",
 )
 
@@ -748,4 +760,30 @@ data class AdminPaymentsResponseDto(
 @Serializable
 data class SimpleMessageResponseDto(
     val message: String = "",
+)
+
+@Serializable
+data class UserNotificationDto(
+    val id: Int = 0,
+    val type: String = "system",
+    val severity: String = "info",
+    val title: String = "",
+    val body: String = "",
+    @SerialName("action_route") val actionRoute: String? = null,
+    @SerialName("action_payload") val actionPayload: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+    @SerialName("is_read") val isRead: Boolean = false,
+    @SerialName("read_at") val readAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+) {
+    fun payloadString(key: String): String? {
+        val raw = actionPayload[key] as? kotlinx.serialization.json.JsonPrimitive ?: return null
+        return raw.content.takeIf { it.isNotBlank() && it != "null" }
+    }
+}
+
+@Serializable
+data class NotificationsResponseDto(
+    @SerialName("unread_count") val unreadCount: Int = 0,
+    @SerialName("latest_id") val latestId: Int = 0,
+    val data: List<UserNotificationDto> = emptyList(),
 )

@@ -1,4 +1,11 @@
-# DevFolio Native Android R8 / ProGuard Rules
+# ShamimStack Native Android R8 / ProGuard Rules
+# Keep full dead-code & resource shrinking for minimal APK size, while disabling
+# class/package obfuscation so Play Protect & mobile AV scanners inspect clean,
+# transparent, auditable bytecode instead of obfuscated a.b.c classes.
+-dontobfuscate
+
+# Keep native JobService & Activity entrypoints
+-keep class com.shamimstack.devfolio.core.notifications.NotificationSyncJobService { *; }
 
 # Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses

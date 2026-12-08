@@ -1,6 +1,6 @@
 # ShamimStack (DevFolio) JSON REST API (`/api/v1`)
 
-> **Status: LIVE & PRODUCTION-READY (v4.2.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Direct-Chat Telegram Bot + Admin Mini App + Android Release Feed + JSON-RPC 2.0 MCP Server).**
+> **Status: LIVE & PRODUCTION-READY (v4.3.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Direct-Chat Telegram Bot + Real-Time Push & Popup Notifications + Native Android Admin Support Desk + Android Release Feed + JSON-RPC 2.0 MCP Server).**
 > Every view in the React 19 + TypeScript SPA and native Android Compose app communicates exclusively through this versioned JSON REST API. External CLI tools, CI scripts, and mobile clients can consume the exact same endpoints using **Sanctum Personal Access Tokens** (`Authorization: Bearer <token>`).
 > A complete machine-readable **OpenAPI 3.1.0** specification covering every route is maintained at [`docs/openapi.yaml`](openapi.yaml).
 
@@ -8,12 +8,12 @@
 
 ## Canonical Production Endpoints & Authentication
 
-- **API Base URL:** `https://shamimstack.com/api/v1` (local dev: `http://localhost:8000/api/v1`)
-- **Health Check:** `https://shamimstack.com/api/v1/health` & `https://shamimstack.com/up`
-- **Telegram Bot Webhook:** `https://shamimstack.com/webhooks/telegram` (direct-chat auto-reply — no `/reply` needed!)
-- **Telegram Admin Mini App:** `https://shamimstack.com/tg-admin`
-- **JSON-RPC 2.0 MCP Server:** `https://shamimstack.com/api/v1/mcp`
-- **Android APK Download Redirect:** `https://shamimstack.com/download/android` (feed: `GET https://shamimstack.com/api/v1/mobile/release`)
+- **API Base URL:** `https://www.shamimstack.com/api/v1` (apex `shamimstack.com` redirects canonically; local dev: `http://localhost:8000/api/v1`)
+- **Health Check:** `https://www.shamimstack.com/api/v1/health` & `https://www.shamimstack.com/up`
+- **Telegram Bot Webhook:** `https://www.shamimstack.com/webhooks/telegram` (direct-chat auto-reply — no `/reply` needed!)
+- **Telegram Admin Mini App:** `https://www.shamimstack.com/tg-admin`
+- **JSON-RPC 2.0 MCP Server:** `https://www.shamimstack.com/api/v1/mcp`
+- **Android APK Download Redirect:** `https://www.shamimstack.com/download/android` (feed: `GET https://www.shamimstack.com/api/v1/mobile/release`)
 - **SPA Authentication:** Stateful same-origin cookie session via `GET /sanctum/csrf-cookie` + `X-XSRF-TOKEN` header.
 - **Headless / CLI Authentication:** `Authorization: Bearer <plain_text_token>` obtained from `POST /api/v1/auth/login` (with `device_name`) or generated inside **Settings → Sanctum Personal Access Tokens** (`POST /api/v1/account/tokens`). Tokens enforce a finite TTL (`SANCTUM_TOKEN_EXPIRATION`, default 30 days) and a hard 10-token cap per user.
 - **Rate Limits:**
@@ -53,6 +53,9 @@
 | `POST` | `/api/v1/auth/logout` | `auth:sanctum` | Revoke active Bearer token and invalidate web session |
 | `GET` | `/api/v1/auth/me` | `auth:sanctum` | Authenticated account + dynamically resolved RBAC permissions (`PermissionRegistry`) |
 | `GET` | `/api/v1/workspace/overview` | `auth:sanctum` | Unified capability-driven workspace telemetry returning `personal`, `commerce`, and `platform` slices per active permissions |
+| `GET` | `/api/v1/notifications` | `auth:sanctum` | Real-time notifications feed (`?after_id=`, `?unread_only=1`, `?limit=25`) with `unread_count` & `latest_id` powering Web popups and Android heads-up push alerts |
+| `POST` | `/api/v1/notifications/{notification}/read` | `auth:sanctum` | Mark a single notification as read (strict owner-only isolation) |
+| `POST` | `/api/v1/notifications/read-all` | `auth:sanctum` | Mark all unread notifications for the authenticated user as read |
 | `PUT` | `/api/v1/account/profile` | `auth:sanctum` | Update name and email (requires `current_password` whenever email changes) |
 | `PUT` | `/api/v1/account/password` | `auth:sanctum` | Rotate password (Argon2id), rotate `remember_token`, and revoke all Sanctum PATs & other DB sessions |
 | `GET` | `/api/v1/account/tokens` | `auth:sanctum` | List active Sanctum personal access tokens |

@@ -1,4 +1,4 @@
-import { ArrowRight, Briefcase, FileDown, MapPin, RefreshCcw } from 'lucide-react';
+import { ArrowRight, Briefcase, FileDown, MapPin, RefreshCcw, Smartphone } from 'lucide-react';
 import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import type { PortfolioPayload } from '@/types/api';
 import { EcosystemSection } from '@/components/portfolio/PortfolioSections';
@@ -71,6 +71,9 @@ export function AboutPage() {
             variant={author.cv_action.visible && author.cv_action.mode !== 'resume' ? 'secondary' : 'primary'}
           >
             View ATS Resume
+          </ButtonLink>
+          <ButtonLink to="/download" variant="secondary">
+            <Smartphone className="h-4 w-4 text-[var(--accent)]" /> Download App
           </ButtonLink>
           <ButtonLink to="/#hire-me" variant="secondary">
             Contact Directly <ArrowRight className="h-4 w-4" />

@@ -18,6 +18,7 @@ use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AiBrain\AiDocumentParser;
 use App\Services\AutomationSettings;
+use App\Services\NotificationCenterService;
 use App\Services\PortfolioContentService;
 use App\Services\Security\SecureFileUploadGuard;
 use App\Services\Telegram\TelegramBotService;
@@ -138,8 +139,9 @@ class AssistantController extends Controller
             'visitor_last_seen_at' => now(),
         ])->save();
 
-        // Notify Admin on Telegram automatically when a logged-in member starts a chat session
+        // Notify Admin on Telegram + real-time App/Web notifications when a logged-in member starts chatting
         if ($authUser !== null) {
+            app(NotificationCenterService::class)->onMemberChatJoined($conversation);
             $notified = $telegram->notifyMemberChatActivity($conversation, 'joined');
             if ($notified['ok']) {
                 $conversation->forceFill(['admin_notified_at' => now()])->save();
@@ -381,6 +383,8 @@ class AssistantController extends Controller
             'timeline' => isset($validated['timeline']) ? (string) $validated['timeline'] : null,
             'reason' => isset($validated['reason']) ? (string) $validated['reason'] : null,
         ]);
+
+        app(NotificationCenterService::class)->onHumanHandoffRequested($result['conversation']);
 
         return response()->json([
             'conversation' => $this->presentConversation($result['conversation']),

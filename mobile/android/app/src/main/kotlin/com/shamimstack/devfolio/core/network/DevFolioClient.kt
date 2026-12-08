@@ -1,20 +1,22 @@
 package com.shamimstack.devfolio.core.network
 
 import com.shamimstack.devfolio.core.model.*
+import com.shamimstack.devfolio.core.security.ApiUrlPolicy
 import com.shamimstack.devfolio.core.security.TokenVault
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URLEncoder
@@ -42,12 +44,76 @@ class DevFolioClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    // Handle canonical apex <-> www redirects explicitly so HTTP 301/302 NEVER turns POST into GET
+    // (which caused 405 Method Not Allowed on login) and NEVER strips Authorization Bearer headers.
+    private val safeHttp: OkHttpClient = http.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     private fun baseUrl(): String = vault.getApiBaseUrl().trimEnd('/')
 
     private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun pathSegment(value: String): String =
         URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
+
+    private fun isSafeCanonicalRedirect(fromUrl: String, toUrl: String): Boolean {
+        val from = fromUrl.toHttpUrlOrNull() ?: return false
+        val to = toUrl.toHttpUrlOrNull() ?: return false
+        if (to.username.isNotEmpty() || to.password.isNotEmpty()) return false
+        // Never downgrade HTTPS -> HTTP
+        if (from.scheme == "https" && to.scheme != "https") return false
+        if (to.scheme != "https" && to.scheme != "http") return false
+        val fromHost = from.host.lowercase().removePrefix("www.")
+        val toHost = to.host.lowercase().removePrefix("www.")
+        if (fromHost != toHost) return false
+        if (to.scheme == "https") {
+            return ApiUrlPolicy.isAllowed(to.toString(), allowDebugHttp = false)
+        }
+        // In local HTTP dev/test mode, allow only exact same host or explicitly allowed debug HTTP hosts
+        return from.host.equals(to.host, ignoreCase = true) ||
+            ApiUrlPolicy.isAllowed(to.toString(), allowDebugHttp = true)
+    }
+
+    private fun extractApiBaseUrl(resolvedUrl: String): String? {
+        val parsed = resolvedUrl.toHttpUrlOrNull() ?: return null
+        val path = parsed.encodedPath
+        val apiIdx = path.indexOf("/api/v1")
+        if (apiIdx < 0) return null
+        val portSuffix = if (
+            (parsed.scheme == "https" && parsed.port != 443) ||
+            (parsed.scheme == "http" && parsed.port != 80)
+        ) ":${parsed.port}" else ""
+        return "${parsed.scheme}://${parsed.host}$portSuffix/api/v1"
+    }
+
+    private fun buildRequest(
+        url: String,
+        method: String,
+        body: RequestBody?,
+        extraHeaders: Map<String, String>,
+    ): Request {
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+
+        vault.getAuthToken()?.let { token ->
+            builder.header("Authorization", "Bearer $token")
+        }
+
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+
+        when (method) {
+            "GET" -> builder.get()
+            "POST" -> builder.post(body ?: "{}".toRequestBody(jsonMediaType))
+            "PUT" -> builder.put(body ?: "{}".toRequestBody(jsonMediaType))
+            "PATCH" -> builder.patch(body ?: "{}".toRequestBody(jsonMediaType))
+            "DELETE" -> if (body != null) builder.delete(body) else builder.delete()
+            else -> builder.get()
+        }
+        return builder.build()
+    }
 
     private suspend fun <T> execute(
         method: String,
@@ -57,39 +123,46 @@ class DevFolioClient(
         extraHeaders: Map<String, String> = emptyMap(),
     ): ApiResult<T> = withContext(Dispatchers.IO) {
         try {
-            val builder = Request.Builder()
-                .url("${baseUrl()}$path")
-                .header("Accept", "application/json")
+            val payloadBytes = jsonBody?.toString()
+            var targetUrl = "${baseUrl()}$path"
+            var hop = 0
 
-            vault.getAuthToken()?.let { token ->
-                builder.header("Authorization", "Bearer $token")
-            }
+            while (true) {
+                val body = payloadBytes?.toRequestBody(jsonMediaType)
+                val req = buildRequest(targetUrl, method, body, extraHeaders)
+                safeHttp.newCall(req).execute().use { response ->
+                    val code = response.code
+                    if (code in setOf(301, 302, 303, 307, 308) && hop < 2) {
+                        val location = response.header("Location")?.trim().orEmpty()
+                        val nextUrl = response.request.url.resolve(location)?.toString()
+                        if (nextUrl != null && isSafeCanonicalRedirect(targetUrl, nextUrl)) {
+                            extractApiBaseUrl(nextUrl)?.let { canonicalBase ->
+                                if (!canonicalBase.equals(baseUrl(), ignoreCase = true)) {
+                                    vault.setApiBaseUrl(canonicalBase)
+                                }
+                            }
+                            targetUrl = nextUrl
+                            hop++
+                            return@use
+                        }
+                    }
 
-            extraHeaders.forEach { (k, v) -> builder.header(k, v) }
-
-            val body = jsonBody?.toString()?.toRequestBody(jsonMediaType)
-            when (method) {
-                "GET" -> builder.get()
-                "POST" -> builder.post(body ?: "{}".toRequestBody(jsonMediaType))
-                "PUT" -> builder.put(body ?: "{}".toRequestBody(jsonMediaType))
-                "PATCH" -> builder.patch(body ?: "{}".toRequestBody(jsonMediaType))
-                "DELETE" -> if (body != null) builder.delete(body) else builder.delete()
-                else -> builder.get()
-            }
-
-            http.newCall(builder.build()).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (response.code == 401 && vault.getAuthToken() != null) {
-                    vault.clearAuth()
+                    val raw = response.body?.string().orEmpty()
+                    val isAuthEndpoint = path.startsWith("/auth/login") || path.startsWith("/auth/register")
+                    if (code == 401 && !isAuthEndpoint && vault.getAuthToken() != null && raw.trimStart().startsWith("{")) {
+                        vault.clearAuth()
+                    }
+                    if (!response.isSuccessful) {
+                        return@withContext ApiResult.Failure(extractErrorMessage(raw, code), code)
+                    }
+                    val parsed = json.decodeFromString(deserializer, raw)
+                    return@withContext ApiResult.Success(parsed)
                 }
-                if (!response.isSuccessful) {
-                    return@withContext ApiResult.Failure(extractErrorMessage(raw, response.code), response.code)
-                }
-                val parsed = json.decodeFromString(deserializer, raw)
-                ApiResult.Success(parsed)
             }
+            @Suppress("UNREACHABLE_CODE")
+            ApiResult.Failure("Redirect loop detected while contacting server.")
         } catch (e: IOException) {
-            ApiResult.Failure("Network error: ${e.message ?: "Unable to reach DevFolio API."}")
+            ApiResult.Failure("Network error: ${e.message ?: "Unable to reach ShamimStack API."}")
         } catch (e: Throwable) {
             ApiResult.Failure("Client error: ${e.message ?: "Unexpected response."}")
         }
@@ -133,6 +206,9 @@ class DevFolioClient(
             false
         }
     }
+
+    suspend fun getHealth(): ApiResult<HealthResponseDto> =
+        execute("GET", "/health", HealthResponseDto.serializer())
 
     suspend fun getMobileConfig(): ApiResult<MobileConfigResponse> =
         execute("GET", "/mobile/config", MobileConfigResponse.serializer())
@@ -429,23 +505,45 @@ class DevFolioClient(
                 multipart.addFormDataPart("note", note)
             }
 
-            val req = Request.Builder()
-                .url("${baseUrl()}/assistant/conversations/${pathSegment(publicId)}/attachments")
-                .header("Accept", "application/json")
-                .header("X-Assistant-Token", token)
-                .apply {
-                    vault.getAuthToken()?.let { header("Authorization", "Bearer $it") }
-                }
-                .post(multipart.build())
-                .build()
+            var targetUrl = "${baseUrl()}/assistant/conversations/${pathSegment(publicId)}/attachments"
+            var hop = 0
+            while (true) {
+                val req = Request.Builder()
+                    .url(targetUrl)
+                    .header("Accept", "application/json")
+                    .header("X-Assistant-Token", token)
+                    .apply {
+                        vault.getAuthToken()?.let { header("Authorization", "Bearer $it") }
+                    }
+                    .post(multipart.build())
+                    .build()
 
-            http.newCall(req).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext ApiResult.Failure(extractErrorMessage(raw, response.code), response.code)
+                safeHttp.newCall(req).execute().use { response ->
+                    val code = response.code
+                    if (code in setOf(301, 302, 303, 307, 308) && hop < 2) {
+                        val location = response.header("Location")?.trim().orEmpty()
+                        val nextUrl = response.request.url.resolve(location)?.toString()
+                        if (nextUrl != null && isSafeCanonicalRedirect(targetUrl, nextUrl)) {
+                            extractApiBaseUrl(nextUrl)?.let { canonicalBase ->
+                                if (!canonicalBase.equals(baseUrl(), ignoreCase = true)) {
+                                    vault.setApiBaseUrl(canonicalBase)
+                                }
+                            }
+                            targetUrl = nextUrl
+                            hop++
+                            return@use
+                        }
+                    }
+
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext ApiResult.Failure(extractErrorMessage(raw, code), code)
+                    }
+                    return@withContext ApiResult.Success(json.decodeFromString(AssistantSendResponseDto.serializer(), raw))
                 }
-                ApiResult.Success(json.decodeFromString(AssistantSendResponseDto.serializer(), raw))
             }
+            @Suppress("UNREACHABLE_CODE")
+            ApiResult.Failure("Upload redirect loop detected.")
         } catch (e: IOException) {
             ApiResult.Failure("Upload failed: ${e.message ?: "Network error"}")
         } catch (e: Throwable) {
@@ -563,6 +661,33 @@ class DevFolioClient(
             SimpleMessageResponseDto.serializer(),
             buildJsonObject { put("body", body) },
         )
+
+    suspend fun updateAdminConversationStatus(publicId: String, status: String): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PATCH",
+            "/admin/automation/conversations/${pathSegment(publicId)}/status",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject { put("status", status) },
+        )
+
+    // --- Real-Time Push & In-App Notifications ---
+
+    suspend fun getNotifications(
+        afterId: Int = 0,
+        unreadOnly: Boolean = false,
+        limit: Int = 25,
+    ): ApiResult<NotificationsResponseDto> {
+        val params = mutableListOf("limit=$limit")
+        if (afterId > 0) params.add("after_id=$afterId")
+        if (unreadOnly) params.add("unread_only=1")
+        return execute("GET", "/notifications?${params.joinToString("&")}", NotificationsResponseDto.serializer())
+    }
+
+    suspend fun markNotificationRead(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/notifications/$id/read", SimpleMessageResponseDto.serializer())
+
+    suspend fun markAllNotificationsRead(): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/notifications/read-all", SimpleMessageResponseDto.serializer())
 
     suspend fun triggerAdminBrainTrain(): ApiResult<SimpleMessageResponseDto> =
         execute("POST", "/admin/automation/brain/train", SimpleMessageResponseDto.serializer())

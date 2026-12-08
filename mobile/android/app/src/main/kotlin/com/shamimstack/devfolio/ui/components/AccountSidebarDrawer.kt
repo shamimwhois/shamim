@@ -71,6 +71,7 @@ fun AccountSidebarDrawerContent(
     onSelectThemePreset: (String) -> Unit,
     onSignOut: () -> Unit,
     onClose: () -> Unit,
+    onPingServer: () -> Unit = {},
 ) {
     val p = LocalDevFolioPalette.current
     val user = state.user
@@ -377,6 +378,82 @@ fun AccountSidebarDrawerContent(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Real-Time Live Platform Connection Strip
+                item {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onPingServer() },
+                        shape = RoundedCornerShape(14.dp),
+                        color = p.subtle,
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.apiConnected) p.accentBorder else p.borderHairline,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (state.apiConnected) p.accent else p.amber),
+                                    )
+                                    Text(
+                                        text = if (state.apiConnected) {
+                                            val ms = state.apiLatencyMs?.let { " · ${it}ms" } ?: ""
+                                            "LIVE$ms"
+                                        } else {
+                                            "CONNECTING"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (state.apiConnected) p.accentInk else p.amberInk,
+                                    )
+                                }
+                                Text(
+                                    text = "v${state.serverVersion}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = p.textMuted,
+                                )
+                            }
+                            Text(
+                                text = state.apiBaseUrl,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = p.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = buildString {
+                                    append("shamimstack.com")
+                                    if (state.phpVersion.isNotBlank()) append(" · PHP ${state.phpVersion}")
+                                    append(" · Tap to ping")
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = p.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

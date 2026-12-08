@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\V1\Dashboard\TaxonomyController;
 use App\Http\Controllers\Api\V1\MarketplaceController;
 use App\Http\Controllers\Api\V1\McpController;
 use App\Http\Controllers\Api\V1\MobileAppController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PortfolioController;
 use App\Http\Controllers\Api\V1\SellerController;
 use App\Http\Controllers\Api\V1\TelegramMiniAppController;
@@ -141,6 +142,13 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.v1.auth.logout');
         Route::get('/auth/me', [AuthController::class, 'me'])->name('api.v1.auth.me');
         Route::get('/workspace/overview', WorkspaceOverviewController::class)->name('api.v1.workspace.overview');
+
+        // Real-Time Push & In-App Notification Center (Web Workspace + Native Android)
+        Route::prefix('notifications')->group(function (): void {
+            Route::get('/', [NotificationController::class, 'index'])->name('api.v1.notifications.index');
+            Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('api.v1.notifications.read_all');
+            Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('api.v1.notifications.read');
+        });
 
         Route::post('/posts/{post:slug}/comments', [BlogController::class, 'storeComment'])
             ->middleware('throttle:public-writes')

@@ -12,6 +12,7 @@ use App\Models\Post;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CustomerReviewService;
+use App\Services\NotificationCenterService;
 use App\Services\PortfolioContentService;
 use App\Services\Telegram\TelegramBotService;
 use App\Support\ApiPresenter;
@@ -156,8 +157,9 @@ class PortfolioController extends Controller
         $inquiry->ip_hash = hash('sha256', (string) $request->ip().'|'.(string) config('app.key'));
         $inquiry->save();
 
-        // Notify owner on Telegram if configured
+        // Notify owner on Telegram + real-time Admin App/Web notifications
         $telegram->notifyNewInquiry($inquiry);
+        app(NotificationCenterService::class)->onNewInquiry($inquiry);
 
         $profile = $portfolio->profile();
         if (filled($profile->email) && filter_var((string) $profile->email, FILTER_VALIDATE_EMAIL)) {

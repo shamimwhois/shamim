@@ -14,6 +14,7 @@ use App\Services\AiBrain\AiBrainIntakeExtractor;
 use App\Services\AiBrain\AiBrainLanguageDetector;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AutomationSettings;
+use App\Services\NotificationCenterService;
 use App\Services\PortfolioContentService;
 use App\Services\Security\AiPromptSafetyGuard;
 use App\Services\Telegram\TelegramBotService;
@@ -55,6 +56,9 @@ final readonly class ProcessVisitorMessage
         ]);
 
         $conversation->forceFill(['last_message_at' => now()])->save();
+
+        // Real-time Admin app & web push/popup notification on every visitor chat message
+        app(NotificationCenterService::class)->onVisitorChatMessage($conversation, $visitorMessage);
 
         // If human handoff is active, forward directly to Telegram without AI interruption.
         if ($conversation->status === AiConversation::STATUS_HUMAN_HANDOFF) {

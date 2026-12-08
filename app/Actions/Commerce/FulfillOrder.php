@@ -9,6 +9,7 @@ use App\Models\Entitlement;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
+use App\Services\NotificationCenterService;
 use App\Support\ContentCache;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -110,7 +111,10 @@ class FulfillOrder
 
             ContentCache::flush();
 
-            return $lockedOrder->refresh();
+            $fulfilled = $lockedOrder->refresh();
+            app(NotificationCenterService::class)->onOrderFulfilled($fulfilled);
+
+            return $fulfilled;
         });
     }
 

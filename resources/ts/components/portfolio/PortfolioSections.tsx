@@ -12,7 +12,6 @@ import {
   Cpu,
   Download,
   ExternalLink,
-  FileDown,
   FolderGit2,
   Globe,
   HelpCircle,
@@ -115,17 +114,9 @@ export function HeroSection({
             <Mail className="h-4 w-4" /> Direct Inquiry
           </ButtonLink>
 
-          {author.cv_action.visible && (
-            author.cv_action.mode === 'resume' ? (
-              <ButtonLink to="/resume" size="lg" variant="secondary">
-                <FileDown className="h-4 w-4" /> {author.cv_action.label}
-              </ButtonLink>
-            ) : (
-              <ButtonLink href={author.cv_action.url} external={author.cv_action.external} size="lg" variant="secondary">
-                <FileDown className="h-4 w-4" /> {author.cv_action.label}
-              </ButtonLink>
-            )
-          )}
+          <ButtonLink to="/download" size="lg" variant="secondary">
+            <Smartphone className="h-4 w-4 text-[var(--accent)]" /> Download App
+          </ButtonLink>
 
           <ButtonLink to="/marketplace" size="lg" variant="ghost">
             Explore Packages <ArrowRight className="h-4 w-4" />

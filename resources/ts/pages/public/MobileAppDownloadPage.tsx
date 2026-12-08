@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Activity,
   ArrowLeft,
   ArrowUpRight,
   Check,
@@ -19,16 +20,74 @@ import { useDocumentTitle, useResource } from '@/shared/hooks/useAsync';
 import { Alert, Badge, Button, CardGridSkeleton, Skeleton, formatDate } from '@/design-system';
 import type { MobileReleaseCatalog } from '@/types/api';
 
+interface LiveHealthState {
+  status: 'checking' | 'online' | 'offline';
+  latencyMs: number | null;
+  phpVersion: string;
+  laravelVersion: string;
+  apiVersion: string;
+}
+
+const SIGNING_CERT_SHA256 =
+  'F1:13:DA:A4:5A:AA:91:49:19:5F:EE:1F:A3:52:26:9E:EE:09:5A:10:1C:ED:79:BA:86:F4:4E:04:6E:E5:AB:18';
+
+const PRODUCTION_ENDPOINTS = [
+  { label: 'Canonical API Base', url: 'https://www.shamimstack.com/api/v1' },
+  { label: 'Live Health Probe', url: 'https://www.shamimstack.com/api/v1/health' },
+  { label: 'Mobile Bootstrap', url: 'https://www.shamimstack.com/api/v1/mobile/config' },
+  { label: 'APK Release Catalog', url: 'https://www.shamimstack.com/api/v1/mobile/release' },
+  { label: 'Auth & Sanctum Login', url: 'https://www.shamimstack.com/api/v1/auth/login' },
+  { label: 'Real-Time Notifications', url: 'https://www.shamimstack.com/api/v1/notifications' },
+  { label: 'AI & Live Support Chat', url: 'https://www.shamimstack.com/api/v1/assistant/conversations' },
+  { label: 'Android Asset Links', url: 'https://www.shamimstack.com/.well-known/assetlinks.json' },
+];
+
 export function MobileAppDownloadPage() {
   useDocumentTitle('Download Android App (APK)');
   const { data, loading, error, reload } = useResource<MobileReleaseCatalog>('/mobile/release');
-  const [copiedSha, setCopiedSha] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [health, setHealth] = useState<LiveHealthState>({
+    status: 'checking',
+    latencyMs: null,
+    phpVersion: '',
+    laravelVersion: '',
+    apiVersion: 'v1',
+  });
 
-  const copyChecksum = async (hash: string) => {
+  const pingLiveHealth = useCallback(async () => {
+    setHealth((prev) => ({ ...prev, status: 'checking' }));
+    const started = performance.now();
     try {
-      await navigator.clipboard.writeText(hash);
-      setCopiedSha(true);
-      window.setTimeout(() => setCopiedSha(false), 2000);
+      const res = await fetch('/api/v1/health', { headers: { Accept: 'application/json' } });
+      const elapsed = Math.max(1, Math.round(performance.now() - started));
+      if (!res.ok) throw new Error('Health check failed');
+      const json = (await res.json()) as {
+        status?: string;
+        php_version?: string;
+        laravel_version?: string;
+        api_version?: string;
+      };
+      setHealth({
+        status: json.status === 'ok' ? 'online' : 'offline',
+        latencyMs: elapsed,
+        phpVersion: json.php_version ?? '',
+        laravelVersion: json.laravel_version ?? '',
+        apiVersion: json.api_version ?? 'v1',
+      });
+    } catch {
+      setHealth((prev) => ({ ...prev, status: 'offline', latencyMs: null }));
+    }
+  }, []);
+
+  useEffect(() => {
+    void pingLiveHealth();
+  }, [pingLiveHealth]);
+
+  const copyValue = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       // Clipboard blocked on insecure context
     }
@@ -160,10 +219,10 @@ export function MobileAppDownloadPage() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => void copyChecksum(latest.sha256!)}
+                    onClick={() => void copyValue('apk-sha', latest.sha256!)}
                     className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
                   >
-                    {copiedSha ? (
+                    {copiedKey === 'apk-sha' ? (
                       <>
                         <Check className="h-3 w-3 text-[var(--accent)]" /> Copied
                       </>
@@ -273,9 +332,68 @@ export function MobileAppDownloadPage() {
           </section>
 
           <section className="df-card p-6">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-[var(--accent)]" />
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Live shamimstack.com API Endpoints
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void pingLiveHealth()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--accent-ink)]"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    health.status === 'online'
+                      ? 'bg-emerald-500'
+                      : health.status === 'checking'
+                        ? 'bg-amber-400'
+                        : 'bg-rose-500'
+                  }`}
+                />
+                {health.status === 'online'
+                  ? `Online · ${health.latencyMs}ms`
+                  : health.status === 'checking'
+                    ? 'Pinging…'
+                    : 'Offline'}
+              </button>
+            </div>
+            {(health.phpVersion || health.laravelVersion) && (
+              <p className="mt-2 font-mono text-[11px] text-[var(--text-muted)]">
+                Live Runtime: PHP {health.phpVersion} · Laravel {health.laravelVersion} · API {health.apiVersion}
+              </p>
+            )}
+            <div className="mt-4 space-y-2">
+              {PRODUCTION_ENDPOINTS.map((ep) => (
+                <div
+                  key={ep.url}
+                  className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-[var(--text-muted)]">{ep.label}</p>
+                    <p className="truncate font-mono text-xs text-[var(--text-primary)]">{ep.url}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyValue(ep.url, ep.url)}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    {copiedKey === ep.url ? <Check className="h-3 w-3 text-[var(--accent)]" /> : <Copy className="h-3 w-3" />}
+                    {copiedKey === ep.url ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="df-card p-6">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-              <h2 className="text-base font-bold text-[var(--text-primary)]">Release Security &amp; Integrity</h2>
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
+                Release Security &amp; Play Protect Verification
+              </h2>
             </div>
             <ul className="mt-4 space-y-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
               <li className="flex items-start gap-2">
@@ -288,16 +406,37 @@ export function MobileAppDownloadPage() {
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                 <span>
-                  Cryptographically signed with release keys and hardened with R8 code shrinking and resource optimization.
+                  Minimal 3-permission surface only (<code className="font-mono text-[var(--text-primary)]">INTERNET</code>,{' '}
+                  <code className="font-mono text-[var(--text-primary)]">ACCESS_NETWORK_STATE</code>,{' '}
+                  <code className="font-mono text-[var(--text-primary)]">POST_NOTIFICATIONS</code>) — zero boot-persistence,
+                  zero background spyware permissions, and non-obfuscated R8-shrunk bytecode.
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                 <span>
-                  Zero ad trackers or bloat — communicates exclusively with this Laravel API over HTTPS/Sanctum bearer tokens.
+                  Domain-verified with Android Digital Asset Links (
+                  <code className="font-mono text-[var(--text-primary)]">shamimstack.com/.well-known/assetlinks.json</code>
+                  ) using APK Signature Scheme v2/v3.
                 </span>
               </li>
             </ul>
+            <div className="mt-4 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Signing Cert SHA-256
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyValue('cert-sha', SIGNING_CERT_SHA256)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-primary)]"
+                >
+                  {copiedKey === 'cert-sha' ? <Check className="h-3 w-3 text-[var(--accent)]" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === 'cert-sha' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <p className="mt-1.5 break-all font-mono text-[11px] text-[var(--text-primary)]">{SIGNING_CERT_SHA256}</p>
+            </div>
           </section>
         </div>
       </div>
