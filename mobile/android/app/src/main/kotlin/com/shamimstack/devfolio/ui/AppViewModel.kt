@@ -36,7 +36,7 @@ data class DevFolioUiState(
     val phpVersion: String = "",
     val laravelVersion: String = "",
     val lastSyncedAt: String? = null,
-    val serverVersion: String = "4.3.0",
+    val serverVersion: String = "4.4.0",
     val aiReady: Boolean = false,
     val telegramReady: Boolean = false,
     val enabledGatewaysCount: Int = 0,

@@ -2,10 +2,17 @@ package com.shamimstack.devfolio.core.security
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import com.shamimstack.devfolio.BuildConfig
 import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 data class AssistantCustomerInfo(
     val name: String = "",
@@ -69,14 +76,18 @@ object ApiUrlPolicy {
     }
 }
 
+/**
+ * Hardware-backed secret vault built directly on Android's native AndroidKeyStore
+ * (AES-256-GCM with unique 96-bit random IV per encrypted value).
+ * Zero deprecated third-party crypto/protobuf SDKs required on API 26+.
+ */
 class EncryptedTokenVault(context: Context) : TokenVault {
     private val appContext = context.applicationContext
-    private val encryptedPrefs: SharedPreferences? = createEncryptedPrefs(appContext)
+    private val secretPrefs: SharedPreferences =
+        appContext.getSharedPreferences(VAULT_FILE, Context.MODE_PRIVATE)
     private val nonSensitivePrefs: SharedPreferences =
         appContext.getSharedPreferences("devfolio_ui_prefs", Context.MODE_PRIVATE)
 
-    // Volatile in-memory secret store used only if hardware Keystore is unavailable in release builds,
-    // ensuring Sanctum tokens are NEVER written to plaintext SharedPreferences on disk in production.
     @Volatile
     private var memoryAuthToken: String? = null
 
@@ -89,92 +100,127 @@ class EncryptedTokenVault(context: Context) : TokenVault {
     @Volatile
     private var memoryCustomerInfo: AssistantCustomerInfo = AssistantCustomerInfo()
 
-    private fun createEncryptedPrefs(context: Context): SharedPreferences? {
-        fun build(): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            return EncryptedSharedPreferences.create(
-                context,
-                VAULT_FILE,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        }
-
+    private fun getOrCreateKey(): SecretKey? {
         return try {
-            build()
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val existing = ks.getKey(KEY_ALIAS, null) as? SecretKey
+            if (existing != null) return existing
+
+            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+            keyGen.init(spec)
+            keyGen.generateKey()
         } catch (_: Throwable) {
-            // Attempt one clean reset of corrupted keystore preferences (e.g. after device backup restore).
-            try {
-                context.deleteSharedPreferences(VAULT_FILE)
-                build()
-            } catch (_: Throwable) {
-                if (BuildConfig.DEBUG) {
-                    context.getSharedPreferences("devfolio_debug_fallback_vault", Context.MODE_PRIVATE)
-                } else {
-                    null
-                }
-            }
+            null
         }
     }
 
+    private fun encryptValue(plain: String): String? {
+        val key = getOrCreateKey() ?: return null
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val cipherBytes = cipher.doFinal(plain.toByteArray(StandardCharsets.UTF_8))
+            val combined = ByteArray(iv.size + cipherBytes.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(cipherBytes, 0, combined, iv.size, cipherBytes.size)
+            CIPHER_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decryptValue(stored: String?): String? {
+        if (stored.isNullOrBlank() || !stored.startsWith(CIPHER_PREFIX)) return null
+        val key = getOrCreateKey() ?: return null
+        return try {
+            val combined = Base64.decode(stored.removePrefix(CIPHER_PREFIX), Base64.NO_WRAP)
+            if (combined.size <= GCM_IV_LEN) return null
+            val iv = combined.copyOfRange(0, GCM_IV_LEN)
+            val cipherBytes = combined.copyOfRange(GCM_IV_LEN, combined.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(cipherBytes), StandardCharsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readSecret(key: String): String? {
+        val raw = secretPrefs.getString(key, null) ?: return null
+        return decryptValue(raw)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun writeSecret(key: String, value: String?): Boolean {
+        val clean = value?.trim()?.takeIf { it.isNotBlank() }
+        if (clean == null) {
+            secretPrefs.edit().remove(key).apply()
+            return true
+        }
+        val encrypted = encryptValue(clean) ?: return false
+        secretPrefs.edit().putString(key, encrypted).apply()
+        return true
+    }
+
     override fun getAuthToken(): String? {
-        val prefs = encryptedPrefs ?: return memoryAuthToken?.takeIf { it.isNotBlank() }
-        return prefs.getString(KEY_AUTH_TOKEN, null)?.takeIf { it.isNotBlank() }
+        return memoryAuthToken?.takeIf { it.isNotBlank() } ?: readSecret(KEY_AUTH_TOKEN)
     }
 
     override fun setAuthToken(token: String?) {
         val clean = token?.trim()?.takeIf { it.isNotBlank() }
-        val prefs = encryptedPrefs
-        if (prefs == null) {
-            memoryAuthToken = clean
-            return
+        memoryAuthToken = clean
+        if (!writeSecret(KEY_AUTH_TOKEN, clean) && clean == null) {
+            secretPrefs.edit().remove(KEY_AUTH_TOKEN).apply()
         }
-        prefs.edit().apply {
-            if (clean == null) remove(KEY_AUTH_TOKEN) else putString(KEY_AUTH_TOKEN, clean)
-        }.apply()
     }
 
     override fun getAssistantPublicId(): String? {
-        val prefs = encryptedPrefs ?: return memoryAssistantPublicId?.takeIf { it.isNotBlank() }
-        return prefs.getString(KEY_ASSISTANT_PUBLIC_ID, null)?.takeIf { it.isNotBlank() }
+        return memoryAssistantPublicId?.takeIf { it.isNotBlank() } ?: readSecret(KEY_ASSISTANT_PUBLIC_ID)
     }
 
     override fun getAssistantToken(): String? {
-        val prefs = encryptedPrefs ?: return memoryAssistantToken?.takeIf { it.isNotBlank() }
-        return prefs.getString(KEY_ASSISTANT_TOKEN, null)?.takeIf { it.isNotBlank() }
+        return memoryAssistantToken?.takeIf { it.isNotBlank() } ?: readSecret(KEY_ASSISTANT_TOKEN)
     }
 
     override fun setAssistantSession(publicId: String?, token: String?) {
         val cleanId = publicId?.trim()?.takeIf { it.isNotBlank() }
         val cleanTok = token?.trim()?.takeIf { it.isNotBlank() }
-        val prefs = encryptedPrefs
-        if (prefs == null) {
-            memoryAssistantPublicId = if (cleanId != null && cleanTok != null) cleanId else null
-            memoryAssistantToken = if (cleanId != null && cleanTok != null) cleanTok else null
-            return
+        if (cleanId == null || cleanTok == null) {
+            memoryAssistantPublicId = null
+            memoryAssistantToken = null
+            secretPrefs.edit()
+                .remove(KEY_ASSISTANT_PUBLIC_ID)
+                .remove(KEY_ASSISTANT_TOKEN)
+                .apply()
+        } else {
+            memoryAssistantPublicId = cleanId
+            memoryAssistantToken = cleanTok
+            writeSecret(KEY_ASSISTANT_PUBLIC_ID, cleanId)
+            writeSecret(KEY_ASSISTANT_TOKEN, cleanTok)
         }
-        prefs.edit().apply {
-            if (cleanId == null || cleanTok == null) {
-                remove(KEY_ASSISTANT_PUBLIC_ID)
-                remove(KEY_ASSISTANT_TOKEN)
-            } else {
-                putString(KEY_ASSISTANT_PUBLIC_ID, cleanId)
-                putString(KEY_ASSISTANT_TOKEN, cleanTok)
-            }
-        }.apply()
     }
 
     override fun getAssistantCustomerInfo(): AssistantCustomerInfo {
-        val prefs = encryptedPrefs ?: return memoryCustomerInfo
+        val name = readSecret(KEY_CUSTOMER_NAME) ?: memoryCustomerInfo.name
+        val email = readSecret(KEY_CUSTOMER_EMAIL) ?: memoryCustomerInfo.email
+        val phone = readSecret(KEY_CUSTOMER_PHONE) ?: memoryCustomerInfo.phone
+        val company = readSecret(KEY_CUSTOMER_COMPANY) ?: memoryCustomerInfo.company
+        val topic = (readSecret(KEY_CUSTOMER_TOPIC) ?: memoryCustomerInfo.topic).ifBlank { "consulting" }
         return AssistantCustomerInfo(
-            name = prefs.getString(KEY_CUSTOMER_NAME, "").orEmpty(),
-            email = prefs.getString(KEY_CUSTOMER_EMAIL, "").orEmpty(),
-            phone = prefs.getString(KEY_CUSTOMER_PHONE, "").orEmpty(),
-            company = prefs.getString(KEY_CUSTOMER_COMPANY, "").orEmpty(),
-            topic = prefs.getString(KEY_CUSTOMER_TOPIC, "consulting").orEmpty().ifBlank { "consulting" },
+            name = name,
+            email = email,
+            phone = phone,
+            company = company,
+            topic = topic,
         )
     }
 
@@ -187,19 +233,15 @@ class EncryptedTokenVault(context: Context) : TokenVault {
             topic = info.topic.trim().ifBlank { "consulting" },
         )
         memoryCustomerInfo = normalized
-        val prefs = encryptedPrefs ?: return
-        prefs.edit()
-            .putString(KEY_CUSTOMER_NAME, normalized.name)
-            .putString(KEY_CUSTOMER_EMAIL, normalized.email)
-            .putString(KEY_CUSTOMER_PHONE, normalized.phone)
-            .putString(KEY_CUSTOMER_COMPANY, normalized.company)
-            .putString(KEY_CUSTOMER_TOPIC, normalized.topic)
-            .apply()
+        writeSecret(KEY_CUSTOMER_NAME, normalized.name)
+        writeSecret(KEY_CUSTOMER_EMAIL, normalized.email)
+        writeSecret(KEY_CUSTOMER_PHONE, normalized.phone)
+        writeSecret(KEY_CUSTOMER_COMPANY, normalized.company)
+        writeSecret(KEY_CUSTOMER_TOPIC, normalized.topic)
     }
 
     override fun getApiBaseUrl(): String {
         val stored = nonSensitivePrefs.getString(KEY_API_BASE_URL, null)?.trim()
-            ?: encryptedPrefs?.getString(KEY_API_BASE_URL, null)?.trim()
         val resolved = if (!stored.isNullOrBlank() && ApiUrlPolicy.isAllowed(stored)) {
             stored.trimEnd('/')
         } else {
@@ -223,10 +265,10 @@ class EncryptedTokenVault(context: Context) : TokenVault {
     }
 
     override fun getDarkThemePreference(): Boolean? {
-        return when {
-            nonSensitivePrefs.contains(KEY_DARK_THEME) -> nonSensitivePrefs.getBoolean(KEY_DARK_THEME, true)
-            encryptedPrefs?.contains(KEY_DARK_THEME) == true -> encryptedPrefs.getBoolean(KEY_DARK_THEME, true)
-            else -> null
+        return if (nonSensitivePrefs.contains(KEY_DARK_THEME)) {
+            nonSensitivePrefs.getBoolean(KEY_DARK_THEME, true)
+        } else {
+            null
         }
     }
 
@@ -252,11 +294,18 @@ class EncryptedTokenVault(context: Context) : TokenVault {
 
     override fun clearAuth() {
         memoryAuthToken = null
-        encryptedPrefs?.edit()?.remove(KEY_AUTH_TOKEN)?.apply()
+        secretPrefs.edit().remove(KEY_AUTH_TOKEN).apply()
         nonSensitivePrefs.edit().remove(KEY_LAST_NOTIFICATION_ID).apply()
     }
 
     private companion object {
+        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val KEY_ALIAS = "shamimstack_vault_aes256_gcm_v1"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val CIPHER_PREFIX = "gcm1:"
+        const val GCM_IV_LEN = 12
+        const val GCM_TAG_BITS = 128
+
         const val VAULT_FILE = "devfolio_secure_vault"
         const val KEY_AUTH_TOKEN = "sanctum_bearer_token"
         const val KEY_ASSISTANT_PUBLIC_ID = "assistant_public_id"

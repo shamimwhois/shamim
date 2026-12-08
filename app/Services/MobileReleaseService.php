@@ -18,7 +18,7 @@ class MobileReleaseService
 {
     private const string DEFAULT_GITHUB_REPO = 'shamimwhois/shamim';
 
-    private const string FALLBACK_VERSION = '4.3.0';
+    private const string FALLBACK_VERSION = '4.4.0';
 
     private const string CACHE_KEY = 'mobile.android.github_releases.v1';
 

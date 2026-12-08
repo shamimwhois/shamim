@@ -368,6 +368,7 @@ export function PublicLayout() {
             <Link to="/download" className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline">
               <Smartphone className="h-3.5 w-3.5" /> Android App
             </Link>
+            <Link to="/privacy" className="hover:text-[var(--text-primary)]">Privacy</Link>
             <a href="/api/v1/health" target="_blank" rel="noopener noreferrer" className="font-mono hover:text-[var(--accent)]">
               /api/v1/health
             </a>

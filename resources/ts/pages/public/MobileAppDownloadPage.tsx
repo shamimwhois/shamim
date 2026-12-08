@@ -415,6 +415,17 @@ export function MobileAppDownloadPage() {
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                 <span>
+                  Zero deprecated crypto SDKs, zero exported receivers, native Android KeyStore AES-256-GCM encryption,
+                  and full{' '}
+                  <Link to="/privacy" className="font-semibold text-[var(--accent)] hover:underline">
+                    Privacy Policy &amp; Data Safety disclosure
+                  </Link>
+                  .
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                <span>
                   Domain-verified with Android Digital Asset Links (
                   <code className="font-mono text-[var(--text-primary)]">shamimstack.com/.well-known/assetlinks.json</code>
                   ) using APK Signature Scheme v2/v3.

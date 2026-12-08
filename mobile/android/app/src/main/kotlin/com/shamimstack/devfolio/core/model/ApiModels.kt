@@ -26,7 +26,8 @@ data class MobileAppMeta(
     @SerialName("site_url") val siteUrl: String = "https://www.shamimstack.com",
     @SerialName("api_base_url") val apiBaseUrl: String = "https://www.shamimstack.com/api/v1",
     @SerialName("api_version") val apiVersion: String = "v1",
-    @SerialName("server_version") val serverVersion: String = "4.3.0",
+    @SerialName("server_version") val serverVersion: String = "4.4.0",
+    @SerialName("privacy_policy_url") val privacyPolicyUrl: String = "https://www.shamimstack.com/privacy",
     @SerialName("signing_cert_sha256") val signingCertSha256: String = "",
     val currency: String = "USD",
 )

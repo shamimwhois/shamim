@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-08
+
+### Added
+
+- **Custom Branded ShamimStack Android App Icon Suite & Dark Launch Theme**:
+  - Replaced all stock Android Studio Bugdroid vector and `.webp` launcher icons with the official **ShamimStack (`>_`)** brand emblem across adaptive foreground/background vectors, a dedicated Android 13+ Material You monochrome themed icon (`ic_launcher_monochrome.xml`), all 10 multi-density raster PNGs (`mdpi`–`xxxhdpi`), a 512×512 Google Play Store icon (`mobile/android/playstore/ic_launcher_playstore_512.png`), and a matching dark obsidian launch theme (`themes.xml`).
+- **Google Play Protect Hardening, Native Android KeyStore Crypto & Play Store `.aab` Output**:
+  - Removed deprecated `androidx.security:security-crypto:1.1.0-alpha06` (Google Tink/protobuf reflection) and migrated `EncryptedTokenVault` (`SecureVault.kt`) to zero-dependency native Android KeyStore AES-256-GCM encryption (`AES/GCM/NoPadding`).
+  - Stripped exported `androidx.profileinstaller.ProfileInstallReceiver` (`tools:node="remove"`) so the release APK has **zero exported broadcast receivers**, strictly 3 benign permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`), explicit `android:usesCleartextTraffic="false"` (`src/release/AndroidManifest.xml`), transparent `-dontobfuscate` R8 shrinking, and builds both signed `.apk` and Google Play `.aab` bundles.
+- **Public Privacy Policy (`/privacy`) & Google Play Protect Appeal Kit**:
+  - Added `/privacy` (`PrivacyPolicyPage.tsx` + Laravel named route + footer & `/download` links + `privacy_policy_url` in `/api/v1/mobile/config`) and a ready-to-submit Google Play Protect appeal guide (`docs/PLAY_PROTECT_APPEAL.md`).
+
 ## [4.3.0] - 2026-12-08
 
 ### Added

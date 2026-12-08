@@ -22,18 +22,21 @@ it('serves native mobile app bootstrap config without requiring authentication',
     $this->getJson('/api/v1/mobile/config')
         ->assertOk()
         ->assertJsonPath('app.api_version', 'v1')
-        ->assertJsonPath('app.server_version', '4.3.0')
+        ->assertJsonPath('app.server_version', '4.4.0')
         ->assertJsonPath('app.site_url', 'https://www.shamimstack.com')
         ->assertJsonPath('app.api_base_url', 'https://www.shamimstack.com/api/v1')
+        ->assertJsonPath('app.privacy_policy_url', 'https://www.shamimstack.com/privacy')
         ->assertJsonPath('endpoints.health', 'https://www.shamimstack.com/api/v1/health')
         ->assertJsonPath('endpoints.notifications', 'https://www.shamimstack.com/api/v1/notifications')
         ->assertJsonPath('features.reviews_count', 6)
         ->assertJsonStructure([
-            'app' => ['name', 'brand_mark', 'site_url', 'api_base_url', 'api_version', 'server_version', 'min_supported_version', 'latest_version', 'assetlinks_url', 'signing_cert_sha256', 'currency'],
+            'app' => ['name', 'brand_mark', 'site_url', 'api_base_url', 'api_version', 'server_version', 'min_supported_version', 'latest_version', 'privacy_policy_url', 'assetlinks_url', 'signing_cert_sha256', 'currency'],
             'endpoints' => ['health', 'auth_login', 'portfolio', 'assistant', 'notifications', 'mobile_release', 'telegram_webhook', 'mcp'],
             'theme' => ['preset', 'radius', 'layout_preset'],
             'features' => ['ai_ready', 'telegram_ready', 'enabled_gateways_count', 'enabled_gateway_drivers', 'reviews_average', 'reviews_count'],
         ]);
+
+    $this->get('/privacy')->assertOk();
 
     $this->getJson('/.well-known/assetlinks.json')
         ->assertOk()

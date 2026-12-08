@@ -34,8 +34,8 @@ android {
   namespace = "com.shamimstack.devfolio"
   compileSdk = 36
 
-  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.3.0"
-  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 3
+  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.4.0"
+  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 4
 
   val keystorePropsFile = rootProject.file("keystore.properties")
   val keystoreProps = Properties().apply {
@@ -135,7 +135,6 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.browser)
-  implementation(libs.androidx.security.crypto)
 
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
