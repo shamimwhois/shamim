@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import {
+  Bell,
   Command,
   FileDown,
   LayoutDashboard,
@@ -17,6 +18,11 @@ import { BrandMarkIcon } from '@/components/icon/Icons';
 import { useApp } from '@/context/AppContext';
 import { ButtonLink, CommandPalette } from '@/design-system';
 import { AiAssistantWidget } from '@/components/assistant/AiAssistantWidget';
+import {
+  FloatingNotificationPopups,
+  LiveNotificationDrawer,
+  useLiveNotifications,
+} from '@/components/notifications/LiveNotificationCenter';
 import { useKeyboardShortcut } from '@/shared/hooks/useAsync';
 
 /**
@@ -34,7 +40,18 @@ export function PublicLayout() {
   const { site, user, cartCount, theme, toggleTheme } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const {
+    liveNotifications,
+    unreadNotificationsCount,
+    popupQueue,
+    browserPerm,
+    openNotification,
+    requestBrowserNotifications,
+    markAllNotificationsRead,
+    dismissPopup,
+  } = useLiveNotifications();
 
   useKeyboardShortcut('k', () => setPaletteOpen((open) => !open), { metaOrCtrl: true });
 
@@ -167,6 +184,31 @@ export function PublicLayout() {
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
+            <Link
+              to="/download"
+              aria-label="Download Android App (APK)"
+              title="Download ShamimStack Android App (APK)"
+              className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent)] hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] md:inline-flex"
+            >
+              <Smartphone className="h-4 w-4" />
+            </Link>
+
+            {user && (
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen(true)}
+                aria-label={`Open notifications (${unreadNotificationsCount} unread)`}
+                className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[9.5px] font-bold tabular-nums text-[var(--accent-fg)]">
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             {cv?.visible && !user && (
               cv.mode === 'resume' ? (
                 <ButtonLink to="/resume" size="sm" variant="primary" className="hidden lg:inline-flex">
@@ -278,12 +320,32 @@ export function PublicLayout() {
       <AiAssistantWidget />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 
+      {user && (
+        <>
+          <LiveNotificationDrawer
+            open={notificationsOpen}
+            onClose={() => setNotificationsOpen(false)}
+            liveNotifications={liveNotifications}
+            unreadCount={unreadNotificationsCount}
+            browserPerm={browserPerm}
+            onOpenItem={(item) => void openNotification(item, () => setNotificationsOpen(false))}
+            onMarkAllRead={() => void markAllNotificationsRead()}
+            onEnableBrowserAlerts={() => void requestBrowserNotifications()}
+          />
+          <FloatingNotificationPopups
+            items={popupQueue}
+            onOpen={(item) => void openNotification(item)}
+            onDismiss={dismissPopup}
+          />
+        </>
+      )}
+
       <footer className="no-print mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/80">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 pt-10 pb-24 sm:flex-row sm:items-center sm:px-6 md:pb-10">
           <div>
             <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">{brandName}</p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Laravel 13 JSON REST API & MCP · PHP {site?.php_version ?? '8.5'} · React 19 + TypeScript
+              shamimstack.com · Laravel 13 JSON REST API &amp; MCP · PHP {site?.php_version ?? '8.5'} · React 19 + TypeScript
             </p>
           </div>
 

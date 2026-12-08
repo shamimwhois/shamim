@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   BrainCircuit,
@@ -53,7 +53,16 @@ type AutomationTab = 'config' | 'brain' | 'inbox' | 'mcp';
 export function AdminAutomationPage() {
   useDocumentTitle('AI Concierge, Telegram & MCP');
   const { notify, refreshBootstrap } = useApp();
-  const [tab, setTab] = useState<AutomationTab>('config');
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const highlightedConvId = searchParams.get('conversation') ?? '';
+  const initialTab: AutomationTab =
+    requestedTab === 'inbox' || requestedTab === 'brain' || requestedTab === 'mcp' || requestedTab === 'config'
+      ? requestedTab
+      : 'config';
+  const [tab, setTab] = useState<AutomationTab>(initialTab);
+  const [autoSyncInbox, setAutoSyncInbox] = useState(true);
+  const [onlineOnlyFilter, setOnlineOnlyFilter] = useState(false);
   const [config, setConfig] = useState<AutomationConfigPayload | null>(null);
   const [mcpTools, setMcpTools] = useState<McpToolDescriptor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,8 +120,8 @@ export function AdminAutomationPage() {
     }
   }, []);
 
-  const loadInbox = useCallback(async () => {
-    setLoadingInbox(true);
+  const loadInbox = useCallback(async (silent = false) => {
+    if (!silent) setLoadingInbox(true);
     try {
       const params = new URLSearchParams();
       if (convStatus) params.set('status', convStatus);
@@ -123,9 +132,11 @@ export function AdminAutomationPage() {
       setConversations(res.data);
       setConvMeta(res.meta);
     } catch (err) {
-      notify(err instanceof ApiError ? err.firstError() : 'Could not load concierge inbox.', 'error');
+      if (!silent) {
+        notify(err instanceof ApiError ? err.firstError() : 'Could not load concierge inbox.', 'error');
+      }
     } finally {
-      setLoadingInbox(false);
+      if (!silent) setLoadingInbox(false);
     }
   }, [convStatus, convPage, notify]);
 
@@ -133,11 +144,32 @@ export function AdminAutomationPage() {
     void loadConfig();
   }, [loadConfig]);
 
+  // Sync URL query (?tab=inbox&conversation=...) when Admin clicks a live notification popup
   useEffect(() => {
-    if (tab === 'inbox') {
-      void loadInbox();
+    if (requestedTab === 'inbox' || requestedTab === 'brain' || requestedTab === 'mcp' || requestedTab === 'config') {
+      setTab(requestedTab);
     }
-  }, [tab, loadInbox]);
+  }, [requestedTab]);
+
+  useEffect(() => {
+    if (tab !== 'inbox') return;
+    void loadInbox(false);
+    if (!autoSyncInbox) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void loadInbox(true);
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [tab, loadInbox, autoSyncInbox]);
+
+  useEffect(() => {
+    if (tab !== 'inbox' || !highlightedConvId || conversations.length === 0) return;
+    const el = document.getElementById(`conv-${highlightedConvId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [tab, highlightedConvId, conversations.length]);
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -519,7 +551,7 @@ export function AdminAutomationPage() {
                   <input
                     value={customMiniAppHttpsUrl}
                     onChange={(e) => setCustomMiniAppHttpsUrl(e.target.value)}
-                    placeholder="https://shamimstack.com/tg-admin"
+                    placeholder="https://www.shamimstack.com/tg-admin"
                     className="df-input py-1.5 font-mono text-xs"
                   />
                 </div>
@@ -560,21 +592,47 @@ export function AdminAutomationPage() {
       {tab === 'inbox' && (
         <div className="space-y-4">
           <div className="df-card flex flex-wrap items-center justify-between gap-3 p-4">
-            <select
-              value={convStatus}
-              onChange={(e) => {
-                setConvStatus(e.target.value);
-                setConvPage(1);
-              }}
-              aria-label="Filter conversations by status"
-              className="df-input w-52 text-xs"
-            >
-              <option value="">All conversations</option>
-              <option value="human_handoff">Live Human Handoff</option>
-              <option value="awaiting_handoff_permission">Awaiting Permission</option>
-              <option value="ai_active">AI Active</option>
-              <option value="resolved">Resolved</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={convStatus}
+                onChange={(e) => {
+                  setConvStatus(e.target.value);
+                  setConvPage(1);
+                }}
+                aria-label="Filter conversations by status"
+                className="df-input w-52 text-xs"
+              >
+                <option value="">All conversations</option>
+                <option value="human_handoff">Live Human Handoff</option>
+                <option value="awaiting_handoff_permission">Awaiting Permission</option>
+                <option value="ai_active">AI Active</option>
+                <option value="resolved">Resolved</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setOnlineOnlyFilter((v) => !v)}
+                className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
+                  onlineOnlyFilter
+                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-500'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${onlineOnlyFilter ? 'bg-emerald-500' : 'bg-[var(--text-muted)]'}`} />
+                Online Now ({conversations.filter((c) => c.visitor_is_online).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoSyncInbox((v) => !v)}
+                className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
+                  autoSyncInbox
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${autoSyncInbox ? 'animate-pulse bg-[var(--accent)]' : 'bg-[var(--text-muted)]'}`} />
+                {autoSyncInbox ? 'Live Sync (5s)' : 'Sync Paused'}
+              </button>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" variant="primary" loading={syncTgBusy} onClick={() => void handleSyncTelegramReplies()}>
                 <RefreshCcw className="h-3.5 w-3.5" /> Sync Telegram Replies
@@ -585,7 +643,7 @@ export function AdminAutomationPage() {
               >
                 <Smartphone className="h-3.5 w-3.5 text-[var(--accent)]" /> Mini App
               </Link>
-              <Button type="button" size="sm" variant="secondary" onClick={() => void loadInbox()}>
+              <Button type="button" size="sm" variant="secondary" onClick={() => void loadInbox(false)}>
                 <RefreshCcw className="h-3.5 w-3.5" /> Refresh Inbox
               </Button>
             </div>
@@ -593,16 +651,22 @@ export function AdminAutomationPage() {
 
           {loadingInbox ? (
             <PageLoader label="Loading concierge conversations..." />
-          ) : conversations.length === 0 ? (
+          ) : (onlineOnlyFilter ? conversations.filter((c) => c.visitor_is_online) : conversations).length === 0 ? (
             <EmptyState
-              title="No assistant conversations yet"
-              description="Visitor questions and Telegram human-handoff requests from the floating Project Assistant appear here."
+              title={onlineOnlyFilter ? 'No visitors online right now' : 'No assistant conversations yet'}
+              description="Visitor questions and Telegram human-handoff requests from the floating Project Assistant appear here in real time."
             />
           ) : (
             <>
               <div className="space-y-4">
-                {conversations.map((conv) => (
-                  <div key={conv.public_id} className="df-card space-y-3 p-5">
+                {(onlineOnlyFilter ? conversations.filter((c) => c.visitor_is_online) : conversations).map((conv) => (
+                  <div
+                    key={conv.public_id}
+                    id={`conv-${conv.public_id}`}
+                    className={`df-card space-y-3 p-5 transition-shadow ${
+                      highlightedConvId === conv.public_id ? 'ring-2 ring-[var(--accent)]' : ''
+                    }`}
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -655,7 +719,27 @@ export function AdminAutomationPage() {
                           <p className="mt-1 font-mono text-[11px] text-[var(--amber-ink)]">Handoff: {conv.handoff_reason}</p>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {conv.status !== 'resolved' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void setConversationStatus(conv.public_id, 'resolved')}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" /> Mark Resolved
+                          </Button>
+                        )}
+                        {conv.status !== 'ai_active' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void setConversationStatus(conv.public_id, 'ai_active')}
+                          >
+                            <BrainCircuit className="h-3.5 w-3.5 text-[var(--accent)]" /> Resume AI
+                          </Button>
+                        )}
                         <select
                           value={conv.status}
                           aria-label={`Status for ${conv.short_ref}`}

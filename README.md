@@ -1,8 +1,8 @@
-# DevFolio v4.0
+# ShamimStack (DevFolio) v4.3
 
 [![CI (PHP 8.5 + TypeScript)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/tests.yml)
 [![Deploy Production](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml/badge.svg?branch=v3)](https://github.com/shamimwhois/shamim/actions/workflows/deploy.yml)
-![Version: v4.0.0](https://img.shields.io/badge/Version-v4.0.0-10B981)
+![Version: v4.3.0](https://img.shields.io/badge/Version-v4.3.0-10B981)
 ![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)
 ![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
 ![React 19 + TypeScript](https://img.shields.io/badge/React_19-TypeScript_Strict-3178C6?logo=react&logoColor=white)
@@ -10,7 +10,7 @@
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-10B981)
 
-**DevFolio v4.0.0** is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, Native Android 3-Role Mobile App (`mobile/android/` — Kotlin + Jetpack Compose + Material 3 for Admin, Seller & Customer/Client), 7-gateway zero-simulation commerce engine (Stripe, Binance Pay, Crypto Multi-Chain via NOWPayments, SSLCommerz, bKash, Nagad & Manual), Verified Client Satisfaction (CSAT) & Reviews Platform (`/reviews` & `/admin/reviews`), interactive Eurorack Patch-Bay Showcase, Website & Theme Builder Studio, OWASP ASI06-hardened Self-Learning AI Brain with private client document uploads and dynamic USD/BDT pricing, two-way Telegram Bot + standalone HMAC-SHA256 Telegram Admin Mini App (`/tg-admin`), Model Context Protocol (MCP) server, and technical publishing studio**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)** and a native **Android Kotlin/Compose** client.
+**ShamimStack v4.3.0** (`https://www.shamimstack.com`) is a production-grade **Principal Laravel Architect (15+ years) dynamic portfolio CMS, 6-Role Hiring System, Native Android 3-Role Mobile App (`mobile/android/` — Kotlin + Jetpack Compose + Material 3 with heads-up push notifications, floating popups, full Admin Live Support Desk, and hardened 3-permission APK verified via `/.well-known/assetlinks.json`), real-time Web Workspace & Public Notification Center, 7-gateway zero-simulation commerce engine (Stripe, Binance Pay, Crypto Multi-Chain via NOWPayments, SSLCommerz, bKash, Nagad & Manual), Verified Client Satisfaction (CSAT) & Reviews Platform (`/reviews` & `/admin/reviews`), interactive Eurorack Patch-Bay Showcase, Website & Theme Builder Studio, OWASP ASI06-hardened Auth-Aware Self-Learning AI Brain with private client document uploads and dynamic USD/BDT pricing, direct-chat two-way Telegram Bot (zero `/reply` needed) + standalone HMAC-SHA256 Telegram Admin Mini App (`/tg-admin`), Model Context Protocol (MCP) server, and technical publishing studio**. It is architected as a strictly decoupled **PHP 8.5 + Laravel 13 JSON REST API** (`/api/v1/*`, Laravel Sanctum 4, OpenAPI 3.1) paired with a layered modular **React 19 + TypeScript (strict) + Tailwind CSS v4** single-page application bundled with **Vite 8 (Rolldown)** and a native **Android Kotlin/Compose** client.
 
 ---
 
@@ -236,7 +236,7 @@ See [`.env.example`](.env.example) and [`.env.production.example`](.env.producti
 | Variable | Default / Example | Purpose |
 | --- | --- | --- |
 | `APP_ENV` / `APP_DEBUG` | `production` / `false` | Must be `production` & `false` live to enforce strict CSP, HSTS, and error masking |
-| `APP_URL` | `https://shamimstack.com` | Canonical base URL for Sanctum stateful domains, CORS, Telegram webhook/Mini App, password reset links, and SEO feeds |
+| `APP_URL` | `https://www.shamimstack.com` | Canonical base URL for Sanctum stateful domains, CORS, Telegram webhook/Mini App, password reset links, Digital Asset Links, and SEO feeds |
 | `HASHING_DRIVER` | `argon2id` | Enforces Argon2id password hashing across registration, password rotation, and reset |
 | `DB_CONNECTION` | `sqlite` / `mysql` | SQLite locally/CI; MySQL 8 in production |
 | `SESSION_DRIVER` / `SESSION_ENCRYPT` | `database` / `true` | Encrypted database sessions supporting cross-device revocation on password reset |
@@ -257,19 +257,24 @@ Full endpoint documentation lives in [`docs/API.md`](docs/API.md) and the machin
 
 ```bash
 # Authenticate and mint a Sanctum Personal Access Token
-TOKEN=$(curl -sS -X POST https://shamimstack.com/api/v1/auth/login \
+TOKEN=$(curl -sS -X POST https://www.shamimstack.com/api/v1/auth/login \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \
   -d '{"email":"hello@shamimstack.com","password":"your-password","device_name":"cli"}' \
   | jq -r '.token')
 
 # Query authenticated profile & RBAC permissions
-curl -sS https://shamimstack.com/api/v1/auth/me \
+curl -sS https://www.shamimstack.com/api/v1/auth/me \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer ${TOKEN}" | jq .
+
+# Poll real-time notifications (Web & Android push feed)
+curl -sS https://www.shamimstack.com/api/v1/notifications \
   -H "Accept: application/json" \
   -H "Authorization: Bearer ${TOKEN}" | jq .
 
 # Trigger a non-enumerating password reset email
-curl -sS -X POST https://shamimstack.com/api/v1/auth/forgot-password \
+curl -sS -X POST https://www.shamimstack.com/api/v1/auth/forgot-password \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \
   -d '{"email":"hello@shamimstack.com"}'

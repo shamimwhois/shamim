@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-08
+
+### Added
+
+- **Real-Time Push & Popup Notifications Engine (`user_notifications`, `/api/v1/notifications`)**:
+  - Added persistent notification center (`NotificationCenterService`, `NotificationController`) notifying active Admins in real time for visitor chat messages, signed-in member chat joins, urgent human handoffs, 6-role hiring inquiries, verified client reviews, and paid orders, and notifying signed-in Clients on Admin replies and verified license unlocks with strict owner-only IDOR isolation.
+  - Added global Website real-time floating popup banners, Browser OS Push alerts (`Notification` API), and a shared Notification Bell slide-over drawer across both `PublicLayout` and `WorkspaceLayout` with direct deep-linking (`/admin/automation?tab=inbox&conversation=...`).
+  - Upgraded Website Admin Live Support Desk (`AutomationConsolePanel.tsx`) with 5-second silent auto-sync, `Online Now` live presence filter, deep-link thread highlighting, and 1-click `Mark Resolved` / `Resume AI` controls.
+- **Native Android Heads-Up Push, Floating Popups, Admin Live Support Desk & Anti-Warning Hardening**:
+  - Fixed live Website <-> Android login redirect failures by standardizing on canonical `https://www.shamimstack.com/api/v1` with legacy URL auto-migration and same-apex `POST`/`Bearer` redirect preservation in `DevFolioClient`.
+  - Added `IMPORTANCE_HIGH` heads-up push notifications, foreground floating popup banners (`Open & Reply`), Top Bar Notification Bell, and full native Admin Live Support Desk (`WorkspaceScreen.kt`).
+  - Replaced `WorkManager` with zero-permission native Android `JobScheduler` (`NotificationSyncJobService`), eliminating `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, `VIBRATE`, and 8 background receivers so the release APK uses only 3 minimal permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`), R8 shrinking with `-dontobfuscate`, APK Signature Scheme v2/v3, app label `ShamimStack`, verified HTTPS App Links, and `/.well-known/assetlinks.json`.
+- **Real-Time `shamimstack.com` Live API Telemetry & Endpoints**:
+  - Exposed live `/api/v1/health` latency (`ms`), PHP/Laravel runtime telemetry, and canonical `https://www.shamimstack.com/api/v1/*` endpoints inside the Website `/download` center, Android Account Sidebar, and Android Profile & Devices screen.
+
 ## [4.2.0] - 2026-12-08
 
 ### Added
