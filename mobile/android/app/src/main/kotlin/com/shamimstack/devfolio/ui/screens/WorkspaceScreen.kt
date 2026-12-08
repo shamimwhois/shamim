@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -36,8 +37,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shamimstack.devfolio.core.model.AdminCustomerReviewDto
+import com.shamimstack.devfolio.core.model.AdminGatewayDto
+import com.shamimstack.devfolio.core.model.AdminUserDto
 import com.shamimstack.devfolio.core.model.AiConversationDto
+import com.shamimstack.devfolio.core.model.DashboardPostDto
 import com.shamimstack.devfolio.core.model.OrderDto
+import com.shamimstack.devfolio.core.model.PostCategoryDto
 import com.shamimstack.devfolio.core.model.ProductCategoryDto
 import com.shamimstack.devfolio.core.model.SellerProductDto
 import com.shamimstack.devfolio.core.theme.LocalDevFolioPalette
@@ -55,18 +60,24 @@ private data class SectionHeaderMeta(
 private fun sectionMetaFor(section: String): SectionHeaderMeta = when (section) {
     "overview_personal" -> SectionHeaderMeta("Overview", "Licenses, orders & connected devices", Icons.Rounded.Dashboard)
     "overview_creator" -> SectionHeaderMeta("Overview", "Earnings, storefront & published articles", Icons.Rounded.Dashboard)
-    "overview_mgmt" -> SectionHeaderMeta("Overview", "Revenue, ratings & live platform metrics", Icons.Rounded.Dashboard)
-    "pkg_queue" -> SectionHeaderMeta("Package Queue", "Review submissions & store catalog", Icons.Rounded.Inventory2)
+    "overview_mgmt" -> SectionHeaderMeta("Admin Overview", "Revenue, articles, ratings & live platform", Icons.Rounded.Dashboard)
+    "my_posts" -> SectionHeaderMeta("Blog & Articles", "Write, edit, publish & manage posts", Icons.Rounded.EditNote)
+    "taxonomy" -> SectionHeaderMeta("Blog Groups & Tags", "Create blog groups, tags & store categories", Icons.Rounded.Category)
+    "comments" -> SectionHeaderMeta("Comment Moderation", "Approve, reject or remove reader comments", Icons.AutoMirrored.Rounded.Comment)
+    "pkg_queue" -> SectionHeaderMeta("Packages & Store", "Create, review & publish store packages", Icons.Rounded.Inventory2)
     "my_packages" -> SectionHeaderMeta("My Packages", "Create, submit & manage listings", Icons.Rounded.Inventory2)
-    "members" -> SectionHeaderMeta("Members", "Registered accounts & publishing access", Icons.Rounded.Group)
+    "members" -> SectionHeaderMeta("Users & Accounts", "Create accounts, assign roles & suspend", Icons.Rounded.Group)
+    "rbac" -> SectionHeaderMeta("Roles & Permissions", "Dynamic access rules for User, Seller & Admin", Icons.Rounded.AdminPanelSettings)
+    "portfolio_cms" -> SectionHeaderMeta("Portfolio CMS", "Manage public profile, projects & highlights", Icons.Rounded.Tune)
+    "ai_brain_admin" -> SectionHeaderMeta("AI Brain & Telegram", "Knowledge base entries, training & bot tools", Icons.Rounded.Psychology)
+    "settings" -> SectionHeaderMeta("Site Settings & Audit", "Announcement banner, cache, diagnostics & logs", Icons.Rounded.Settings)
     "reviews" -> SectionHeaderMeta("Reviews & Invites", "Moderate feedback & create invite links", Icons.Rounded.StarRate)
-    "inquiries" -> SectionHeaderMeta("Inquiries", "Client project & hiring messages", Icons.Rounded.MailOutline)
-    "inbox" -> SectionHeaderMeta("Live Inbox", "AI & Telegram support conversations", Icons.Rounded.Forum)
-    "gateways" -> SectionHeaderMeta("Payment Gateways", "Live checkout providers & setup status", Icons.Rounded.AccountBalanceWallet)
-    "all_orders" -> SectionHeaderMeta("All Orders", "Invoices & manual transfer verification", Icons.AutoMirrored.Rounded.ReceiptLong)
+    "inquiries" -> SectionHeaderMeta("Inquiries & Hiring", "Client project & hiring role leads", Icons.Rounded.MailOutline)
+    "inbox" -> SectionHeaderMeta("Live Support Desk", "Real-time AI & Telegram conversations", Icons.Rounded.Forum)
+    "gateways" -> SectionHeaderMeta("Payment Gateways", "Toggle live/sandbox & checkout channels", Icons.Rounded.AccountBalanceWallet)
+    "all_orders" -> SectionHeaderMeta("All Orders", "Verify transfers, refund & manage invoices", Icons.AutoMirrored.Rounded.ReceiptLong)
     "orders" -> SectionHeaderMeta("Orders & Licenses", "Invoices, license keys & purchase reviews", Icons.AutoMirrored.Rounded.ReceiptLong)
-    "my_posts" -> SectionHeaderMeta("Writing & Drafts", "Technical articles, notes & drafts", Icons.Rounded.EditNote)
-    "profile" -> SectionHeaderMeta("Profile & Devices", "Account details & active sessions", Icons.Rounded.ManageAccounts)
+    "profile" -> SectionHeaderMeta("Profile & Security", "Account details, password, tokens & devices", Icons.Rounded.ManageAccounts)
     else -> SectionHeaderMeta("Account", "Manage your workspace", Icons.Rounded.AccountCircle)
 }
 
@@ -90,13 +101,27 @@ fun WorkspaceScreen(
     val section = activeSection.ifBlank { vm.defaultSectionFor(user) }
     val headerMeta = remember(section) { sectionMetaFor(section) }
 
-    // Modal sheet states
+    // Modal sheet & sub-tab states
     var reviewOrderTarget by remember { mutableStateOf<OrderDto?>(null) }
     var moderateTarget by remember { mutableStateOf<AdminCustomerReviewDto?>(null) }
     var showCreatePackageSheet by remember { mutableStateOf(false) }
     var showCreatePostSheet by remember { mutableStateOf(false) }
+    var deletePostTarget by remember { mutableStateOf<DashboardPostDto?>(null) }
+    var editGroupTarget by remember { mutableStateOf<PostCategoryDto?>(null) }
     var deletePackageTarget by remember { mutableStateOf<SellerProductDto?>(null) }
     var rejectPackageTarget by remember { mutableStateOf<SellerProductDto?>(null) }
+    var showCreateUserSheet by remember { mutableStateOf(false) }
+    var deleteUserTarget by remember { mutableStateOf<AdminUserDto?>(null) }
+    var editGatewayTarget by remember { mutableStateOf<AdminGatewayDto?>(null) }
+    var showAddProjectSheet by remember { mutableStateOf(false) }
+    var showAddHighlightSheet by remember { mutableStateOf(false) }
+    var showAddBrainEntrySheet by remember { mutableStateOf(false) }
+
+    var postSearchQuery by remember { mutableStateOf("") }
+    var activeTaxTab by remember { mutableStateOf("groups") }
+    var activeCmsTab by remember { mutableStateOf("profile") }
+    var selectedRbacRole by remember { mutableStateOf("user") }
+    var activeSettingsTab by remember { mutableStateOf(if (user.canManageSettings) "brand" else "audit") }
 
     // Invite form state
     var invName by remember { mutableStateOf("") }
@@ -107,10 +132,17 @@ fun WorkspaceScreen(
     // Profile form state
     var profileName by remember(user.name) { mutableStateOf(user.name) }
     var profileEmail by remember(user.email) { mutableStateOf(user.email) }
+    var profileCurrentPassword by remember { mutableStateOf("") }
 
     val replyDrafts = remember { mutableStateMapOf<String, String>() }
+    val workspaceListState = rememberLazyListState()
+
+    LaunchedEffect(section) {
+        workspaceListState.scrollToItem(0)
+    }
 
     LazyColumn(
+        state = workspaceListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -406,26 +438,86 @@ fun WorkspaceScreen(
                             MetricTile("Inquiries", "${m.unreadInquiries}", "Unread messages", icon = Icons.Rounded.MailOutline, modifier = Modifier.weight(1f))
                             MetricTile("Articles", "${m.publishedPosts}", "Published posts", icon = Icons.Rounded.EditNote, modifier = Modifier.weight(1f))
                         }
-                        Button(
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showCreatePostSheet = true },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                            ) {
+                                Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Write Article", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            FilledTonalButton(
+                                onClick = { vm.openWorkspaceSection("taxonomy") },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(containerColor = p.accentSoft, contentColor = p.accentInk),
+                            ) {
+                                Icon(Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Blog Groups", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { vm.openWorkspaceSection("inbox") },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.textPrimary)
+                                Spacer(Modifier.width(5.dp))
+                                Text("Live Support", fontSize = 12.sp, color = p.textPrimary)
+                            }
+                            OutlinedButton(
+                                onClick = { vm.openWorkspaceSection("portfolio_cms") },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.textPrimary)
+                                Spacer(Modifier.width(5.dp))
+                                Text("Portfolio CMS", fontSize = 12.sp, color = p.textPrimary)
+                            }
+                        }
+                        OutlinedButton(
                             onClick = { vm.adminTrainBrainNow() },
                             enabled = !state.busyAction,
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                            border = BorderStroke(1.dp, p.accentBorder),
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = p.accentInk)
                             Spacer(Modifier.width(6.dp))
-                            Text("Sync AI Knowledge Base", fontWeight = FontWeight.Bold)
+                            Text("Sync AI Knowledge Base", fontWeight = FontWeight.SemiBold, color = p.accentInk)
                         }
                     }
                 }
             }
         }
 
-        // PACKAGE REVIEW QUEUE
-        if (section == "pkg_queue" && user.isAdmin) {
+        // PACKAGE STUDIO & REVIEW QUEUE
+        if (section == "pkg_queue" && user.canManageAnyProduct) {
             item {
-                Text("PENDING SUBMISSIONS (${state.adminReviewQueueProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("PENDING SUBMISSIONS (${state.adminReviewQueueProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                    if (user.canCreateProduct) {
+                        Button(
+                            onClick = { showCreatePackageSheet = true },
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("New Package", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
             if (state.adminReviewQueueProducts.isEmpty()) {
                 item {
@@ -451,20 +543,40 @@ fun WorkspaceScreen(
                     Spacer(Modifier.height(6.dp))
                     Text("ALL PACKAGES (${state.sellerProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                 }
-                items(state.sellerProducts.take(12), key = { "allpkg_${it.id}" }) { pkg ->
+                items(state.sellerProducts.take(20), key = { "allpkg_${it.id}" }) { pkg ->
                     PackageListingCard(
                         pkg = pkg,
                         isReviewQueue = true,
                         onApprove = if (pkg.status != "published") ({ vm.adminReviewPackage(pkg.id, "approve") }) else null,
                         onReject = if (pkg.status == "submitted") ({ rejectPackageTarget = pkg }) else null,
                         onArchive = if (pkg.status != "archived") ({ vm.adminReviewPackage(pkg.id, "archive") }) else null,
+                        onDelete = { deletePackageTarget = pkg },
                     )
                 }
             }
         }
 
-        // MEMBERS DIRECTORY
-        if (section == "members" && user.isAdmin) {
+        // MEMBERS & USERS DIRECTORY
+        if (section == "members" && user.canManageUsers) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("ACCOUNTS (${state.adminUsers.size})", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                    Button(
+                        onClick = { showCreateUserSheet = true },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Create User", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             items(state.adminUsers, key = { "adm_u_${it.id}" }) { u ->
                 val isSelf = u.id == user.id
                 val isOwner = u.role == "admin"
@@ -480,8 +592,12 @@ fun WorkspaceScreen(
                         }
                         if (u.suspended) {
                             StatusPill("Suspended", PillTone.Danger)
+                        } else if (isOwner) {
+                            StatusPill("Admin", PillTone.Accent)
                         } else if (u.role == "seller") {
-                            StatusPill("Creator", PillTone.Neutral)
+                            StatusPill("Seller", PillTone.Amber)
+                        } else {
+                            StatusPill("User", PillTone.Neutral)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -492,29 +608,41 @@ fun WorkspaceScreen(
                     )
                     if (!isSelf && !isOwner) {
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val targetRole = if (u.role == "seller") "user" else "seller"
-                            val toggleLabel = if (u.role == "seller") "Remove Publishing" else "Enable Publishing"
-                            FilledTonalButton(
-                                onClick = { vm.adminUpdateUserRole(u.id, targetRole) },
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = p.accentSoft,
-                                    contentColor = p.accentInk,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(toggleLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (user.canManageRoles) {
+                                val targetRole = if (u.role == "seller") "user" else "seller"
+                                val toggleLabel = if (u.role == "seller") "Set User" else "Promote Seller"
+                                FilledTonalButton(
+                                    onClick = { vm.adminUpdateUserRole(u.id, targetRole) },
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = p.accentSoft,
+                                        contentColor = p.accentInk,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(toggleLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                             OutlinedButton(
                                 onClick = { vm.adminToggleSuspendUser(u.id) },
-                                border = BorderStroke(1.dp, if (u.suspended) p.accentBorder else p.danger.copy(alpha = 0.45f)),
+                                border = BorderStroke(1.dp, if (u.suspended) p.accentBorder else p.amber.copy(alpha = 0.55f)),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Text(
                                     if (u.suspended) "Reactivate" else "Suspend",
                                     fontSize = 11.sp,
-                                    color = if (u.suspended) p.accentInk else p.dangerInk,
+                                    color = if (u.suspended) p.accentInk else p.amberInk,
                                 )
+                            }
+                            OutlinedButton(
+                                onClick = { deleteUserTarget = u },
+                                border = BorderStroke(1.dp, p.danger.copy(alpha = 0.45f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("Delete", fontSize = 11.sp, color = p.dangerInk)
                             }
                         }
                     }
@@ -595,6 +723,10 @@ fun WorkspaceScreen(
                         OutlinedButton(onClick = { moderateTarget = item }) {
                             Text("Reply / Edit", fontSize = 12.sp, color = p.textPrimary)
                         }
+                        OutlinedButton(
+                            onClick = { vm.adminDeleteReview(item.id) },
+                            border = BorderStroke(1.dp, p.danger.copy(alpha = 0.45f)),
+                        ) { Text("Delete", fontSize = 12.sp, color = p.dangerInk) }
                     }
                 }
             }
@@ -652,6 +784,11 @@ fun WorkspaceScreen(
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 ) { Text("Archive", fontSize = 11.sp, color = p.textPrimary) }
                             }
+                            OutlinedButton(
+                                onClick = { vm.adminDeleteInquiry(inq.id) },
+                                border = BorderStroke(1.dp, p.danger.copy(alpha = 0.45f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) { Text("Delete", fontSize = 11.sp, color = p.dangerInk) }
                         }
                     }
                 }
@@ -880,7 +1017,7 @@ fun WorkspaceScreen(
         }
 
         // PAYMENT GATEWAYS
-        if (section == "gateways" && user.isAdmin) {
+        if (section == "gateways" && user.canConfigurePayments) {
             items(state.adminGateways, key = { "adm_gw_${it.driver}" }) { gw ->
                 DevFolioCard(accentBorder = gw.isEnabled && gw.isReady) {
                     Row(
@@ -891,7 +1028,7 @@ fun WorkspaceScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(gw.displayName, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
                             Text(
-                                "${gw.driver.uppercase()} · ${gw.supportedCurrencies.joinToString(", ")}",
+                                "${gw.driver.uppercase()} · ${gw.mode.uppercase()} · ${gw.supportedCurrencies.joinToString(", ")}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = p.textMuted,
                             )
@@ -909,12 +1046,18 @@ fun WorkspaceScreen(
                         Spacer(Modifier.height(6.dp))
                         Text("Setup required: ${gw.readinessErrors.first()}", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
                     }
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { editGatewayTarget = gw },
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = p.accentSoft, contentColor = p.accentInk),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text("Configure / Toggle", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
 
         // ALL ORDERS
-        if (section == "all_orders" && user.isAdmin) {
+        if (section == "all_orders" && user.canViewAllSales) {
             if (state.adminOrders.isEmpty()) {
                 item {
                     DevFolioCard {
@@ -934,19 +1077,88 @@ fun WorkspaceScreen(
                             StatusPill(ord.statusLabel, if (ord.isPaid) PillTone.Accent else PillTone.Amber)
                         }
                         Text("${ord.invoiceNumber} · ${ord.formattedTotal}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                        if (ord.status == "processing") {
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { vm.adminVerifyManualPayment(ord.orderNumber) },
-                                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text("Verify Transfer & Issue License", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (ord.status == "processing" && user.canManageOrders) {
+                                Button(
+                                    onClick = { vm.adminVerifyManualPayment(ord.orderNumber) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("Verify Transfer", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            }
+                            if (ord.isPaid && user.canProcessRefunds) {
+                                OutlinedButton(
+                                    onClick = { vm.adminRefundOrder(ord.orderNumber) },
+                                    border = BorderStroke(1.dp, p.amber.copy(alpha = 0.55f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("Refund", fontSize = 11.sp, color = p.amberInk) }
+                            }
+                            if (ord.status in setOf("pending", "processing", "failed") && user.canManageOrders) {
+                                OutlinedButton(
+                                    onClick = { vm.adminCancelOrder(ord.orderNumber) },
+                                    border = BorderStroke(1.dp, p.danger.copy(alpha = 0.45f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("Cancel", fontSize = 11.sp, color = p.dangerInk) }
                             }
                         }
                     }
                 }
             }
+        }
+
+        // ============================================================
+        // NEW FULL-ACCESS ADMIN & EDITORIAL SECTIONS
+        // ============================================================
+        if (section == "taxonomy" && user.canManageTaxonomy) {
+            blogGroupsTaxonomySection(
+                state = state,
+                vm = vm,
+                activeTaxTab = activeTaxTab,
+                onSelectTaxTab = { activeTaxTab = it },
+                onEditGroup = { editGroupTarget = it },
+            )
+        }
+
+        if (section == "comments" && user.canModerateComments) {
+            commentModerationSection(state = state, vm = vm)
+        }
+
+        if (section == "portfolio_cms" && user.canManageSettings) {
+            portfolioCmsSection(
+                state = state,
+                vm = vm,
+                activeCmsTab = activeCmsTab,
+                onSelectCmsTab = { activeCmsTab = it },
+                onOpenAddProject = { showAddProjectSheet = true },
+                onOpenAddHighlight = { showAddHighlightSheet = true },
+            )
+        }
+
+        if (section == "ai_brain_admin" && user.canManageSettings) {
+            aiBrainAdminSection(
+                state = state,
+                vm = vm,
+                onOpenAddEntry = { showAddBrainEntrySheet = true },
+            )
+        }
+
+        if (section == "rbac" && user.canManageRoles) {
+            rbacMatrixSection(
+                state = state,
+                vm = vm,
+                selectedRole = selectedRbacRole,
+                onSelectRole = { selectedRbacRole = it },
+            )
+        }
+
+        if (section == "settings" && (user.canManageSettings || user.canViewAuditLogs)) {
+            settingsAndAuditSection(
+                state = state,
+                vm = vm,
+                user = user,
+                activeSettingsTab = activeSettingsTab,
+                onSelectSettingsTab = { activeSettingsTab = it },
+            )
         }
 
         // ============================================================
@@ -1034,69 +1246,18 @@ fun WorkspaceScreen(
         }
 
         // ============================================================
-        // 5. WRITING / DRAFTS
+        // 5. FULL EDITORIAL STUDIO: BLOG & ARTICLES (Admin, Seller, User)
         // ============================================================
-        if (section == "my_posts") {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        if (user.hasPermission("post:publish")) "ARTICLES (${state.myPosts.size})" else "DRAFTS (${state.myPosts.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = p.accentInk,
-                    )
-                    Button(
-                        onClick = { showCreatePostSheet = true },
-                        shape = RoundedCornerShape(11.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (user.hasPermission("post:publish")) "Write Article" else "New Draft", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            if (state.myPosts.isEmpty()) {
-                item {
-                    DevFolioCard {
-                        Text("No articles yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                        Text(
-                            "Write technical guides, release notes, or save drafts right from the app.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = p.textSecondary,
-                        )
-                    }
-                }
-            } else {
-                items(state.myPosts, key = { "mypost_${it.id}" }) { post ->
-                    DevFolioCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(post.title, style = MaterialTheme.typography.titleMedium, color = p.textPrimary, modifier = Modifier.weight(1f))
-                            StatusPill(post.statusLabel, if (post.status == "published") PillTone.Accent else PillTone.Neutral)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text("${post.readingTime} min read · ${post.viewCount} views", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                        if (post.status != "published" && user.hasPermission("post:publish")) {
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { vm.publishUserPost(post.id) },
-                                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text("Publish", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
+        if (section == "my_posts" && user.canCreatePost) {
+            editorialPostsSection(
+                state = state,
+                vm = vm,
+                user = user,
+                searchQuery = postSearchQuery,
+                onSearchChange = { postSearchQuery = it },
+                onOpenNewPost = { showCreatePostSheet = true },
+                onDeleteRequest = { deletePostTarget = it },
+            )
         }
 
         // ============================================================
@@ -1126,9 +1287,24 @@ fun WorkspaceScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (!profileEmail.trim().equals(user.email, ignoreCase = true)) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = profileCurrentPassword,
+                            onValueChange = { profileCurrentPassword = it },
+                            label = { Text("Current Password (to confirm email change)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = { vm.updateAccountProfile(profileName, profileEmail) },
+                        onClick = {
+                            vm.updateAccountProfile(profileName, profileEmail, profileCurrentPassword.ifBlank { null })
+                            profileCurrentPassword = ""
+                        },
                         enabled = !state.busyAction && profileName.length >= 2 && profileEmail.contains("@"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
@@ -1137,6 +1313,7 @@ fun WorkspaceScreen(
                     }
                 }
             }
+            accountSecurityExtraCards(state = state, vm = vm, context = context)
             item {
                 DevFolioCard {
                     Text("CONNECTED DEVICES (${state.myDevices.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
@@ -1164,7 +1341,9 @@ fun WorkspaceScreen(
                                     Text(dev.deviceName.ifBlank { "Android Device" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                                     Text("${dev.platform.uppercase()} · v${dev.appVersion}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
                                 }
-                                StatusPill("Active", PillTone.Accent)
+                                TextButton(onClick = { vm.unregisterDevice(dev.id) }) {
+                                    Text("Remove", fontSize = 11.sp, color = p.dangerInk)
+                                }
                             }
                         }
                     }
@@ -1308,7 +1487,8 @@ fun WorkspaceScreen(
 
     if (showCreatePackageSheet) {
         CreatePackageSheet(
-            categories = state.sellerCategories,
+            categories = state.sellerCategories.ifEmpty { state.taxonomyProductCategories },
+            canPublishDirectly = user.canReviewProducts,
             busy = state.busyAction,
             onDismiss = { showCreatePackageSheet = false },
             onCreate = { name, tagline, desc, pricing, priceUsd, license, version, catId, status ->
@@ -1333,13 +1513,160 @@ fun WorkspaceScreen(
         )
     }
 
-    if (showCreatePostSheet) {
-        CreatePostSheet(
-            canPublish = user.hasPermission("post:publish"),
+    if (showCreatePostSheet || state.editingPostDetail != null) {
+        val editing = state.editingPostDetail
+        PostEditorSheet(
+            initialPost = editing,
+            categories = state.taxonomyCategories,
+            tags = state.taxonomyTags,
+            canPublish = user.canPublishPost,
+            canFeature = user.canFeaturePost,
+            canManageTaxonomy = user.canManageTaxonomy,
+            aiConfigured = state.editorAiConfigured,
+            aiGenerating = state.editorAiGenerating,
             busy = state.busyAction,
-            onDismiss = { showCreatePostSheet = false },
-            onSave = { title, excerpt, body, publishNow ->
-                vm.createUserPost(title, excerpt, body, publishNow) { showCreatePostSheet = false }
+            onCreateQuickGroup = { name, onCreated -> vm.createBlogGroup(name, "", onCreated) },
+            onCreateQuickTag = { name, onCreated -> vm.createBlogTag(name, onCreated) },
+            onGenerateAiDraft = { subject, onDraft -> vm.generateAiArticleDraft(subject, onDraft) },
+            onDismiss = {
+                showCreatePostSheet = false
+                vm.closePostEditor()
+            },
+            onSave = { title, excerpt, body, categoryId, tagIds, isFeatured, publishNow ->
+                if (editing != null && editing.id > 0) {
+                    vm.updateUserPost(
+                        id = editing.id,
+                        title = title,
+                        excerpt = excerpt,
+                        body = body,
+                        categoryId = categoryId,
+                        tagIds = tagIds,
+                        isFeatured = isFeatured,
+                        status = if (publishNow && user.canPublishPost) "published" else "draft",
+                    ) {
+                        showCreatePostSheet = false
+                    }
+                } else {
+                    vm.createUserPost(
+                        title = title,
+                        excerpt = excerpt,
+                        body = body,
+                        publishNow = publishNow,
+                        categoryId = categoryId,
+                        tagIds = tagIds,
+                        isFeatured = isFeatured,
+                    ) {
+                        showCreatePostSheet = false
+                    }
+                }
+            },
+        )
+    }
+
+    editGroupTarget?.let { grp ->
+        EditBlogGroupDialog(
+            group = grp,
+            busy = state.busyAction,
+            onDismiss = { editGroupTarget = null },
+            onSave = { name, desc ->
+                vm.updateBlogGroup(grp.id, name, desc) { editGroupTarget = null }
+            },
+        )
+    }
+
+    deletePostTarget?.let { post ->
+        AlertDialog(
+            onDismissRequest = { deletePostTarget = null },
+            containerColor = p.surface,
+            title = { Text("Move Article to Trash?", color = p.textPrimary) },
+            text = { Text("Move “${post.title}” to Trash? You can restore it anytime from the Trash filter.", color = p.textSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.deleteUserPost(post.id)
+                        deletePostTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = p.accentFg),
+                ) { Text("Move to Trash") }
+            },
+            dismissButton = { TextButton(onClick = { deletePostTarget = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (showCreateUserSheet) {
+        CreateAdminUserSheet(
+            busy = state.busyAction,
+            onDismiss = { showCreateUserSheet = false },
+            onCreate = { name, email, pw, role ->
+                vm.adminCreateUser(name, email, pw, role) { showCreateUserSheet = false }
+            },
+        )
+    }
+
+    deleteUserTarget?.let { u ->
+        AlertDialog(
+            onDismissRequest = { deleteUserTarget = null },
+            containerColor = p.surface,
+            title = { Text("Archive User Account?", color = p.textPrimary) },
+            text = { Text("Archive ${u.name} (${u.email})? Order & invoice records remain preserved.", color = p.textSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.adminDeleteUser(u.id)
+                        deleteUserTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = p.accentFg),
+                ) { Text("Archive User") }
+            },
+            dismissButton = { TextButton(onClick = { deleteUserTarget = null }) { Text("Cancel") } },
+        )
+    }
+
+    editGatewayTarget?.let { gw ->
+        EditGatewaySheet(
+            gateway = gw,
+            busy = state.busyAction,
+            onDismiss = { editGatewayTarget = null },
+            onSave = { en, mode, desc ->
+                vm.adminUpdateGateway(gw.driver, en, mode, desc) { editGatewayTarget = null }
+            },
+        )
+    }
+
+    if (showAddProjectSheet) {
+        AddPortfolioProjectSheet(
+            busy = state.busyAction,
+            onDismiss = { showAddProjectSheet = false },
+            onSave = { name, role, metric, scale, summary, outcome, stackCsv, liveUrl, repoUrl ->
+                vm.adminCreatePortfolioProject(name, role, metric, scale, summary, outcome, stackCsv, liveUrl, repoUrl) {
+                    showAddProjectSheet = false
+                }
+            },
+        )
+    }
+
+    if (showAddHighlightSheet) {
+        AddPortfolioHighlightSheet(
+            kinds = state.adminPortfolioCms?.highlightKinds ?: emptyList(),
+            busy = state.busyAction,
+            onDismiss = { showAddHighlightSheet = false },
+            onSave = { kind, title, summary, badge, metric ->
+                vm.adminCreatePortfolioHighlight(kind, title, summary, badge, metric) {
+                    showAddHighlightSheet = false
+                }
+            },
+        )
+    }
+
+    if (showAddBrainEntrySheet) {
+        AddAiBrainEntrySheet(
+            categories = state.adminBrainOverview?.categories ?: emptyList(),
+            busy = state.busyAction,
+            onDismiss = { showAddBrainEntrySheet = false },
+            onSave = { cat, title, content, kw ->
+                vm.adminCreateBrainEntry(cat, title, content, kw) {
+                    showAddBrainEntrySheet = false
+                }
             },
         )
     }
@@ -1437,7 +1764,10 @@ private fun PackageListingCard(
             Text("Note: $note", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (isReviewQueue) {
                 onApprove?.let {
                     Button(
@@ -1456,6 +1786,13 @@ private fun PackageListingCard(
                         Text("Archive", fontSize = 11.sp, color = p.textSecondary)
                     }
                 }
+                onDelete?.let {
+                    OutlinedButton(
+                        onClick = it,
+                        border = BorderStroke(1.dp, p.danger.copy(alpha = 0.45f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text("Delete", fontSize = 11.sp, color = p.dangerInk) }
+                }
             } else {
                 onDelete?.let {
                     OutlinedButton(
@@ -1473,6 +1810,7 @@ private fun PackageListingCard(
 @Composable
 private fun CreatePackageSheet(
     categories: List<ProductCategoryDto>,
+    canPublishDirectly: Boolean = false,
     busy: Boolean,
     onDismiss: () -> Unit,
     onCreate: (String, String, String, String, Double, String, String, Int?, String) -> Unit,
@@ -1568,54 +1906,14 @@ private fun CreatePackageSheet(
                         enabled = valid,
                         modifier = Modifier.weight(1f),
                     ) { Text("Save Draft", color = p.textPrimary) }
+                    val primaryStatus = if (canPublishDirectly) "published" else "submitted"
+                    val primaryLabel = if (busy) "Saving..." else if (canPublishDirectly) "Publish Live" else "Submit"
                     Button(
-                        onClick = { onCreate(name, tagline, description, pricingModel, parsedPrice, licenseType, version, selectedCatId, "submitted") },
+                        onClick = { onCreate(name, tagline, description, pricingModel, parsedPrice, licenseType, version, selectedCatId, primaryStatus) },
                         enabled = valid,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                    ) { Text(if (busy) "Submitting..." else "Submit", fontWeight = FontWeight.Bold) }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CreatePostSheet(
-    canPublish: Boolean,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String, Boolean) -> Unit,
-) {
-    val p = LocalDevFolioPalette.current
-    var title by remember { mutableStateOf("") }
-    var excerpt by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.surface) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(if (canPublish) "New Article" else "New Draft", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = excerpt, onValueChange = { excerpt = it }, label = { Text("Summary") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Content (Markdown) *") }, minLines = 4, modifier = Modifier.fillMaxWidth())
-            val valid = !busy && title.trim().length >= 3 && body.trim().length >= 10
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onSave(title, excerpt, body, false) },
-                    enabled = valid,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Save Draft", color = p.textPrimary) }
-                if (canPublish) {
-                    Button(
-                        onClick = { onSave(title, excerpt, body, true) },
-                        enabled = valid,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                    ) { Text("Publish", fontWeight = FontWeight.Bold) }
+                    ) { Text(primaryLabel, fontWeight = FontWeight.Bold) }
                 }
             }
         }

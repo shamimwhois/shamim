@@ -41,7 +41,7 @@ class MobileAppController extends Controller
                 'site_url' => 'https://www.shamimstack.com',
                 'api_base_url' => 'https://www.shamimstack.com/api/v1',
                 'api_version' => 'v1',
-                'server_version' => '4.4.0',
+                'server_version' => '4.5.0',
                 'min_supported_version' => '1.0.0',
                 'latest_version' => $releaseCatalog['latest']['version'],
                 'latest_tag' => $releaseCatalog['latest']['tag'],

@@ -26,7 +26,7 @@ data class MobileAppMeta(
     @SerialName("site_url") val siteUrl: String = "https://www.shamimstack.com",
     @SerialName("api_base_url") val apiBaseUrl: String = "https://www.shamimstack.com/api/v1",
     @SerialName("api_version") val apiVersion: String = "v1",
-    @SerialName("server_version") val serverVersion: String = "4.4.0",
+    @SerialName("server_version") val serverVersion: String = "4.5.0",
     @SerialName("privacy_policy_url") val privacyPolicyUrl: String = "https://www.shamimstack.com/privacy",
     @SerialName("signing_cert_sha256") val signingCertSha256: String = "",
     val currency: String = "USD",
@@ -59,10 +59,40 @@ data class AuthUserDto(
     @SerialName("role_label") val roleLabel: String = "Client",
     val permissions: List<String> = emptyList(),
 ) {
-    fun hasPermission(perm: String): Boolean = permissions.contains(perm)
+    fun hasPermission(perm: String): Boolean =
+        permissions.contains(perm) || (permissions.isEmpty() && role == "admin")
+
+    fun hasAnyPermission(vararg perms: String): Boolean = perms.any { hasPermission(it) }
+
     val isAdmin: Boolean get() = role == "admin" || hasPermission("admin:access")
     val isSeller: Boolean get() = role == "seller" || (!isAdmin && hasPermission("product:create"))
     val isClient: Boolean get() = !isAdmin && !isSeller
+
+    // Fine-grained RBAC capability helpers synchronized with Laravel AccountPermission
+    val canCreatePost: Boolean get() = hasAnyPermission("post:create", "post:update-any")
+    val canPublishPost: Boolean get() = hasPermission("post:publish")
+    val canFeaturePost: Boolean get() = hasPermission("post:feature")
+    val canUpdateAnyPost: Boolean get() = hasPermission("post:update-any")
+    val canDeletePost: Boolean get() = hasAnyPermission("post:delete-own", "post:delete-any")
+    val canManageTaxonomy: Boolean get() = hasPermission("taxonomy:manage")
+    val canModerateComments: Boolean get() = hasPermission("comment:moderate")
+
+    val canCreateProduct: Boolean get() = hasPermission("product:create")
+    val canManageAnyProduct: Boolean get() = hasAnyPermission("product:manage-any", "product:review")
+    val canReviewProducts: Boolean get() = hasPermission("product:review")
+    val canAccessStoreStudio: Boolean get() = hasAnyPermission("product:create", "product:manage-any", "product:review")
+
+    val canViewAllSales: Boolean get() = hasPermission("sale:view-any")
+    val canManageOrders: Boolean get() = hasPermission("order:manage")
+    val canProcessRefunds: Boolean get() = hasPermission("refund:process")
+    val canConfigurePayments: Boolean get() = hasPermission("payment:configure")
+
+    val canManageUsers: Boolean get() = hasPermission("user:manage")
+    val canManageRoles: Boolean get() = hasPermission("role:manage")
+    val canManageInquiries: Boolean get() = hasPermission("inquiry:manage")
+    val canManageSettings: Boolean get() = hasPermission("settings:manage")
+    val canViewAuditLogs: Boolean get() = hasAnyPermission("user:manage", "role:manage", "settings:manage")
+
     val displayRoleLabel: String get() = when {
         isAdmin -> "Admin"
         isSeller -> "Seller"
@@ -245,6 +275,8 @@ data class ProductCategoryDto(
     val id: Int = 0,
     val name: String = "",
     val slug: String = "",
+    val description: String? = null,
+    @SerialName("products_count") val productsCount: Int = 0,
 )
 
 @Serializable
@@ -359,8 +391,52 @@ data class PayInitiationResponseDto(
 
 @Serializable
 data class PostCategoryDto(
+    val id: Int = 0,
     val name: String = "",
     val slug: String = "",
+    val description: String? = null,
+    @SerialName("posts_count") val postsCount: Int = 0,
+)
+
+@Serializable
+data class PostTagDto(
+    val id: Int = 0,
+    val name: String = "",
+    val slug: String = "",
+    @SerialName("posts_count") val postsCount: Int = 0,
+)
+
+@Serializable
+data class PostAuthorDto(
+    val id: Int = 0,
+    val name: String = "",
+    val initials: String = "S",
+)
+
+@Serializable
+data class PostCommentDto(
+    val id: Int = 0,
+    @SerialName("post_id") val postId: Int = 0,
+    @SerialName("post_title") val postTitle: String? = null,
+    @SerialName("post_slug") val postSlug: String? = null,
+    @SerialName("author_name") val authorName: String = "Member",
+    @SerialName("author_initials") val authorInitials: String = "M",
+    val body: String = "",
+    val status: String = "approved",
+    @SerialName("status_label") val statusLabel: String = "Approved",
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class PostCommentCreateResponseDto(
+    val message: String = "",
+    val comment: PostCommentDto = PostCommentDto(),
+)
+
+@Serializable
+data class PostFacetsDto(
+    val categories: List<PostCategoryDto> = emptyList(),
+    val tags: List<PostTagDto> = emptyList(),
 )
 
 @Serializable
@@ -371,8 +447,11 @@ data class PostDto(
     val excerpt: String? = null,
     @SerialName("reading_time") val readingTime: Int = 3,
     @SerialName("view_count") val viewCount: Int = 0,
+    @SerialName("is_featured") val isFeatured: Boolean = false,
     @SerialName("published_at") val publishedAt: String? = null,
+    val author: PostAuthorDto? = null,
     val category: PostCategoryDto? = null,
+    val tags: List<PostTagDto> = emptyList(),
     val body: String? = null,
     @SerialName("body_html") val bodyHtml: String? = null,
 )
@@ -380,11 +459,14 @@ data class PostDto(
 @Serializable
 data class PostsListResponseDto(
     val data: List<PostDto> = emptyList(),
+    val facets: PostFacetsDto = PostFacetsDto(),
 )
 
 @Serializable
 data class PostDetailResponseDto(
     val post: PostDto = PostDto(),
+    val comments: List<PostCommentDto> = emptyList(),
+    val related: List<PostDto> = emptyList(),
 )
 
 @Serializable
@@ -578,12 +660,77 @@ data class DashboardPostDto(
     val status: String = "draft",
     @SerialName("status_label") val statusLabel: String = "Draft",
     @SerialName("reading_time") val readingTime: Int = 3,
+    @SerialName("word_count") val wordCount: Int = 0,
     @SerialName("view_count") val viewCount: Int = 0,
+    @SerialName("is_featured") val isFeatured: Boolean = false,
+    @SerialName("published_at") val publishedAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    val author: PostAuthorDto? = null,
+    val category: PostCategoryDto? = null,
+    val tags: List<PostTagDto> = emptyList(),
+    val body: String? = null,
+    @SerialName("category_id") val categoryId: Int? = null,
+    @SerialName("tag_ids") val tagIds: List<Int> = emptyList(),
 )
 
 @Serializable
 data class DashboardPostsResponseDto(
     val data: List<DashboardPostDto> = emptyList(),
+    @SerialName("trashed_count") val trashedCount: Int = 0,
+)
+
+@Serializable
+data class DashboardPostDetailResponseDto(
+    val post: DashboardPostDto = DashboardPostDto(),
+)
+
+@Serializable
+data class DashboardPostMutationResponseDto(
+    val message: String = "",
+    val post: DashboardPostDto = DashboardPostDto(),
+)
+
+@Serializable
+data class TaxonomyResponseDto(
+    val categories: List<PostCategoryDto> = emptyList(),
+    val tags: List<PostTagDto> = emptyList(),
+    @SerialName("product_categories") val productCategories: List<ProductCategoryDto> = emptyList(),
+)
+
+@Serializable
+data class CategoryMutationResponseDto(
+    val message: String = "",
+    val category: PostCategoryDto = PostCategoryDto(),
+)
+
+@Serializable
+data class TagMutationResponseDto(
+    val message: String = "",
+    val tag: PostTagDto = PostTagDto(),
+)
+
+@Serializable
+data class ProductCategoryMutationResponseDto(
+    val message: String = "",
+    @SerialName("product_category") val productCategory: ProductCategoryDto = ProductCategoryDto(),
+)
+
+@Serializable
+data class ModerationCommentsResponseDto(
+    val data: List<PostCommentDto> = emptyList(),
+)
+
+@Serializable
+data class EditorAiCapabilitiesDto(
+    val configured: Boolean = false,
+    val images: Boolean = false,
+)
+
+@Serializable
+data class EditorAiGenerateResponseDto(
+    val draft: String = "",
+    val category: String = "",
 )
 
 @Serializable
@@ -787,4 +934,243 @@ data class NotificationsResponseDto(
     @SerialName("unread_count") val unreadCount: Int = 0,
     @SerialName("latest_id") val latestId: Int = 0,
     val data: List<UserNotificationDto> = emptyList(),
+)
+
+// --- Account Security: Personal Access Tokens ---
+
+@Serializable
+data class ApiTokenDto(
+    val id: Int = 0,
+    val name: String = "",
+    val abilities: List<String> = emptyList(),
+    @SerialName("last_used_at") val lastUsedAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class ApiTokensResponseDto(
+    val tokens: List<ApiTokenDto> = emptyList(),
+)
+
+@Serializable
+data class CreateApiTokenResponseDto(
+    val message: String = "",
+    @SerialName("plain_text_token") val plainTextToken: String = "",
+    val token: ApiTokenDto = ApiTokenDto(),
+)
+
+// --- Admin Portfolio CMS ---
+
+@Serializable
+data class PortfolioProfileCmsDto(
+    val id: Int = 0,
+    val name: String = "",
+    @SerialName("short_name") val shortName: String = "",
+    val role: String = "",
+    val tagline: String = "",
+    val location: String = "",
+    @SerialName("years_of_experience") val yearsOfExperience: Int = 15,
+    val bio: String = "",
+    @SerialName("long_bio") val longBio: String = "",
+    @SerialName("work_preference") val workPreference: String = "",
+    val timezone: String = "",
+    @SerialName("response_sla") val responseSla: String = "",
+    @SerialName("availability_status") val availabilityStatus: String = "open",
+    @SerialName("availability_text") val availabilityText: String = "",
+    val email: String? = null,
+    @SerialName("github_url") val githubUrl: String? = null,
+    @SerialName("github_handle") val githubHandle: String? = null,
+    @SerialName("linkedin_url") val linkedinUrl: String? = null,
+    @SerialName("x_url") val xUrl: String? = null,
+    @SerialName("x_handle") val xHandle: String? = null,
+)
+
+@Serializable
+data class PortfolioProjectCmsDto(
+    val id: Int = 0,
+    val name: String = "",
+    val slug: String = "",
+    val role: String = "",
+    val metric: String = "",
+    val scale: String = "",
+    val summary: String = "",
+    val outcome: String = "",
+    @SerialName("architecture_notes") val architectureNotes: String? = null,
+    val stack: List<String> = emptyList(),
+    @SerialName("live_url") val liveUrl: String? = null,
+    @SerialName("repo_url") val repoUrl: String? = null,
+    @SerialName("is_featured") val isFeatured: Boolean = true,
+    @SerialName("is_published") val isPublished: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 10,
+)
+
+@Serializable
+data class PortfolioHighlightCmsDto(
+    val id: Int = 0,
+    val kind: String = "why_hire",
+    val badge: String? = null,
+    val title: String = "",
+    val subtitle: String? = null,
+    val summary: String? = null,
+    val details: String? = null,
+    val metric: String? = null,
+    @SerialName("sort_order") val sortOrder: Int = 10,
+    @SerialName("is_published") val isPublished: Boolean = true,
+)
+
+@Serializable
+data class PortfolioCmsResponseDto(
+    val profile: PortfolioProfileCmsDto = PortfolioProfileCmsDto(),
+    val projects: List<PortfolioProjectCmsDto> = emptyList(),
+    val highlights: List<PortfolioHighlightCmsDto> = emptyList(),
+    @SerialName("highlight_kinds") val highlightKinds: List<String> = emptyList(),
+)
+
+// --- Admin AI Brain Knowledge Base ---
+
+@Serializable
+data class AiBrainStatsDto(
+    @SerialName("approved_entries") val approvedEntries: Int = 0,
+    @SerialName("pending_review") val pendingReview: Int = 0,
+    @SerialName("quarantined_entries") val quarantinedEntries: Int = 0,
+    @SerialName("helpful_votes") val helpfulVotes: Int = 0,
+    @SerialName("unhelpful_votes") val unhelpfulVotes: Int = 0,
+    @SerialName("documents_stored") val documentsStored: Int = 0,
+)
+
+@Serializable
+data class AiKnowledgeEntryDto(
+    val id: Int = 0,
+    val category: String = "faq",
+    val title: String = "",
+    @SerialName("trigger_keywords") val triggerKeywords: List<String> = emptyList(),
+    val content: String = "",
+    @SerialName("source_type") val sourceType: String = "manual",
+    @SerialName("confidence_score") val confidenceScore: Int = 95,
+    @SerialName("usage_count") val usageCount: Int = 0,
+    val status: String = "approved",
+    @SerialName("risk_score") val riskScore: Int = 0,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class AiBrainOverviewDto(
+    val stats: AiBrainStatsDto = AiBrainStatsDto(),
+    val categories: List<String> = emptyList(),
+    val entries: List<AiKnowledgeEntryDto> = emptyList(),
+)
+
+// --- Admin RBAC Permission Matrix ---
+
+@Serializable
+data class RbacPermissionItemDto(
+    val value: String = "",
+    val label: String = "",
+)
+
+@Serializable
+data class RbacGroupDto(
+    val key: String = "",
+    val label: String = "",
+    val permissions: List<RbacPermissionItemDto> = emptyList(),
+)
+
+@Serializable
+data class RbacRoleDto(
+    val value: String = "",
+    val label: String = "",
+    val description: String = "",
+    @SerialName("users_count") val usersCount: Int = 0,
+    @SerialName("is_customized") val isCustomized: Boolean = false,
+    val permissions: List<String> = emptyList(),
+    @SerialName("default_permissions") val defaultPermissions: List<String> = emptyList(),
+    @SerialName("locked_permissions") val lockedPermissions: List<String> = emptyList(),
+)
+
+@Serializable
+data class RbacMatrixResponseDto(
+    val message: String? = null,
+    @SerialName("has_custom_rules") val hasCustomRules: Boolean = false,
+    val groups: List<RbacGroupDto> = emptyList(),
+    val roles: List<RbacRoleDto> = emptyList(),
+)
+
+// --- Admin Site Settings, Announcement, Diagnostics & Audit Logs ---
+
+@Serializable
+data class AnnouncementConfigDto(
+    val enabled: Boolean = false,
+    val text: String = "",
+    @SerialName("cta_label") val ctaLabel: String = "",
+    @SerialName("cta_url") val ctaUrl: String = "",
+    val tone: String = "accent",
+)
+
+@Serializable
+data class AdminSiteSettingsDto(
+    @SerialName("brand_name") val brandName: String = "ShamimStack",
+    @SerialName("brand_mark") val brandMark: String = "shamim",
+    @SerialName("availability_status") val availabilityStatus: String = "open",
+    @SerialName("availability_text") val availabilityText: String = "",
+    @SerialName("work_preference") val workPreference: String = "",
+    val timezone: String = "",
+    @SerialName("response_sla") val responseSla: String = "",
+    @SerialName("cv_mode") val cvMode: String = "resume",
+    @SerialName("cv_external_url") val cvExternalUrl: String? = null,
+    val currency: String = "USD",
+    @SerialName("tax_rate_bps") val taxRateBps: Int = 0,
+    @SerialName("business_name") val businessName: String = "",
+    @SerialName("billing_email") val billingEmail: String = "",
+    @SerialName("business_address") val businessAddress: String = "",
+    @SerialName("tax_id") val taxId: String = "",
+    @SerialName("invoice_footer") val invoiceFooter: String = "",
+    val announcement: AnnouncementConfigDto = AnnouncementConfigDto(),
+)
+
+@Serializable
+data class AdminSettingsResponseDto(
+    val settings: AdminSiteSettingsDto = AdminSiteSettingsDto(),
+)
+
+@Serializable
+data class RuntimeDiagnosticsDto(
+    @SerialName("php_version") val phpVersion: String = "",
+    @SerialName("laravel_version") val laravelVersion: String = "",
+    val environment: String = "",
+    @SerialName("app_debug") val appDebug: Boolean = false,
+    val timezone: String = "",
+    @SerialName("database_driver") val databaseDriver: String = "",
+    @SerialName("cache_store") val cacheStore: String = "",
+    @SerialName("queue_connection") val queueConnection: String = "",
+    @SerialName("session_driver") val sessionDriver: String = "",
+    @SerialName("storage_writable") val storageWritable: Boolean = true,
+    @SerialName("cache_version") val cacheVersion: Int = 1,
+)
+
+@Serializable
+data class SystemDiagnosticsResponseDto(
+    val runtime: RuntimeDiagnosticsDto = RuntimeDiagnosticsDto(),
+)
+
+@Serializable
+data class AuditActorDto(
+    val id: Int = 0,
+    val name: String = "",
+    val email: String = "",
+)
+
+@Serializable
+data class AuditLogItemDto(
+    val id: Int = 0,
+    val action: String = "",
+    @SerialName("auditable_type") val auditableType: String? = null,
+    @SerialName("auditable_id") val auditableId: String? = null,
+    val actor: AuditActorDto? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class AuditLogsResponseDto(
+    val data: List<AuditLogItemDto> = emptyList(),
 )

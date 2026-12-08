@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ShamimStack (DevFolio) REST API, AI Brain, Direct Telegram Bot, Live Notifications, Reviews & MCP Platform
-  version: 4.4.0
+  version: 4.5.0
   description: >
     Complete JSON REST API & JSON-RPC 2.0 MCP Server powering https://shamimstack.com — the React 19 + TypeScript SPA
     and native Kotlin/Compose Android app, 100% database-driven Principal Portfolio CMS, 6-Role Hiring System,

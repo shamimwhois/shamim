@@ -36,7 +36,7 @@ data class DevFolioUiState(
     val phpVersion: String = "",
     val laravelVersion: String = "",
     val lastSyncedAt: String? = null,
-    val serverVersion: String = "4.4.0",
+    val serverVersion: String = "4.5.0",
     val aiReady: Boolean = false,
     val telegramReady: Boolean = false,
     val enabledGatewaysCount: Int = 0,
@@ -60,11 +60,16 @@ data class DevFolioUiState(
     val checkoutRedirectUrl: String? = null,
     val busyAction: Boolean = false,
 
-    // Blog
+    // Blog (Public Reader + Group Filter + Comments)
     val postsLoading: Boolean = false,
     val postsError: String? = null,
     val posts: List<PostDto> = emptyList(),
+    val blogCategories: List<PostCategoryDto> = emptyList(),
+    val blogTags: List<PostTagDto> = emptyList(),
+    val activeBlogCategorySlug: String = "",
     val activePostDetail: PostDto? = null,
+    val activePostComments: List<PostCommentDto> = emptyList(),
+    val postingComment: Boolean = false,
 
     // AI Brain
     val aiLocale: String = "en",
@@ -79,7 +84,7 @@ data class DevFolioUiState(
     val aiCustomerInfo: AssistantCustomerInfo = AssistantCustomerInfo(),
     val aiEditingCustomerInfo: Boolean = false,
 
-    // Workspace — Shared Client, Seller Studio & Admin Governance
+    // Workspace — Shared Client, Editorial Studio, Seller Studio & Admin Governance
     val workspaceSection: String = "",
     val authRegisterMode: Boolean = false,
     val authBusy: Boolean = false,
@@ -87,7 +92,20 @@ data class DevFolioUiState(
     val personalMetrics: PersonalMetricsDto? = null,
     val buyerOrders: List<OrderDto> = emptyList(),
     val myPosts: List<DashboardPostDto> = emptyList(),
+    val myPostsStatusFilter: String = "",
+    val myPostsCategoryFilter: Int? = null,
+    val myPostsTrashedCount: Int = 0,
+    val editingPostDetail: DashboardPostDto? = null,
+    val editorAiConfigured: Boolean = false,
+    val editorAiGenerating: Boolean = false,
+    val taxonomyCategories: List<PostCategoryDto> = emptyList(),
+    val taxonomyTags: List<PostTagDto> = emptyList(),
+    val taxonomyProductCategories: List<ProductCategoryDto> = emptyList(),
+    val moderationComments: List<PostCommentDto> = emptyList(),
+    val moderationCommentsFilter: String = "",
     val myDevices: List<MobileDeviceDto> = emptyList(),
+    val apiTokens: List<ApiTokenDto> = emptyList(),
+    val newlyCreatedPlainToken: String? = null,
     // Seller Studio
     val sellerMetrics: SellerMetricsDto? = null,
     val sellerProducts: List<SellerProductDto> = emptyList(),
@@ -104,6 +122,12 @@ data class DevFolioUiState(
     val adminInvites: List<AdminReviewInviteDto> = emptyList(),
     val adminConversations: List<AiConversationDto> = emptyList(),
     val adminGateways: List<AdminGatewayDto> = emptyList(),
+    val adminPortfolioCms: PortfolioCmsResponseDto? = null,
+    val adminBrainOverview: AiBrainOverviewDto? = null,
+    val adminRbacMatrix: RbacMatrixResponseDto? = null,
+    val adminSettings: AdminSiteSettingsDto? = null,
+    val adminDiagnostics: RuntimeDiagnosticsDto? = null,
+    val adminAuditLogs: List<AuditLogItemDto> = emptyList(),
     val adminLoading: Boolean = false,
     val activeAdminConversationPublicId: String? = null,
     val adminSupportFilter: String = "all",
@@ -211,17 +235,45 @@ class AppViewModel(
         else -> "overview_personal"
     }
 
+    fun allowedSectionsFor(user: AuthUserDto?): Set<String> {
+        if (user == null) return emptySet()
+        val allowed = mutableSetOf("orders", "profile")
+        when {
+            user.isAdmin -> allowed.add("overview_mgmt")
+            user.isSeller -> allowed.add("overview_creator")
+            else -> allowed.add("overview_personal")
+        }
+        if (user.canCreatePost) allowed.add("my_posts")
+        if (user.canManageTaxonomy) allowed.add("taxonomy")
+        if (user.canModerateComments) allowed.add("comments")
+        if (user.canAccessStoreStudio) {
+            if (user.canManageAnyProduct) allowed.add("pkg_queue") else allowed.add("my_packages")
+        }
+        if (user.isAdmin) {
+            if (user.canViewAllSales) allowed.add("all_orders")
+            if (user.canConfigurePayments) allowed.add("gateways")
+            if (user.canManageInquiries) {
+                allowed.add("reviews")
+                allowed.add("inquiries")
+            }
+            if (user.canManageUsers) allowed.add("members")
+            if (user.canManageRoles) allowed.add("rbac")
+            if (user.canManageSettings) {
+                allowed.add("inbox")
+                allowed.add("portfolio_cms")
+                allowed.add("ai_brain_admin")
+                allowed.add("settings")
+            } else if (user.canViewAuditLogs) {
+                allowed.add("settings")
+            }
+        }
+        return allowed
+    }
+
     fun resolvedWorkspaceSection(): String {
         val user = _state.value.user ?: return ""
         val current = _state.value.workspaceSection
-        val allowed = when {
-            user.isAdmin -> setOf(
-                "overview_mgmt", "pkg_queue", "members", "reviews",
-                "inquiries", "inbox", "gateways", "all_orders", "profile",
-            )
-            user.isSeller -> setOf("overview_creator", "my_packages", "my_posts", "orders", "profile")
-            else -> setOf("overview_personal", "orders", "my_posts", "profile")
-        }
+        val allowed = allowedSectionsFor(user)
         return if (current in allowed) current else defaultSectionFor(user)
     }
 
@@ -598,13 +650,21 @@ class AppViewModel(
         }
     }
 
-    // --- Technical Blog ---
+    // --- Technical Blog (Public Reader + Blog Groups + Comments) ---
 
-    fun loadPosts(query: String = "") {
+    fun loadPosts(query: String = "", categorySlug: String = _state.value.activeBlogCategorySlug) {
         viewModelScope.launch {
-            _state.update { it.copy(postsLoading = true, postsError = null) }
-            when (val res = client.getPosts(query)) {
-                is ApiResult.Success -> _state.update { it.copy(postsLoading = false, posts = res.data.data, postsError = null) }
+            _state.update { it.copy(postsLoading = true, postsError = null, activeBlogCategorySlug = categorySlug) }
+            when (val res = client.getPosts(query = query, categorySlug = categorySlug)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        postsLoading = false,
+                        posts = res.data.data,
+                        blogCategories = res.data.facets.categories,
+                        blogTags = res.data.facets.tags,
+                        postsError = null,
+                    )
+                }
                 is ApiResult.Failure -> _state.update { it.copy(postsLoading = false, postsError = res.message) }
             }
         }
@@ -614,7 +674,13 @@ class AppViewModel(
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
             when (val res = client.getPostDetail(slug)) {
-                is ApiResult.Success -> _state.update { it.copy(busyAction = false, activePostDetail = res.data.post) }
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        busyAction = false,
+                        activePostDetail = res.data.post,
+                        activePostComments = res.data.comments,
+                    )
+                }
                 is ApiResult.Failure -> {
                     _state.update { it.copy(busyAction = false) }
                     showToast(res.message)
@@ -624,7 +690,36 @@ class AppViewModel(
     }
 
     fun closePostDetail() {
-        _state.update { it.copy(activePostDetail = null) }
+        _state.update { it.copy(activePostDetail = null, activePostComments = emptyList()) }
+    }
+
+    fun submitPostComment(slug: String, body: String, onDone: () -> Unit = {}) {
+        val clean = body.trim()
+        if (clean.length < 3 || _state.value.postingComment) return
+        viewModelScope.launch {
+            _state.update { it.copy(postingComment = true) }
+            when (val res = client.createPostComment(slug, clean)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        val nextComments = if (res.data.comment.status == "approved") {
+                            listOf(res.data.comment) + st.activePostComments
+                        } else {
+                            st.activePostComments
+                        }
+                        st.copy(postingComment = false, activePostComments = nextComments)
+                    }
+                    showToast(res.data.message.ifBlank { "Comment submitted." })
+                    if (_state.value.user?.canModerateComments == true) {
+                        loadModerationComments()
+                    }
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(postingComment = false) }
+                    showToast(res.message)
+                }
+            }
+        }
     }
 
     // --- Self-Learning AI Brain, Document Upload & Telegram Handoff ---
@@ -1209,7 +1304,18 @@ class AppViewModel(
                     personalMetrics = null,
                     buyerOrders = emptyList(),
                     myPosts = emptyList(),
+                    myPostsStatusFilter = "",
+                    myPostsCategoryFilter = null,
+                    myPostsTrashedCount = 0,
+                    editingPostDetail = null,
+                    editorAiConfigured = false,
+                    taxonomyCategories = emptyList(),
+                    taxonomyTags = emptyList(),
+                    taxonomyProductCategories = emptyList(),
+                    moderationComments = emptyList(),
                     myDevices = emptyList(),
+                    apiTokens = emptyList(),
+                    newlyCreatedPlainToken = null,
                     sellerMetrics = null,
                     sellerProducts = emptyList(),
                     sellerCategories = emptyList(),
@@ -1223,6 +1329,12 @@ class AppViewModel(
                     adminInvites = emptyList(),
                     adminConversations = emptyList(),
                     adminGateways = emptyList(),
+                    adminPortfolioCms = null,
+                    adminBrainOverview = null,
+                    adminRbacMatrix = null,
+                    adminSettings = null,
+                    adminDiagnostics = null,
+                    adminAuditLogs = emptyList(),
                 )
             }
             showToast("Signed out.")
@@ -1253,9 +1365,45 @@ class AppViewModel(
                     }
                 }
                 launch {
-                    when (val postsRes = client.getDashboardPosts()) {
-                        is ApiResult.Success -> _state.update { it.copy(myPosts = postsRes.data.data) }
+                    when (val postsRes = client.getDashboardPosts(
+                        status = _state.value.myPostsStatusFilter,
+                        categoryId = _state.value.myPostsCategoryFilter,
+                    )) {
+                        is ApiResult.Success -> _state.update {
+                            it.copy(
+                                myPosts = postsRes.data.data,
+                                myPostsTrashedCount = postsRes.data.trashedCount,
+                            )
+                        }
                         is ApiResult.Failure -> Unit
+                    }
+                }
+                launch {
+                    when (val taxRes = client.getTaxonomy()) {
+                        is ApiResult.Success -> _state.update {
+                            it.copy(
+                                taxonomyCategories = taxRes.data.categories,
+                                taxonomyTags = taxRes.data.tags,
+                                taxonomyProductCategories = taxRes.data.productCategories,
+                            )
+                        }
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+                if (currentUser.canCreatePost) {
+                    launch {
+                        when (val aiCap = client.getEditorAiCapabilities()) {
+                            is ApiResult.Success -> _state.update { it.copy(editorAiConfigured = aiCap.data.configured) }
+                            is ApiResult.Failure -> Unit
+                        }
+                    }
+                }
+                if (currentUser.canModerateComments) {
+                    launch {
+                        when (val cRes = client.getModerationComments(_state.value.moderationCommentsFilter)) {
+                            is ApiResult.Success -> _state.update { it.copy(moderationComments = cRes.data.data) }
+                            is ApiResult.Failure -> Unit
+                        }
                     }
                 }
                 launch {
@@ -1264,11 +1412,17 @@ class AppViewModel(
                         is ApiResult.Failure -> Unit
                     }
                 }
-                if (currentUser.isSeller || currentUser.isAdmin) {
-                    launch { loadSellerDataInternal(isAdmin = currentUser.isAdmin) }
+                launch {
+                    when (val tokRes = client.getApiTokens()) {
+                        is ApiResult.Success -> _state.update { it.copy(apiTokens = tokRes.data.tokens) }
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+                if (currentUser.canAccessStoreStudio) {
+                    launch { loadSellerDataInternal(isAdmin = currentUser.canManageAnyProduct) }
                 }
                 if (currentUser.isAdmin) {
-                    launch { loadAdminDataInternal() }
+                    launch { loadAdminDataInternal(currentUser) }
                 }
             }
             _state.update { it.copy(adminLoading = false) }
@@ -1304,49 +1458,99 @@ class AppViewModel(
         }
     }
 
-    private suspend fun loadAdminDataInternal() = coroutineScope {
-        launch {
-            when (val usr = client.getAdminUsers()) {
-                is ApiResult.Success -> _state.update { it.copy(adminUsers = usr.data.data) }
-                is ApiResult.Failure -> Unit
-            }
-        }
-        launch {
-            when (val inq = client.getAdminInquiries()) {
-                is ApiResult.Success -> _state.update { it.copy(adminInquiries = inq.data.data) }
-                is ApiResult.Failure -> Unit
-            }
-        }
-        launch {
-            when (val ord = client.getAdminOrders()) {
-                is ApiResult.Success -> _state.update { it.copy(adminOrders = ord.data.data) }
-                is ApiResult.Failure -> Unit
-            }
-        }
-        launch {
-            when (val rev = client.getAdminReviews()) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(adminReviews = rev.data.data, adminReviewCounts = rev.data.counts)
+    private suspend fun loadAdminDataInternal(currentUser: AuthUserDto) = coroutineScope {
+        if (currentUser.canManageUsers) {
+            launch {
+                when (val usr = client.getAdminUsers()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminUsers = usr.data.data) }
+                    is ApiResult.Failure -> Unit
                 }
-                is ApiResult.Failure -> Unit
             }
         }
-        launch {
-            when (val inv = client.getAdminReviewInvites()) {
-                is ApiResult.Success -> _state.update { it.copy(adminInvites = inv.data.data) }
-                is ApiResult.Failure -> Unit
+        if (currentUser.canManageRoles) {
+            launch {
+                when (val rbac = client.getAdminRbac()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminRbacMatrix = rbac.data) }
+                    is ApiResult.Failure -> Unit
+                }
             }
         }
-        launch {
-            when (val pay = client.getAdminPayments()) {
-                is ApiResult.Success -> _state.update { it.copy(adminGateways = pay.data.gateways) }
-                is ApiResult.Failure -> Unit
+        if (currentUser.canManageInquiries) {
+            launch {
+                when (val inq = client.getAdminInquiries()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminInquiries = inq.data.data) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+            launch {
+                when (val rev = client.getAdminReviews()) {
+                    is ApiResult.Success -> _state.update {
+                        it.copy(adminReviews = rev.data.data, adminReviewCounts = rev.data.counts)
+                    }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+            launch {
+                when (val inv = client.getAdminReviewInvites()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminInvites = inv.data.data) }
+                    is ApiResult.Failure -> Unit
+                }
             }
         }
-        launch {
-            when (val conv = client.getAdminConversations()) {
-                is ApiResult.Success -> _state.update { it.copy(adminConversations = conv.data.data) }
-                is ApiResult.Failure -> Unit
+        if (currentUser.canViewAllSales) {
+            launch {
+                when (val ord = client.getAdminOrders()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminOrders = ord.data.data) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+        }
+        if (currentUser.canConfigurePayments) {
+            launch {
+                when (val pay = client.getAdminPayments()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminGateways = pay.data.gateways) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+        }
+        if (currentUser.canManageSettings) {
+            launch {
+                when (val conv = client.getAdminConversations()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminConversations = conv.data.data) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+            launch {
+                when (val cms = client.getAdminPortfolioCms()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminPortfolioCms = cms.data) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+            launch {
+                when (val brain = client.getAdminBrainOverview()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminBrainOverview = brain.data) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+            launch {
+                when (val sets = client.getAdminSettings()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminSettings = sets.data.settings) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+            launch {
+                when (val diag = client.getAdminDiagnostics()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminDiagnostics = diag.data.runtime) }
+                    is ApiResult.Failure -> Unit
+                }
+            }
+        }
+        if (currentUser.canViewAuditLogs) {
+            launch {
+                when (val logs = client.getAdminAuditLogs()) {
+                    is ApiResult.Success -> _state.update { it.copy(adminAuditLogs = logs.data.data) }
+                    is ApiResult.Failure -> Unit
+                }
             }
         }
     }
@@ -1383,10 +1587,10 @@ class AppViewModel(
         }
     }
 
-    fun updateAccountProfile(name: String, email: String) {
+    fun updateAccountProfile(name: String, email: String, currentPassword: String? = null) {
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
-            when (val res = client.updateProfile(name.trim(), email.trim())) {
+            when (val res = client.updateProfile(name.trim(), email.trim(), currentPassword?.trim())) {
                 is ApiResult.Success -> {
                     _state.update { st ->
                         st.copy(
@@ -1404,13 +1608,178 @@ class AppViewModel(
         }
     }
 
-    fun createUserPost(title: String, excerpt: String, body: String, publishNow: Boolean, onDone: () -> Unit) {
+    fun updateAccountPassword(currentPassword: String, newPassword: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
-            when (val res = client.createDashboardPost(title.trim(), excerpt.trim(), body.trim(), publishNow)) {
+            when (val res = client.updatePassword(currentPassword, newPassword)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Password updated! Please sign in again with your new password." })
+                    onDone()
+                    // Laravel revokes all Sanctum tokens on password rotation, so sign out cleanly to re-auth.
+                    vault.clearAuth()
+                    _state.update { it.copy(user = null, workspaceSection = "", authRegisterMode = false) }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun createPersonalApiToken(name: String, expiresInDays: Int? = 90, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createApiToken(name.trim(), expiresInDays)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        st.copy(
+                            busyAction = false,
+                            newlyCreatedPlainToken = res.data.plainTextToken,
+                            apiTokens = listOf(res.data.token) + st.apiTokens,
+                        )
+                    }
+                    showToast(res.data.message.ifBlank { "API token created. Copy it now." })
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun clearNewlyCreatedToken() {
+        _state.update { it.copy(newlyCreatedPlainToken = null) }
+    }
+
+    fun revokePersonalApiToken(tokenId: Int) {
+        viewModelScope.launch {
+            when (val res = client.revokeApiToken(tokenId)) {
+                is ApiResult.Success -> {
+                    _state.update { st -> st.copy(apiTokens = st.apiTokens.filterNot { it.id == tokenId }) }
+                    showToast(res.data.message.ifBlank { "API token revoked." })
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun unregisterDevice(deviceId: Int) {
+        viewModelScope.launch {
+            when (val res = client.unregisterMobileDevice(deviceId)) {
+                is ApiResult.Success -> {
+                    _state.update { st -> st.copy(myDevices = st.myDevices.filterNot { it.id == deviceId }) }
+                    showToast(res.data.message.ifBlank { "Device removed." })
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    // --- Editorial Studio: Full Blog Articles, Blog Groups (Categories), Tags & Comment Moderation ---
+
+    fun loadDashboardPosts(
+        query: String = "",
+        status: String = _state.value.myPostsStatusFilter,
+        categoryId: Int? = _state.value.myPostsCategoryFilter,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(myPostsStatusFilter = status, myPostsCategoryFilter = categoryId) }
+            when (val res = client.getDashboardPosts(query = query, status = status, categoryId = categoryId)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(myPosts = res.data.data, myPostsTrashedCount = res.data.trashedCount)
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun openPostForEditing(id: Int) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.getDashboardPostDetail(id)) {
+                is ApiResult.Success -> _state.update { it.copy(busyAction = false, editingPostDetail = res.data.post) }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun closePostEditor() {
+        _state.update { it.copy(editingPostDetail = null) }
+    }
+
+    fun createUserPost(
+        title: String,
+        excerpt: String,
+        body: String,
+        publishNow: Boolean,
+        categoryId: Int? = null,
+        tagIds: List<Int> = emptyList(),
+        isFeatured: Boolean = false,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (
+                val res = client.createDashboardPost(
+                    title = title.trim(),
+                    excerpt = excerpt.trim(),
+                    body = body.trim(),
+                    categoryId = categoryId,
+                    tagIds = tagIds,
+                    isFeatured = isFeatured,
+                    publishNow = publishNow,
+                )
+            ) {
                 is ApiResult.Success -> {
                     _state.update { it.copy(busyAction = false) }
                     showToast(res.data.message.ifBlank { if (publishNow) "Article published!" else "Draft saved." })
+                    loadWorkspaceData()
+                    loadPosts()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun updateUserPost(
+        id: Int,
+        title: String,
+        excerpt: String,
+        body: String,
+        categoryId: Int? = null,
+        tagIds: List<Int> = emptyList(),
+        isFeatured: Boolean = false,
+        status: String? = null,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (
+                val res = client.updateDashboardPost(
+                    id = id,
+                    title = title.trim(),
+                    excerpt = excerpt.trim(),
+                    body = body.trim(),
+                    categoryId = categoryId,
+                    tagIds = tagIds,
+                    isFeatured = isFeatured,
+                    status = status,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false, editingPostDetail = null) }
+                    showToast(res.data.message.ifBlank { "Article updated." })
                     loadWorkspaceData()
                     loadPosts()
                     onDone()
@@ -1430,6 +1799,255 @@ class AppViewModel(
                     showToast(res.data.message.ifBlank { "Article published live!" })
                     loadWorkspaceData()
                     loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun unpublishUserPost(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.unpublishDashboardPost(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Article moved to draft." })
+                    loadWorkspaceData()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun archiveUserPost(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.archiveDashboardPost(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Article archived." })
+                    loadWorkspaceData()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun deleteUserPost(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteDashboardPost(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Article moved to trash." })
+                    loadWorkspaceData()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun restoreUserPost(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.restoreDashboardPost(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Article restored." })
+                    loadWorkspaceData()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun generateAiArticleDraft(subject: String, onDraft: (String) -> Unit) {
+        val clean = subject.trim()
+        if (clean.length < 3 || _state.value.editorAiGenerating) return
+        viewModelScope.launch {
+            _state.update { it.copy(editorAiGenerating = true) }
+            when (val res = client.generateEditorAiDraft(subject = clean)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(editorAiGenerating = false) }
+                    if (res.data.draft.isNotBlank()) {
+                        onDraft(res.data.draft)
+                        showToast("AI draft generated!")
+                    } else {
+                        showToast("AI returned an empty draft.")
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(editorAiGenerating = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    // Blog Groups (Categories), Tags & Store Categories CRUD
+    fun refreshTaxonomy() {
+        viewModelScope.launch {
+            when (val res = client.getTaxonomy()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        taxonomyCategories = res.data.categories,
+                        taxonomyTags = res.data.tags,
+                        taxonomyProductCategories = res.data.productCategories,
+                        sellerCategories = res.data.productCategories,
+                    )
+                }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun createBlogGroup(name: String, description: String = "", onCreated: (PostCategoryDto) -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createBlogCategory(name.trim(), description.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Blog group created." })
+                    refreshTaxonomy()
+                    loadPosts()
+                    onCreated(res.data.category)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun updateBlogGroup(id: Int, name: String, description: String = "", onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateBlogCategory(id, name.trim(), description.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Blog group updated." })
+                    refreshTaxonomy()
+                    loadPosts()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteBlogGroup(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteBlogCategory(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Blog group deleted." })
+                    refreshTaxonomy()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun createBlogTag(name: String, onCreated: (PostTagDto) -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createBlogTag(name.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Tag created." })
+                    refreshTaxonomy()
+                    onCreated(res.data.tag)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteBlogTag(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteBlogTag(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Tag deleted." })
+                    refreshTaxonomy()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun createStoreCategory(name: String, description: String = "", onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createProductCategory(name.trim(), description.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Store category created." })
+                    refreshTaxonomy()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteStoreCategory(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteProductCategory(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Store category deleted." })
+                    refreshTaxonomy()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun recountTaxonomyCounters() {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.recountTaxonomy()) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Counters synchronized." })
+                    refreshTaxonomy()
+                    loadPosts()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    // Comment Moderation
+    fun loadModerationComments(status: String = _state.value.moderationCommentsFilter) {
+        viewModelScope.launch {
+            _state.update { it.copy(moderationCommentsFilter = status) }
+            when (val res = client.getModerationComments(status)) {
+                is ApiResult.Success -> _state.update { it.copy(moderationComments = res.data.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun moderateComment(id: Int, action: String) {
+        viewModelScope.launch {
+            val res = when (action) {
+                "approve" -> client.approveComment(id)
+                "reject" -> client.rejectComment(id)
+                else -> client.deleteComment(id)
+            }
+            when (res) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Comment updated." })
+                    loadModerationComments()
                 }
                 is ApiResult.Failure -> showToast(res.message)
             }
@@ -1797,6 +2415,396 @@ class AppViewModel(
                 is ApiResult.Success -> {
                     _state.update { it.copy(busyAction = false) }
                     showToast(res.data.message.ifBlank { "AI Brain self-training run completed." })
+                    refreshAdminBrain()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    // --- Extended Full-Access Admin Actions ---
+
+    fun adminCreateUser(name: String, email: String, password: String, role: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createAdminUser(name.trim(), email.trim(), password, role)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "User account created." })
+                    loadWorkspaceData()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminDeleteUser(userId: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteAdminUser(userId)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "User archived." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminDeleteInquiry(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteAdminInquiry(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Inquiry deleted." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminDeleteReview(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteAdminReview(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Review deleted." })
+                    loadWorkspaceData()
+                    loadPortfolio()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminRefundOrder(orderNumber: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.refundAdminOrder(orderNumber)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Order refunded & licenses revoked." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminCancelOrder(orderNumber: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.cancelAdminOrder(orderNumber)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Order cancelled." })
+                    loadWorkspaceData()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminUpdateGateway(driver: String, isEnabled: Boolean, mode: String, description: String?, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateAdminPaymentGateway(driver, isEnabled, mode, description)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Gateway updated." })
+                    loadWorkspaceData()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminSavePortfolioProfile(profile: PortfolioProfileCmsDto) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateAdminPortfolioProfile(profile)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Portfolio profile saved." })
+                    loadWorkspaceData()
+                    loadPortfolio()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminCreatePortfolioProject(
+        name: String,
+        role: String,
+        metric: String,
+        scale: String,
+        summary: String,
+        outcome: String,
+        stackCsv: String,
+        liveUrl: String,
+        repoUrl: String,
+        onDone: () -> Unit,
+    ) {
+        val stack = stackCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf("Laravel") }
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (
+                val res = client.createAdminPortfolioProject(
+                    name = name.trim(),
+                    role = role.trim(),
+                    metric = metric.trim(),
+                    scale = scale.trim(),
+                    summary = summary.trim(),
+                    outcome = outcome.trim(),
+                    stack = stack,
+                    liveUrl = liveUrl.trim().ifBlank { null },
+                    repoUrl = repoUrl.trim().ifBlank { null },
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Case study added." })
+                    loadWorkspaceData()
+                    loadPortfolio()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminDeletePortfolioProject(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteAdminPortfolioProject(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Case study deleted." })
+                    loadWorkspaceData()
+                    loadPortfolio()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminCreatePortfolioHighlight(kind: String, title: String, summary: String, badge: String, metric: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createAdminPortfolioHighlight(kind, title.trim(), summary.trim(), badge.trim(), metric.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Highlight saved." })
+                    loadWorkspaceData()
+                    loadPortfolio()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminDeletePortfolioHighlight(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteAdminPortfolioHighlight(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Highlight deleted." })
+                    loadWorkspaceData()
+                    loadPortfolio()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun refreshAdminBrain() {
+        viewModelScope.launch {
+            when (val res = client.getAdminBrainOverview()) {
+                is ApiResult.Success -> _state.update { it.copy(adminBrainOverview = res.data) }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun adminCreateBrainEntry(category: String, title: String, content: String, keywordsCsv: String, onDone: () -> Unit) {
+        val keywords = keywordsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.createAdminBrainEntry(category, title.trim(), content.trim(), keywords)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "AI knowledge entry saved." })
+                    refreshAdminBrain()
+                    onDone()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminUpdateBrainEntryStatus(id: Int, status: String) {
+        viewModelScope.launch {
+            when (val res = client.updateAdminBrainEntryStatus(id, status)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Entry status updated." })
+                    refreshAdminBrain()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminDeleteBrainEntry(id: Int) {
+        viewModelScope.launch {
+            when (val res = client.deleteAdminBrainEntry(id)) {
+                is ApiResult.Success -> {
+                    showToast(res.data.message.ifBlank { "Entry deleted." })
+                    refreshAdminBrain()
+                }
+                is ApiResult.Failure -> showToast(res.message)
+            }
+        }
+    }
+
+    fun adminSyncTelegramNow() {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.syncAdminTelegram()) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Telegram updates synced." })
+                    refreshAdminConversations()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminSendTelegramTestNow() {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.sendAdminTelegramTest()) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Telegram test message delivered!" })
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminSaveRbacRole(role: String, permissions: List<String>) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateAdminRbacRole(role, permissions)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false, adminRbacMatrix = res.data) }
+                    showToast(res.data.message ?: "Role permissions updated.")
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminResetRbacDefaults() {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.resetAdminRbac()) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false, adminRbacMatrix = res.data) }
+                    showToast(res.data.message ?: "RBAC rules restored to defaults.")
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminSaveSettings(settings: AdminSiteSettingsDto) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateAdminSettings(settings)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false, adminSettings = settings) }
+                    showToast(res.data.message.ifBlank { "Site settings saved." })
+                    loadPortfolio()
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminSaveAnnouncement(enabled: Boolean, text: String, ctaLabel: String, ctaUrl: String, tone: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.updateAdminAnnouncement(enabled, text.trim(), ctaLabel.trim(), ctaUrl.trim(), tone)) {
+                is ApiResult.Success -> {
+                    _state.update { st ->
+                        st.copy(
+                            busyAction = false,
+                            adminSettings = st.adminSettings?.copy(
+                                announcement = AnnouncementConfigDto(enabled, text.trim(), ctaLabel.trim(), ctaUrl.trim(), tone),
+                            ),
+                        )
+                    }
+                    showToast(res.data.message.ifBlank { "Announcement banner updated." })
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.message)
+                }
+            }
+        }
+    }
+
+    fun adminFlushAllCaches() {
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            when (val res = client.flushAdminCache()) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(busyAction = false) }
+                    showToast(res.data.message.ifBlank { "Platform caches flushed." })
+                    loadWorkspaceData()
                 }
                 is ApiResult.Failure -> {
                     _state.update { it.copy(busyAction = false) }

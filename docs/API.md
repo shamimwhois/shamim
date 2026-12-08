@@ -1,6 +1,6 @@
 # ShamimStack (DevFolio) JSON REST API (`/api/v1`)
 
-> **Status: LIVE & PRODUCTION-READY (v4.4.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Direct-Chat Telegram Bot + Real-Time Push & Popup Notifications + Native Android Admin Support Desk + Play Protect Hardened APK/AAB + JSON-RPC 2.0 MCP Server).**
+> **Status: LIVE & PRODUCTION-READY (v4.5.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Direct-Chat Telegram Bot + Real-Time Push & Popup Notifications + Full-Access Native Android Admin Command Center, Blog Groups & Articles Studio + Play Protect Hardened APK/AAB + JSON-RPC 2.0 MCP Server).**
 > Every view in the React 19 + TypeScript SPA and native Android Compose app communicates exclusively through this versioned JSON REST API. External CLI tools, CI scripts, and mobile clients can consume the exact same endpoints using **Sanctum Personal Access Tokens** (`Authorization: Bearer <token>`).
 > A complete machine-readable **OpenAPI 3.1.0** specification covering every route is maintained at [`docs/openapi.yaml`](openapi.yaml).
 

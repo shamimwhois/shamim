@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-08
+
+### Added
+
+- **Full-Access Native Android Admin Command Center & Permission-Driven RBAC Workspace**:
+  - Upgraded `AccountSidebarDrawer`, `AppViewModel`, and `WorkspaceScreen` from static role checks to live Laravel `PermissionRegistry` (`user.permissions`) gating so Admin, Seller, and User accounts each unlock every capability authorized by their role.
+  - **Blog & Articles Publishing Studio (`EditorialStudioSections.kt`)**: Full mobile CRUD for articles (create, edit, search, status filter `All / Published / Draft / Archived / Trash`, Blog Group filter, tags multi-select, Featured toggle, live word/reading-time counter, AI Draft Assist, publish/unpublish/archive/delete/restore).
+  - **Blog Groups (Categories), Tags & Store Categories CRUD**: Dedicated taxonomy studio (`POST/PUT/DELETE /dashboard/categories`, `/dashboard/tags`, `/dashboard/product-categories`, `/dashboard/taxonomy/recount`) plus inline **"+ New Group"** and **"+ New Tag"** creation right inside the Article Composer.
+  - **Comment Moderation & Public Article Discussion**: Mobile moderation queue (`Approve`, `Reject`, `Delete`) plus upgraded public `BlogScreen` with Blog Group filter chips and live authenticated reader commenting (`POST /posts/{slug}/comments`).
+  - **Full Admin Platform Governance (`AdminPlatformSections.kt`)**: Portfolio CMS (edit Owner Profile + add/delete Case Studies & Highlights), AI Brain Knowledge Base CRUD + Telegram Sync/Test, interactive RBAC Roles & Permissions Matrix editor, Site Settings & Announcement Banner editor, Cache Flush, Runtime Diagnostics, Security Audit Logs, Admin Store Package publishing, Order Refund/Cancel, Gateway Enable/Mode toggles, and User Creation/Archiving.
+  - **Role-Based Member Security**: Added Change Password (`PUT /account/password`), Personal API Token management (create/copy-once/revoke), Email-change password confirmation, and Connected Device removal for all signed-in accounts.
+
 ## [4.4.0] - 2026-12-08
 
 ### Added

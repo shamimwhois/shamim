@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
@@ -506,159 +507,307 @@ fun AccountSidebarDrawerContent(
 
 private fun buildSidebarGroups(state: DevFolioUiState): List<Pair<String, List<SidebarItemSpec>>> {
     val user = state.user ?: return emptyList()
-    return when {
-        user.isAdmin -> listOf(
-            "OPERATIONS" to listOf(
-                SidebarItemSpec(
-                    key = "overview_mgmt",
-                    title = "Overview",
-                    subtitle = "Revenue, ratings & activity",
-                    icon = Icons.Rounded.Dashboard,
-                ),
-                SidebarItemSpec(
-                    key = "pkg_queue",
-                    title = "Package Queue",
-                    subtitle = "Store submissions & catalog",
-                    icon = Icons.Rounded.Inventory2,
-                    badge = state.adminReviewQueueProducts.size.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Amber,
-                ),
-                SidebarItemSpec(
-                    key = "all_orders",
-                    title = "All Orders",
-                    subtitle = "Invoices & manual transfers",
-                    icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                    badge = state.adminOrders.size.takeIf { it > 0 }?.toString(),
-                ),
-                SidebarItemSpec(
-                    key = "gateways",
-                    title = "Payment Gateways",
-                    subtitle = "Stripe, Binance, Crypto & MFS",
-                    icon = Icons.Rounded.AccountBalanceWallet,
-                    badge = state.adminGateways.size.takeIf { it > 0 }?.toString(),
-                ),
-            ),
-            "COMMUNITY & SUPPORT" to listOf(
-                SidebarItemSpec(
-                    key = "reviews",
-                    title = "Reviews & Invites",
-                    subtitle = "Moderation & client links",
-                    icon = Icons.Rounded.StarRate,
-                    badge = state.adminReviewCounts.pending.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Amber,
-                ),
-                SidebarItemSpec(
-                    key = "inquiries",
-                    title = "Inquiries",
-                    subtitle = "Project & hiring leads",
-                    icon = Icons.Rounded.MailOutline,
-                    badge = state.adminInquiries.size.takeIf { it > 0 }?.toString(),
-                ),
-                SidebarItemSpec(
-                    key = "inbox",
-                    title = "Live Inbox",
-                    subtitle = "AI & Telegram conversations",
-                    icon = Icons.Rounded.Forum,
-                    badge = state.workspaceMetrics?.activeHandoffs?.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Accent,
-                ),
-                SidebarItemSpec(
-                    key = "members",
-                    title = "Members",
-                    subtitle = "Accounts & publishing access",
-                    icon = Icons.Rounded.Group,
-                    badge = state.adminUsers.size.takeIf { it > 0 }?.toString(),
-                ),
-            ),
-            "ACCOUNT" to listOf(
-                SidebarItemSpec(
-                    key = "profile",
-                    title = "Profile & Devices",
-                    subtitle = "Personal info & active devices",
-                    icon = Icons.Rounded.ManageAccounts,
-                    badge = state.myDevices.size.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Accent,
-                ),
+    val groups = mutableListOf<Pair<String, List<SidebarItemSpec>>>()
+
+    if (user.isAdmin) {
+        // 1. Operations Overview
+        groups += "OPERATIONS" to listOf(
+            SidebarItemSpec(
+                key = "overview_mgmt",
+                title = "Overview",
+                subtitle = "Revenue, ratings & live metrics",
+                icon = Icons.Rounded.Dashboard,
             ),
         )
 
-        user.isSeller -> listOf(
-            "STUDIO" to listOf(
-                SidebarItemSpec(
-                    key = "overview_creator",
-                    title = "Overview",
-                    subtitle = "Earnings & storefront stats",
-                    icon = Icons.Rounded.Dashboard,
-                ),
-                SidebarItemSpec(
-                    key = "my_packages",
-                    title = "My Packages",
-                    subtitle = "Publish & manage listings",
-                    icon = Icons.Rounded.Inventory2,
-                    badge = state.sellerProducts.size.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Accent,
-                ),
-                SidebarItemSpec(
-                    key = "my_posts",
-                    title = "Articles",
-                    subtitle = "Changelogs & engineering posts",
-                    icon = Icons.Rounded.EditNote,
-                    badge = state.myPosts.size.takeIf { it > 0 }?.toString(),
-                ),
+        // 2. Blog & Editorial Studio (Full Article CRUD + Blog Groups / Categories + Tags + Comments)
+        val editorialItems = mutableListOf<SidebarItemSpec>()
+        if (user.canCreatePost) {
+            editorialItems += SidebarItemSpec(
+                key = "my_posts",
+                title = "Blog & Articles",
+                subtitle = "Write, edit & publish posts",
+                icon = Icons.Rounded.EditNote,
+                badge = state.myPosts.size.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Accent,
+            )
+        }
+        if (user.canManageTaxonomy) {
+            editorialItems += SidebarItemSpec(
+                key = "taxonomy",
+                title = "Blog Groups & Tags",
+                subtitle = "Create categories, groups & tags",
+                icon = Icons.Rounded.Category,
+                badge = state.taxonomyCategories.size.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (user.canModerateComments) {
+            val pendingComments = state.moderationComments.count { it.status == "pending" }
+            editorialItems += SidebarItemSpec(
+                key = "comments",
+                title = "Comments",
+                subtitle = "Approve or moderate reader replies",
+                icon = Icons.AutoMirrored.Rounded.Comment,
+                badge = pendingComments.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Amber,
+            )
+        }
+        if (editorialItems.isNotEmpty()) {
+            groups += "BLOG & EDITORIAL" to editorialItems
+        }
+
+        // 3. Storefront & Commerce
+        val commerceItems = mutableListOf<SidebarItemSpec>()
+        if (user.canAccessStoreStudio) {
+            commerceItems += SidebarItemSpec(
+                key = "pkg_queue",
+                title = "Packages & Store",
+                subtitle = "Create, review & publish kits",
+                icon = Icons.Rounded.Inventory2,
+                badge = state.adminReviewQueueProducts.size.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Amber,
+            )
+        }
+        if (user.canViewAllSales) {
+            commerceItems += SidebarItemSpec(
+                key = "all_orders",
+                title = "All Orders",
+                subtitle = "Verify transfers, refunds & invoices",
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                badge = state.adminOrders.size.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (user.canConfigurePayments) {
+            commerceItems += SidebarItemSpec(
+                key = "gateways",
+                title = "Payment Gateways",
+                subtitle = "Toggle live/sandbox & channels",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                badge = state.adminGateways.count { it.isEnabled && it.isReady }.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (commerceItems.isNotEmpty()) {
+            groups += "STORE & COMMERCE" to commerceItems
+        }
+
+        // 4. Support & AI Automation
+        val supportItems = mutableListOf<SidebarItemSpec>()
+        if (user.canManageSettings) {
+            supportItems += SidebarItemSpec(
+                key = "inbox",
+                title = "Live Support Desk",
+                subtitle = "Real-time AI & Telegram chat",
+                icon = Icons.Rounded.Forum,
+                badge = state.workspaceMetrics?.activeHandoffs?.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Accent,
+            )
+            supportItems += SidebarItemSpec(
+                key = "ai_brain_admin",
+                title = "AI Brain & Telegram",
+                subtitle = "Knowledge entries, training & bot",
+                icon = Icons.Rounded.Psychology,
+                badge = state.adminBrainOverview?.stats?.approvedEntries?.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (user.canManageInquiries) {
+            supportItems += SidebarItemSpec(
+                key = "reviews",
+                title = "Reviews & Invites",
+                subtitle = "Moderation & verified client links",
+                icon = Icons.Rounded.StarRate,
+                badge = state.adminReviewCounts.pending.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Amber,
+            )
+            supportItems += SidebarItemSpec(
+                key = "inquiries",
+                title = "Inquiries & Hiring",
+                subtitle = "Client leads & role requests",
+                icon = Icons.Rounded.MailOutline,
+                badge = state.adminInquiries.count { it.status == "new" }.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Amber,
+            )
+        }
+        if (supportItems.isNotEmpty()) {
+            groups += "SUPPORT & AI" to supportItems
+        }
+
+        // 5. Portfolio, Users & Platform Governance
+        val platformItems = mutableListOf<SidebarItemSpec>()
+        if (user.canManageSettings) {
+            platformItems += SidebarItemSpec(
+                key = "portfolio_cms",
+                title = "Portfolio CMS",
+                subtitle = "Profile, case studies & highlights",
+                icon = Icons.Rounded.Tune,
+            )
+        }
+        if (user.canManageUsers) {
+            platformItems += SidebarItemSpec(
+                key = "members",
+                title = "Users & Accounts",
+                subtitle = "Create users, roles & status",
+                icon = Icons.Rounded.Group,
+                badge = state.adminUsers.size.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (user.canManageRoles) {
+            platformItems += SidebarItemSpec(
+                key = "rbac",
+                title = "Roles & Permissions",
+                subtitle = "Configure role access rules",
+                icon = Icons.Rounded.AdminPanelSettings,
+            )
+        }
+        if (user.canManageSettings || user.canViewAuditLogs) {
+            platformItems += SidebarItemSpec(
+                key = "settings",
+                title = "Site Settings & Audit",
+                subtitle = "Banner, cache, diagnostics & logs",
+                icon = Icons.Rounded.Settings,
+            )
+        }
+        if (platformItems.isNotEmpty()) {
+            groups += "PLATFORM & CMS" to platformItems
+        }
+
+        // 6. Personal Account
+        groups += "PERSONAL ACCOUNT" to listOf(
+            SidebarItemSpec(
+                key = "orders",
+                title = "My Orders & Keys",
+                subtitle = "Personal purchases & licenses",
+                icon = Icons.Rounded.Key,
+                badge = state.buyerOrders.size.takeIf { it > 0 }?.toString(),
             ),
-            "ACCOUNT" to listOf(
-                SidebarItemSpec(
-                    key = "orders",
-                    title = "Orders & Licenses",
-                    subtitle = "Purchases & download keys",
-                    icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                    badge = state.buyerOrders.size.takeIf { it > 0 }?.toString(),
-                ),
-                SidebarItemSpec(
-                    key = "profile",
-                    title = "Profile & Devices",
-                    subtitle = "Personal info & connected devices",
-                    icon = Icons.Rounded.ManageAccounts,
-                    badge = state.myDevices.size.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Accent,
-                ),
+            SidebarItemSpec(
+                key = "profile",
+                title = "Profile & Security",
+                subtitle = "Password, API tokens & devices",
+                icon = Icons.Rounded.ManageAccounts,
+                badge = state.myDevices.size.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Accent,
             ),
         )
+        return groups
+    }
 
-        else -> listOf(
-            "ACCOUNT" to listOf(
-                SidebarItemSpec(
-                    key = "overview_personal",
-                    title = "Overview",
-                    subtitle = "Summary & quick actions",
-                    icon = Icons.Rounded.Dashboard,
-                ),
-                SidebarItemSpec(
-                    key = "orders",
-                    title = "Orders & Licenses",
-                    subtitle = "Invoices, keys & reviews",
-                    icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                    badge = state.buyerOrders.size.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Accent,
-                ),
-                SidebarItemSpec(
-                    key = "my_posts",
-                    title = "My Drafts",
-                    subtitle = "Saved notes & writing",
-                    icon = Icons.Rounded.EditNote,
-                    badge = state.myPosts.size.takeIf { it > 0 }?.toString(),
-                ),
-                SidebarItemSpec(
-                    key = "profile",
-                    title = "Profile & Devices",
-                    subtitle = "Personal info & active devices",
-                    icon = Icons.Rounded.ManageAccounts,
-                    badge = state.myDevices.size.takeIf { it > 0 }?.toString(),
-                    badgeTone = PillTone.Accent,
-                ),
+    if (user.isSeller) {
+        val studioItems = mutableListOf(
+            SidebarItemSpec(
+                key = "overview_creator",
+                title = "Overview",
+                subtitle = "Earnings & storefront stats",
+                icon = Icons.Rounded.Dashboard,
             ),
+            SidebarItemSpec(
+                key = "my_packages",
+                title = "My Packages",
+                subtitle = "Publish & manage listings",
+                icon = Icons.Rounded.Inventory2,
+                badge = state.sellerProducts.size.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Accent,
+            ),
+        )
+        if (user.canCreatePost) {
+            studioItems += SidebarItemSpec(
+                key = "my_posts",
+                title = "Blog & Articles",
+                subtitle = "Write & publish engineering posts",
+                icon = Icons.Rounded.EditNote,
+                badge = state.myPosts.size.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (user.canManageTaxonomy) {
+            studioItems += SidebarItemSpec(
+                key = "taxonomy",
+                title = "Blog Groups & Tags",
+                subtitle = "Organize categories & tags",
+                icon = Icons.Rounded.Category,
+                badge = state.taxonomyCategories.size.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (user.canModerateComments) {
+            studioItems += SidebarItemSpec(
+                key = "comments",
+                title = "Comments",
+                subtitle = "Moderate article replies",
+                icon = Icons.AutoMirrored.Rounded.Comment,
+            )
+        }
+        groups += "CREATOR STUDIO" to studioItems
+        groups += "ACCOUNT" to listOf(
+            SidebarItemSpec(
+                key = "orders",
+                title = "Orders & Licenses",
+                subtitle = "Purchases & download keys",
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                badge = state.buyerOrders.size.takeIf { it > 0 }?.toString(),
+            ),
+            SidebarItemSpec(
+                key = "profile",
+                title = "Profile & Security",
+                subtitle = "Password, API tokens & devices",
+                icon = Icons.Rounded.ManageAccounts,
+                badge = state.myDevices.size.takeIf { it > 0 }?.toString(),
+                badgeTone = PillTone.Accent,
+            ),
+        )
+        return groups
+    }
+
+    // Standard Authenticated User (Role-Based & Dynamically Responsive to RBAC Rules)
+    val userItems = mutableListOf(
+        SidebarItemSpec(
+            key = "overview_personal",
+            title = "Overview",
+            subtitle = "Summary & quick actions",
+            icon = Icons.Rounded.Dashboard,
+        ),
+        SidebarItemSpec(
+            key = "orders",
+            title = "Orders & Licenses",
+            subtitle = "Invoices, keys & reviews",
+            icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+            badge = state.buyerOrders.size.takeIf { it > 0 }?.toString(),
+            badgeTone = PillTone.Accent,
+        ),
+    )
+    if (user.canCreatePost) {
+        userItems += SidebarItemSpec(
+            key = "my_posts",
+            title = if (user.canPublishPost) "Blog & Articles" else "My Drafts",
+            subtitle = if (user.canPublishPost) "Write & publish articles" else "Saved notes & article drafts",
+            icon = Icons.Rounded.EditNote,
+            badge = state.myPosts.size.takeIf { it > 0 }?.toString(),
         )
     }
+    if (user.canManageTaxonomy) {
+        userItems += SidebarItemSpec(
+            key = "taxonomy",
+            title = "Blog Groups & Tags",
+            subtitle = "Organize blog categories",
+            icon = Icons.Rounded.Category,
+            badge = state.taxonomyCategories.size.takeIf { it > 0 }?.toString(),
+        )
+    }
+    if (user.canModerateComments) {
+        userItems += SidebarItemSpec(
+            key = "comments",
+            title = "Comments",
+            subtitle = "Moderate reader replies",
+            icon = Icons.Rounded.Comment,
+        )
+    }
+    userItems += SidebarItemSpec(
+        key = "profile",
+        title = "Profile & Security",
+        subtitle = "Password, API tokens & devices",
+        icon = Icons.Rounded.ManageAccounts,
+        badge = state.myDevices.size.takeIf { it > 0 }?.toString(),
+        badgeTone = PillTone.Accent,
+    )
+    groups += "ACCOUNT" to userItems
+    return groups
 }
 
 @Composable

@@ -34,8 +34,8 @@ android {
   namespace = "com.shamimstack.devfolio"
   compileSdk = 36
 
-  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.4.0"
-  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 4
+  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.5.0"
+  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 5
 
   val keystorePropsFile = rootProject.file("keystore.properties")
   val keystoreProps = Properties().apply {

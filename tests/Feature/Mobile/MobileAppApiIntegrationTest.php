@@ -22,7 +22,7 @@ it('serves native mobile app bootstrap config without requiring authentication',
     $this->getJson('/api/v1/mobile/config')
         ->assertOk()
         ->assertJsonPath('app.api_version', 'v1')
-        ->assertJsonPath('app.server_version', '4.4.0')
+        ->assertJsonPath('app.server_version', '4.5.0')
         ->assertJsonPath('app.site_url', 'https://www.shamimstack.com')
         ->assertJsonPath('app.api_base_url', 'https://www.shamimstack.com/api/v1')
         ->assertJsonPath('app.privacy_policy_url', 'https://www.shamimstack.com/privacy')
@@ -150,4 +150,111 @@ it('supports Customer/Client and Seller mobile registration while blocking admin
     $this->withHeaders(['Authorization' => "Bearer {$sellerToken}"])->getJson('/api/v1/seller/overview')->assertOk();
     $this->withHeaders(['Authorization' => "Bearer {$sellerToken}"])->getJson('/api/v1/seller/products')->assertOk();
     $this->withHeaders(['Authorization' => "Bearer {$sellerToken}"])->getJson('/api/v1/admin/users')->assertForbidden();
+});
+
+it('enforces full admin blog group, article publishing, comment moderation, CMS & RBAC workflows while isolating standard users', function (): void {
+    $admin = User::factory()->create([
+        'role' => AccountRole::Admin,
+        'email' => 'admin.studio@devfolio.test',
+    ]);
+    $member = User::factory()->create([
+        'role' => AccountRole::User,
+        'email' => 'reader.member@devfolio.test',
+    ]);
+
+    $adminToken = $admin->createToken('Android Admin Studio')->plainTextToken;
+    $memberToken = $member->createToken('Android Member App')->plainTextToken;
+
+    // 1. Admin creates a new Blog Group (Category) & Tag
+    $groupRes = $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])
+        ->postJson('/api/v1/dashboard/categories', [
+            'name' => 'Mobile Systems',
+            'description' => 'Native Android & Laravel API architecture guides.',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('category.name', 'Mobile Systems');
+
+    $groupId = (int) $groupRes->json('category.id');
+    $groupSlug = (string) $groupRes->json('category.slug');
+
+    $tagRes = $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])
+        ->postJson('/api/v1/dashboard/tags', ['name' => 'kotlin-compose'])
+        ->assertCreated();
+    $tagId = (int) $tagRes->json('tag.id');
+
+    // 2. Admin writes & publishes an Article inside the new Blog Group
+    $postRes = $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])
+        ->postJson('/api/v1/dashboard/posts', [
+            'title' => 'Shipping Full RBAC Admin Workspaces on Android',
+            'excerpt' => 'Permission-driven Kotlin Compose studios backed by Laravel 13.',
+            'body' => '## Architecture Overview\n\nBuilding a full-access native mobile admin studio using Sanctum Bearer tokens and dynamic Laravel permission registries.',
+            'category_id' => $groupId,
+            'tag_ids' => [$tagId],
+            'is_featured' => true,
+            'status' => 'published',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('post.status', 'published')
+        ->assertJsonPath('post.category.id', $groupId);
+
+    $postSlug = (string) $postRes->json('post.slug');
+    $postId = (int) $postRes->json('post.id');
+
+    // 3. Public Blog endpoint exposes the new Blog Group facet and filters articles cleanly
+    $this->getJson("/api/v1/posts?category={$groupSlug}")
+        ->assertOk()
+        ->assertJsonPath('data.0.slug', $postSlug)
+        ->assertJsonFragment(['slug' => $groupSlug, 'name' => 'Mobile Systems']);
+
+    // 4. Admin can access Portfolio CMS, AI Brain, RBAC Matrix, Diagnostics & Audit Logs
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])->getJson('/api/v1/admin/portfolio')->assertOk();
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])->getJson('/api/v1/admin/automation/brain')->assertOk();
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])->getJson('/api/v1/admin/rbac')->assertOk();
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])->getJson('/api/v1/admin/system/diagnostics')->assertOk();
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])->getJson('/api/v1/admin/audit-logs')->assertOk();
+
+    // 5. Regular User can create own Draft, comment on published article, and manage API tokens — but is blocked (403) from Blog Group creation & Admin APIs
+    Auth::forgetGuards();
+    $this->withHeaders(['Authorization' => "Bearer {$memberToken}"])
+        ->postJson('/api/v1/dashboard/categories', ['name' => 'Unauthorized Group'])
+        ->assertForbidden();
+
+    $this->withHeaders(['Authorization' => "Bearer {$memberToken}"])
+        ->getJson('/api/v1/admin/portfolio')
+        ->assertForbidden();
+
+    $this->withHeaders(['Authorization' => "Bearer {$memberToken}"])
+        ->postJson('/api/v1/dashboard/posts', [
+            'title' => 'My Personal Learning Notes',
+            'body' => 'Drafting notes from the mobile client with standard user permissions.',
+            'status' => 'published', // Backend must safely downgrade to draft because User lacks post:publish
+        ])
+        ->assertCreated()
+        ->assertJsonPath('post.status', 'draft');
+
+    $commentRes = $this->withHeaders(['Authorization' => "Bearer {$memberToken}"])
+        ->postJson("/api/v1/posts/{$postSlug}/comments", [
+            'body' => 'Super clean RBAC architecture guide!',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('comment.status', 'pending');
+
+    $commentId = (int) $commentRes->json('comment.id');
+
+    $tokenRes = $this->withHeaders(['Authorization' => "Bearer {$memberToken}"])
+        ->postJson('/api/v1/account/tokens', ['name' => 'Mobile CLI Test', 'expires_in_days' => 30])
+        ->assertCreated();
+    expect((string) $tokenRes->json('plain_text_token'))->not->toBeEmpty();
+
+    // 6. Admin approves the member's comment and updates/archives the article cleanly
+    Auth::forgetGuards();
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])
+        ->postJson("/api/v1/dashboard/comments/{$commentId}/approve")
+        ->assertOk()
+        ->assertJsonPath('comment.status', 'approved');
+
+    $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])
+        ->postJson("/api/v1/dashboard/posts/{$postId}/unpublish")
+        ->assertOk()
+        ->assertJsonPath('post.status', 'draft');
 });

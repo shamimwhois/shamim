@@ -359,13 +359,29 @@ class DevFolioClient(
 
     // --- Technical Blog ---
 
-    suspend fun getPosts(query: String = ""): ApiResult<PostsListResponseDto> {
-        val suffix = if (query.isNotBlank()) "?q=${urlEncode(query)}" else ""
+    suspend fun getPosts(
+        query: String = "",
+        categorySlug: String = "",
+        tagSlug: String = "",
+    ): ApiResult<PostsListResponseDto> {
+        val params = mutableListOf<String>()
+        if (query.isNotBlank()) params.add("q=${urlEncode(query)}")
+        if (categorySlug.isNotBlank()) params.add("category=${urlEncode(categorySlug)}")
+        if (tagSlug.isNotBlank()) params.add("tag=${urlEncode(tagSlug)}")
+        val suffix = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
         return execute("GET", "/posts$suffix", PostsListResponseDto.serializer())
     }
 
     suspend fun getPostDetail(slug: String): ApiResult<PostDetailResponseDto> =
         execute("GET", "/posts/${pathSegment(slug)}", PostDetailResponseDto.serializer())
+
+    suspend fun createPostComment(slug: String, body: String): ApiResult<PostCommentCreateResponseDto> =
+        execute(
+            "POST",
+            "/posts/${pathSegment(slug)}/comments",
+            PostCommentCreateResponseDto.serializer(),
+            buildJsonObject { put("body", body) },
+        )
 
     // --- Self-Learning AI Brain & Telegram Handoff ---
 
@@ -705,7 +721,11 @@ class DevFolioClient(
             buildJsonObject { put("reason", reason) },
         )
 
-    suspend fun updateProfile(name: String, email: String): ApiResult<ProfileUpdateResponseDto> =
+    suspend fun updateProfile(
+        name: String,
+        email: String,
+        currentPassword: String? = null,
+    ): ApiResult<ProfileUpdateResponseDto> =
         execute(
             "PUT",
             "/account/profile",
@@ -713,34 +733,240 @@ class DevFolioClient(
             buildJsonObject {
                 put("name", name)
                 put("email", email)
+                if (!currentPassword.isNullOrBlank()) put("current_password", currentPassword)
             },
         )
+
+    suspend fun updatePassword(
+        currentPassword: String,
+        newPassword: String,
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PUT",
+            "/account/password",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("current_password", currentPassword)
+                put("password", newPassword)
+                put("password_confirmation", newPassword)
+            },
+        )
+
+    suspend fun getApiTokens(): ApiResult<ApiTokensResponseDto> =
+        execute("GET", "/account/tokens", ApiTokensResponseDto.serializer())
+
+    suspend fun createApiToken(name: String, expiresInDays: Int? = 90): ApiResult<CreateApiTokenResponseDto> =
+        execute(
+            "POST",
+            "/account/tokens",
+            CreateApiTokenResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                if (expiresInDays != null) put("expires_in_days", expiresInDays)
+            },
+        )
+
+    suspend fun revokeApiToken(tokenId: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/account/tokens/$tokenId", SimpleMessageResponseDto.serializer())
 
     suspend fun getMobileDevices(): ApiResult<MobileDevicesResponseDto> =
         execute("GET", "/account/devices", MobileDevicesResponseDto.serializer())
 
-    suspend fun getDashboardPosts(): ApiResult<DashboardPostsResponseDto> =
-        execute("GET", "/dashboard/posts", DashboardPostsResponseDto.serializer())
+    suspend fun unregisterMobileDevice(deviceId: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/account/devices/$deviceId", SimpleMessageResponseDto.serializer())
+
+    // --- Editorial Studio: Blog Articles, Blog Groups (Categories), Tags & Comments ---
+
+    suspend fun getDashboardPosts(
+        query: String = "",
+        status: String = "",
+        categoryId: Int? = null,
+    ): ApiResult<DashboardPostsResponseDto> {
+        val params = mutableListOf<String>()
+        if (query.isNotBlank()) params.add("q=${urlEncode(query)}")
+        if (status.isNotBlank()) params.add("status=${urlEncode(status)}")
+        if (categoryId != null && categoryId > 0) params.add("category_id=$categoryId")
+        val suffix = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
+        return execute("GET", "/dashboard/posts$suffix", DashboardPostsResponseDto.serializer())
+    }
+
+    suspend fun getDashboardPostDetail(id: Int): ApiResult<DashboardPostDetailResponseDto> =
+        execute("GET", "/dashboard/posts/$id", DashboardPostDetailResponseDto.serializer())
 
     suspend fun createDashboardPost(
         title: String,
         excerpt: String,
         body: String,
+        categoryId: Int? = null,
+        tagIds: List<Int> = emptyList(),
+        isFeatured: Boolean = false,
         publishNow: Boolean = false,
-    ): ApiResult<SimpleMessageResponseDto> = execute(
+    ): ApiResult<DashboardPostMutationResponseDto> = execute(
         "POST",
         "/dashboard/posts",
-        SimpleMessageResponseDto.serializer(),
+        DashboardPostMutationResponseDto.serializer(),
         buildJsonObject {
             put("title", title)
             if (excerpt.isNotBlank()) put("excerpt", excerpt)
             put("body", body)
+            if (categoryId != null && categoryId > 0) put("category_id", categoryId)
+            if (tagIds.isNotEmpty()) {
+                put("tag_ids", kotlinx.serialization.json.JsonArray(tagIds.map { JsonPrimitive(it) }))
+            }
+            put("is_featured", isFeatured)
             put("status", if (publishNow) "published" else "draft")
+        },
+    )
+
+    suspend fun updateDashboardPost(
+        id: Int,
+        title: String,
+        excerpt: String,
+        body: String,
+        categoryId: Int? = null,
+        tagIds: List<Int> = emptyList(),
+        isFeatured: Boolean = false,
+        status: String? = null,
+    ): ApiResult<DashboardPostMutationResponseDto> = execute(
+        "PUT",
+        "/dashboard/posts/$id",
+        DashboardPostMutationResponseDto.serializer(),
+        buildJsonObject {
+            put("title", title)
+            put("excerpt", excerpt)
+            put("body", body)
+            if (categoryId != null && categoryId > 0) put("category_id", categoryId)
+            put("tag_ids", kotlinx.serialization.json.JsonArray(tagIds.map { JsonPrimitive(it) }))
+            put("is_featured", isFeatured)
+            if (!status.isNullOrBlank()) put("status", status)
         },
     )
 
     suspend fun publishDashboardPost(id: Int): ApiResult<SimpleMessageResponseDto> =
         execute("POST", "/dashboard/posts/$id/publish", SimpleMessageResponseDto.serializer())
+
+    suspend fun unpublishDashboardPost(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/dashboard/posts/$id/unpublish", SimpleMessageResponseDto.serializer())
+
+    suspend fun archiveDashboardPost(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/dashboard/posts/$id/archive", SimpleMessageResponseDto.serializer())
+
+    suspend fun deleteDashboardPost(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/dashboard/posts/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun restoreDashboardPost(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/dashboard/posts/$id/restore", SimpleMessageResponseDto.serializer())
+
+    suspend fun getEditorAiCapabilities(): ApiResult<EditorAiCapabilitiesDto> =
+        execute("GET", "/dashboard/editor/ai/capabilities", EditorAiCapabilitiesDto.serializer())
+
+    suspend fun generateEditorAiDraft(
+        subject: String,
+        category: String = "article",
+        tone: String = "professional",
+        wordCount: Int = 550,
+    ): ApiResult<EditorAiGenerateResponseDto> = execute(
+        "POST",
+        "/dashboard/editor/ai/generate",
+        EditorAiGenerateResponseDto.serializer(),
+        buildJsonObject {
+            put("category", category)
+            put("tone", tone)
+            put("subject", subject)
+            put("word_count", wordCount)
+        },
+    )
+
+    // Taxonomy (Blog Groups / Categories, Tags, Store Categories)
+    suspend fun getTaxonomy(): ApiResult<TaxonomyResponseDto> =
+        execute("GET", "/dashboard/taxonomy", TaxonomyResponseDto.serializer())
+
+    suspend fun createBlogCategory(name: String, description: String = ""): ApiResult<CategoryMutationResponseDto> =
+        execute(
+            "POST",
+            "/dashboard/categories",
+            CategoryMutationResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                if (description.isNotBlank()) put("description", description)
+            },
+        )
+
+    suspend fun updateBlogCategory(id: Int, name: String, description: String = ""): ApiResult<CategoryMutationResponseDto> =
+        execute(
+            "PUT",
+            "/dashboard/categories/$id",
+            CategoryMutationResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                put("description", description)
+            },
+        )
+
+    suspend fun deleteBlogCategory(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/dashboard/categories/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun createBlogTag(name: String): ApiResult<TagMutationResponseDto> =
+        execute(
+            "POST",
+            "/dashboard/tags",
+            TagMutationResponseDto.serializer(),
+            buildJsonObject { put("name", name) },
+        )
+
+    suspend fun updateBlogTag(id: Int, name: String): ApiResult<TagMutationResponseDto> =
+        execute(
+            "PUT",
+            "/dashboard/tags/$id",
+            TagMutationResponseDto.serializer(),
+            buildJsonObject { put("name", name) },
+        )
+
+    suspend fun deleteBlogTag(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/dashboard/tags/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun createProductCategory(name: String, description: String = ""): ApiResult<ProductCategoryMutationResponseDto> =
+        execute(
+            "POST",
+            "/dashboard/product-categories",
+            ProductCategoryMutationResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                if (description.isNotBlank()) put("description", description)
+            },
+        )
+
+    suspend fun updateProductCategory(id: Int, name: String, description: String = ""): ApiResult<ProductCategoryMutationResponseDto> =
+        execute(
+            "PUT",
+            "/dashboard/product-categories/$id",
+            ProductCategoryMutationResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                put("description", description)
+            },
+        )
+
+    suspend fun deleteProductCategory(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/dashboard/product-categories/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun recountTaxonomy(): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/dashboard/taxonomy/recount", SimpleMessageResponseDto.serializer())
+
+    // Comment Moderation
+    suspend fun getModerationComments(status: String = ""): ApiResult<ModerationCommentsResponseDto> {
+        val suffix = if (status.isNotBlank()) "?status=${urlEncode(status)}" else ""
+        return execute("GET", "/dashboard/comments$suffix", ModerationCommentsResponseDto.serializer())
+    }
+
+    suspend fun approveComment(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/dashboard/comments/$id/approve", SimpleMessageResponseDto.serializer())
+
+    suspend fun rejectComment(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/dashboard/comments/$id/reject", SimpleMessageResponseDto.serializer())
+
+    suspend fun deleteComment(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/dashboard/comments/$id", SimpleMessageResponseDto.serializer())
 
     // --- Seller Studio (Package Lifecycle & Storefront Telemetry) ---
 
@@ -795,10 +1021,28 @@ class DevFolioClient(
         },
     )
 
-    // --- Admin Users, Roles, Inquiries & Platform Orders ---
+    // --- Admin Users, Roles, Inquiries, Platform Orders, Gateways, Portfolio CMS, AI Brain & Settings ---
 
     suspend fun getAdminUsers(): ApiResult<AdminUsersResponseDto> =
         execute("GET", "/admin/users", AdminUsersResponseDto.serializer())
+
+    suspend fun createAdminUser(
+        name: String,
+        email: String,
+        password: String,
+        role: String,
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/users",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                put("email", email)
+                put("password", password)
+                put("role", role)
+            },
+        )
 
     suspend fun updateAdminUserRole(userId: Int, role: String): ApiResult<SimpleMessageResponseDto> =
         execute(
@@ -810,6 +1054,25 @@ class DevFolioClient(
 
     suspend fun toggleAdminUserSuspend(userId: Int): ApiResult<SimpleMessageResponseDto> =
         execute("POST", "/admin/users/$userId/suspend", SimpleMessageResponseDto.serializer())
+
+    suspend fun deleteAdminUser(userId: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/users/$userId", SimpleMessageResponseDto.serializer())
+
+    suspend fun getAdminRbac(): ApiResult<RbacMatrixResponseDto> =
+        execute("GET", "/admin/rbac", RbacMatrixResponseDto.serializer())
+
+    suspend fun updateAdminRbacRole(role: String, permissions: List<String>): ApiResult<RbacMatrixResponseDto> =
+        execute(
+            "PUT",
+            "/admin/rbac/roles/${pathSegment(role)}",
+            RbacMatrixResponseDto.serializer(),
+            buildJsonObject {
+                put("permissions", kotlinx.serialization.json.JsonArray(permissions.map { JsonPrimitive(it) }))
+            },
+        )
+
+    suspend fun resetAdminRbac(): ApiResult<RbacMatrixResponseDto> =
+        execute("POST", "/admin/rbac/reset", RbacMatrixResponseDto.serializer())
 
     suspend fun getAdminInquiries(): ApiResult<AdminInquiriesResponseDto> =
         execute("GET", "/admin/inquiries", AdminInquiriesResponseDto.serializer())
@@ -825,9 +1088,247 @@ class DevFolioClient(
             },
         )
 
+    suspend fun deleteAdminInquiry(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/inquiries/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun deleteAdminReview(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/reviews/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun deleteAdminReviewInvite(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/reviews/invites/$id", SimpleMessageResponseDto.serializer())
+
     suspend fun getAdminOrders(): ApiResult<OrdersListResponseDto> =
         execute("GET", "/admin/orders", OrdersListResponseDto.serializer())
 
     suspend fun verifyManualOrder(orderNumber: String): ApiResult<SimpleMessageResponseDto> =
         execute("POST", "/admin/orders/${pathSegment(orderNumber)}/verify-manual", SimpleMessageResponseDto.serializer())
+
+    suspend fun refundAdminOrder(orderNumber: String, reason: String = "Refunded via mobile admin"): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/orders/${pathSegment(orderNumber)}/refund",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject { put("reason", reason) },
+        )
+
+    suspend fun cancelAdminOrder(orderNumber: String, reason: String = "Cancelled via mobile admin"): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/orders/${pathSegment(orderNumber)}/cancel",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject { put("reason", reason) },
+        )
+
+    suspend fun updateAdminPaymentGateway(
+        driver: String,
+        isEnabled: Boolean,
+        mode: String,
+        description: String? = null,
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PUT",
+            "/admin/payments/${pathSegment(driver)}",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("is_enabled", isEnabled)
+                put("mode", mode)
+                if (description != null) put("description", description)
+            },
+        )
+
+    // Portfolio CMS
+    suspend fun getAdminPortfolioCms(): ApiResult<PortfolioCmsResponseDto> =
+        execute("GET", "/admin/portfolio", PortfolioCmsResponseDto.serializer())
+
+    suspend fun updateAdminPortfolioProfile(profile: PortfolioProfileCmsDto): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PUT",
+            "/admin/portfolio/profile",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("name", profile.name)
+                put("short_name", profile.shortName.ifBlank { profile.name.take(20) })
+                put("role", profile.role)
+                put("tagline", profile.tagline)
+                put("location", profile.location)
+                put("years_of_experience", profile.yearsOfExperience.coerceIn(1, 60))
+                put("bio", profile.bio)
+                put("long_bio", profile.longBio.ifBlank { profile.bio })
+                put("work_preference", profile.workPreference.ifBlank { "Remote / Contract" })
+                put("timezone", profile.timezone.ifBlank { "UTC+6" })
+                put("response_sla", profile.responseSla.ifBlank { "Under 12 hours" })
+                put("availability_status", profile.availabilityStatus)
+                put("availability_text", profile.availabilityText)
+                profile.email?.takeIf { it.isNotBlank() }?.let { put("email", it) }
+                profile.githubUrl?.takeIf { it.isNotBlank() }?.let { put("github_url", it) }
+                profile.linkedinUrl?.takeIf { it.isNotBlank() }?.let { put("linkedin_url", it) }
+            },
+        )
+
+    suspend fun createAdminPortfolioProject(
+        name: String,
+        role: String,
+        metric: String,
+        scale: String,
+        summary: String,
+        outcome: String,
+        stack: List<String>,
+        liveUrl: String? = null,
+        repoUrl: String? = null,
+        isFeatured: Boolean = true,
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/portfolio/projects",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("name", name)
+                put("role", role)
+                put("metric", metric)
+                put("scale", scale)
+                put("summary", summary)
+                put("outcome", outcome)
+                put("stack", kotlinx.serialization.json.JsonArray(stack.map { JsonPrimitive(it) }))
+                if (!liveUrl.isNullOrBlank()) put("live_url", liveUrl)
+                if (!repoUrl.isNullOrBlank()) put("repo_url", repoUrl)
+                put("is_featured", isFeatured)
+                put("is_published", true)
+            },
+        )
+
+    suspend fun deleteAdminPortfolioProject(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/portfolio/projects/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun createAdminPortfolioHighlight(
+        kind: String,
+        title: String,
+        summary: String,
+        badge: String = "",
+        metric: String = "",
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/portfolio/highlights",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("kind", kind)
+                put("title", title)
+                if (summary.isNotBlank()) put("summary", summary)
+                if (badge.isNotBlank()) put("badge", badge)
+                if (metric.isNotBlank()) put("metric", metric)
+                put("is_published", true)
+            },
+        )
+
+    suspend fun deleteAdminPortfolioHighlight(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/portfolio/highlights/$id", SimpleMessageResponseDto.serializer())
+
+    // AI Brain Knowledge Base & Telegram Controls
+    suspend fun getAdminBrainOverview(): ApiResult<AiBrainOverviewDto> =
+        execute("GET", "/admin/automation/brain", AiBrainOverviewDto.serializer())
+
+    suspend fun createAdminBrainEntry(
+        category: String,
+        title: String,
+        content: String,
+        keywords: List<String>,
+        status: String = "approved",
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/automation/brain/entries",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("category", category)
+                put("title", title)
+                put("content", content)
+                if (keywords.isNotEmpty()) {
+                    put("trigger_keywords", kotlinx.serialization.json.JsonArray(keywords.map { JsonPrimitive(it) }))
+                }
+                put("status", status)
+            },
+        )
+
+    suspend fun updateAdminBrainEntryStatus(id: Int, status: String): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PUT",
+            "/admin/automation/brain/entries/$id",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject { put("status", status) },
+        )
+
+    suspend fun deleteAdminBrainEntry(id: Int): ApiResult<SimpleMessageResponseDto> =
+        execute("DELETE", "/admin/automation/brain/entries/$id", SimpleMessageResponseDto.serializer())
+
+    suspend fun syncAdminTelegram(): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/admin/automation/telegram/sync", SimpleMessageResponseDto.serializer())
+
+    suspend fun sendAdminTelegramTest(): ApiResult<SimpleMessageResponseDto> =
+        execute("POST", "/admin/automation/telegram/test", SimpleMessageResponseDto.serializer())
+
+    // Site Settings, Announcement Banner, Cache Flush, Diagnostics & Audit Logs
+    suspend fun getAdminSettings(): ApiResult<AdminSettingsResponseDto> =
+        execute("GET", "/admin/settings", AdminSettingsResponseDto.serializer())
+
+    suspend fun updateAdminSettings(settings: AdminSiteSettingsDto): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PUT",
+            "/admin/settings",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("brand_name", settings.brandName)
+                put("brand_mark", settings.brandMark)
+                put("availability_status", settings.availabilityStatus)
+                put("availability_text", settings.availabilityText)
+                put("work_preference", settings.workPreference.ifBlank { "Remote / Contract" })
+                put("timezone", settings.timezone.ifBlank { "UTC+6" })
+                put("response_sla", settings.responseSla.ifBlank { "Under 12 hours" })
+                put("cv_mode", settings.cvMode.ifBlank { "resume" })
+                settings.cvExternalUrl?.takeIf { it.isNotBlank() }?.let { put("cv_external_url", it) }
+                put("currency", settings.currency.ifBlank { "USD" })
+                put("tax_rate_bps", settings.taxRateBps.coerceIn(0, 5000))
+                put("business_name", settings.businessName.ifBlank { settings.brandName })
+                put("billing_email", settings.billingEmail.ifBlank { "hello@shamimstack.com" })
+                put("business_address", settings.businessAddress)
+                put("tax_id", settings.taxId)
+                put("invoice_footer", settings.invoiceFooter)
+            },
+        )
+
+    suspend fun updateAdminAnnouncement(
+        enabled: Boolean,
+        text: String,
+        ctaLabel: String,
+        ctaUrl: String,
+        tone: String,
+    ): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "PUT",
+            "/admin/settings/announcement",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("enabled", enabled)
+                put("text", text)
+                put("cta_label", ctaLabel)
+                put("cta_url", ctaUrl)
+                put("tone", tone)
+            },
+        )
+
+    suspend fun flushAdminCache(): ApiResult<SimpleMessageResponseDto> =
+        execute(
+            "POST",
+            "/admin/cache/flush",
+            SimpleMessageResponseDto.serializer(),
+            buildJsonObject {
+                put("content_cache", true)
+                put("og_cache", true)
+            },
+        )
+
+    suspend fun getAdminDiagnostics(): ApiResult<SystemDiagnosticsResponseDto> =
+        execute("GET", "/admin/system/diagnostics", SystemDiagnosticsResponseDto.serializer())
+
+    suspend fun getAdminAuditLogs(): ApiResult<AuditLogsResponseDto> =
+        execute("GET", "/admin/audit-logs", AuditLogsResponseDto.serializer())
 }
