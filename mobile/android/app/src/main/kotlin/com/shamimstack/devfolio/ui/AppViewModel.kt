@@ -7,6 +7,7 @@ import com.shamimstack.devfolio.BuildConfig
 import com.shamimstack.devfolio.core.model.*
 import com.shamimstack.devfolio.core.network.ApiResult
 import com.shamimstack.devfolio.core.network.DevFolioClient
+import com.shamimstack.devfolio.core.security.AssistantCustomerInfo
 import com.shamimstack.devfolio.core.security.TokenVault
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -17,9 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class AppTab(val label: String) {
-    Portfolio("Portfolio"),
+    Portfolio("Home"),
     Marketplace("Store"),
-    AiBrain("AI Brain"),
+    AiBrain("AI Chat"),
     Blog("Writing"),
     Workspace("Account"),
 }
@@ -29,7 +30,7 @@ data class DevFolioUiState(
     val darkTheme: Boolean = true,
     val themePreset: String = "autonomous-emerald",
     val apiBaseUrl: String = BuildConfig.API_BASE_URL,
-    val serverVersion: String = "4.0.0",
+    val serverVersion: String = "4.1.0",
     val aiReady: Boolean = false,
     val telegramReady: Boolean = false,
     val enabledGatewaysCount: Int = 0,
@@ -69,8 +70,12 @@ data class DevFolioUiState(
     val aiMessages: List<AiMessageDto> = emptyList(),
     val aiSuggestions: List<String> = emptyList(),
     val aiCsatSubmitted: Boolean = false,
+    val aiCustomerInfo: AssistantCustomerInfo = AssistantCustomerInfo(),
+    val aiEditingCustomerInfo: Boolean = false,
 
     // Workspace — Shared Client, Seller Studio & Admin Governance
+    val workspaceSection: String = "",
+    val authRegisterMode: Boolean = false,
     val authBusy: Boolean = false,
     val authError: String? = null,
     val personalMetrics: PersonalMetricsDto? = null,
@@ -104,7 +109,9 @@ class AppViewModel(
     private val _state = MutableStateFlow(
         DevFolioUiState(
             darkTheme = vault.getDarkThemePreference() ?: true,
+            themePreset = vault.getThemePresetPreference() ?: "autonomous-emerald",
             apiBaseUrl = vault.getApiBaseUrl(),
+            aiCustomerInfo = vault.getAssistantCustomerInfo(),
         ),
     )
     val state: StateFlow<DevFolioUiState> = _state.asStateFlow()
@@ -115,11 +122,23 @@ class AppViewModel(
     }
 
     fun selectTab(tab: AppTab) {
+        val prevTab = _state.value.activeTab
         _state.update { it.copy(activeTab = tab) }
+        if (prevTab == AppTab.AiBrain && tab != AppTab.AiBrain) {
+            notifyAssistantPresence("left")
+        }
         when (tab) {
             AppTab.Marketplace -> if (_state.value.products.isEmpty()) loadProducts()
             AppTab.Blog -> if (_state.value.posts.isEmpty()) loadPosts()
-            AppTab.AiBrain -> if (_state.value.aiConversation == null) bootAssistant()
+            AppTab.AiBrain -> {
+                val conv = _state.value.aiConversation
+                val signedIn = _state.value.user != null
+                if (conv == null || (signedIn && !conv.isAuthenticatedMember)) {
+                    restoreAssistantSessionIfAny()
+                } else {
+                    notifyAssistantPresence("online")
+                }
+            }
             AppTab.Workspace -> if (_state.value.user != null) loadWorkspaceData()
             AppTab.Portfolio -> if (_state.value.portfolio == null) loadPortfolio()
         }
@@ -131,6 +150,63 @@ class AppViewModel(
         _state.update { it.copy(darkTheme = next) }
     }
 
+    fun setDarkTheme(isDark: Boolean) {
+        vault.setDarkThemePreference(isDark)
+        _state.update { it.copy(darkTheme = isDark) }
+    }
+
+    fun selectThemePreset(presetId: String) {
+        vault.setThemePresetPreference(presetId)
+        _state.update { it.copy(themePreset = presetId) }
+    }
+
+    fun openWorkspaceSection(sectionKey: String) {
+        _state.update {
+            it.copy(
+                activeTab = AppTab.Workspace,
+                workspaceSection = sectionKey,
+            )
+        }
+        if (_state.value.user != null) {
+            loadWorkspaceData()
+        }
+    }
+
+    fun openAuthScreen(registerMode: Boolean) {
+        _state.update {
+            it.copy(
+                activeTab = AppTab.Workspace,
+                authRegisterMode = registerMode,
+                authError = null,
+            )
+        }
+    }
+
+    fun setAuthRegisterMode(registerMode: Boolean) {
+        _state.update { it.copy(authRegisterMode = registerMode, authError = null) }
+    }
+
+    fun defaultSectionFor(user: AuthUserDto?): String = when {
+        user == null -> ""
+        user.isAdmin -> "overview_mgmt"
+        user.isSeller -> "overview_creator"
+        else -> "overview_personal"
+    }
+
+    fun resolvedWorkspaceSection(): String {
+        val user = _state.value.user ?: return ""
+        val current = _state.value.workspaceSection
+        val allowed = when {
+            user.isAdmin -> setOf(
+                "overview_mgmt", "pkg_queue", "members", "reviews",
+                "inquiries", "inbox", "gateways", "all_orders", "profile",
+            )
+            user.isSeller -> setOf("overview_creator", "my_packages", "my_posts", "orders", "profile")
+            else -> setOf("overview_personal", "orders", "my_posts", "profile")
+        }
+        return if (current in allowed) current else defaultSectionFor(user)
+    }
+
     fun updateApiBaseUrl(url: String) {
         if (!vault.setApiBaseUrl(url)) {
             showToast("Invalid server URL. Use https:// (or local 127.0.0.1 / 10.0.2.2 / LAN IP in debug).")
@@ -139,6 +215,10 @@ class AppViewModel(
         _state.update { it.copy(apiBaseUrl = vault.getApiBaseUrl()) }
         showToast("Connected endpoint: ${vault.getApiBaseUrl()}")
         refreshAll()
+    }
+
+    fun clearAuthError() {
+        _state.update { it.copy(authError = null) }
     }
 
     fun clearToast() {
@@ -190,7 +270,7 @@ class AppViewModel(
             when (val resolved = cfg) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
-                        themePreset = resolved.data.theme.preset,
+                        themePreset = vault.getThemePresetPreference() ?: resolved.data.theme.preset,
                         serverVersion = resolved.data.app.serverVersion,
                         aiReady = resolved.data.features.aiReady,
                         telegramReady = resolved.data.features.telegramReady,
@@ -323,11 +403,24 @@ class AppViewModel(
         type: String,
         subject: String,
         message: String,
+        hiringRole: String? = null,
+        engagementModel: String? = null,
         onSuccess: () -> Unit,
     ) {
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
-            when (val res = client.submitInquiry(name, email, company, type, subject, message)) {
+            when (
+                val res = client.submitInquiry(
+                    name = name,
+                    email = email,
+                    company = company,
+                    type = type,
+                    subject = subject,
+                    message = message,
+                    hiringRole = hiringRole,
+                    engagementModel = engagementModel,
+                )
+            ) {
                 is ApiResult.Success -> {
                     _state.update { it.copy(busyAction = false) }
                     showToast(res.data.message.ifBlank { "Inquiry logged! Shamim will respond shortly." })
@@ -480,41 +573,51 @@ class AppViewModel(
 
     // --- Self-Learning AI Brain, Document Upload & Telegram Handoff ---
 
-    fun bootAssistant(forceNew: Boolean = false, locale: String = _state.value.aiLocale) {
+    fun notifyAssistantPresence(presenceState: String) {
+        val publicId = vault.getAssistantPublicId() ?: return
+        val token = vault.getAssistantToken() ?: return
+        if (_state.value.aiConversation == null) return
         viewModelScope.launch {
-            _state.update { it.copy(aiLoading = true, aiError = null, aiLocale = locale) }
-            if (!forceNew) {
-                val savedId = vault.getAssistantPublicId()
-                val savedTok = vault.getAssistantToken()
-                if (savedId != null && savedTok != null) {
-                    when (val existing = client.getAssistantConversation(savedId, savedTok)) {
-                        is ApiResult.Success -> {
-                            _state.update {
-                                it.copy(
-                                    aiLoading = false,
-                                    aiError = null,
-                                    aiConversation = existing.data.conversation,
-                                    aiMessages = existing.data.messages,
-                                )
-                            }
-                            return@launch
-                        }
-                        is ApiResult.Failure -> vault.setAssistantSession(null, null)
-                    }
+            when (val res = client.updateAssistantPresence(publicId, token, presenceState)) {
+                is ApiResult.Success -> _state.update { st ->
+                    st.copy(
+                        aiConversation = st.aiConversation?.copy(
+                            visitorIsOnline = res.data.visitorIsOnline,
+                            visitorLastSeenAt = res.data.visitorLastSeenAt,
+                        ),
+                    )
                 }
+                is ApiResult.Failure -> Unit
             }
+        }
+    }
 
-            when (val created = client.createAssistantConversation(locale = locale)) {
+    fun autoStartAuthenticatedMemberChat(locale: String = _state.value.aiLocale) {
+        val signedInUser = _state.value.user ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(aiLoading = true, aiError = null, aiLocale = locale, aiEditingCustomerInfo = false) }
+            when (
+                val created = client.createAssistantConversation(
+                    locale = locale,
+                    mode = "general",
+                    visitorName = signedInUser.name,
+                    visitorEmail = signedInUser.email,
+                    projectType = "general",
+                    requireCustomerInfo = false,
+                )
+            ) {
                 is ApiResult.Success -> {
-                    vault.setAssistantSession(created.data.conversation.publicId, created.data.sessionToken)
+                    val conv = created.data.conversation
+                    vault.setAssistantSession(conv.publicId, created.data.sessionToken)
                     _state.update {
                         it.copy(
                             aiLoading = false,
                             aiError = null,
-                            aiConversation = created.data.conversation,
+                            aiConversation = conv,
                             aiMessages = created.data.messages,
                             aiSuggestions = emptyList(),
                             aiCsatSubmitted = false,
+                            aiEditingCustomerInfo = false,
                         )
                     }
                 }
@@ -526,33 +629,269 @@ class AppViewModel(
         }
     }
 
-    fun sendAssistantMessage(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty() || _state.value.aiSending) return
+    fun restoreAssistantSessionIfAny() {
+        val signedInUser = _state.value.user
+        val savedId = vault.getAssistantPublicId()
+        val savedTok = vault.getAssistantToken()
+        if (savedId == null || savedTok == null) {
+            if (signedInUser != null) {
+                autoStartAuthenticatedMemberChat()
+            } else {
+                _state.update { it.copy(aiLoading = false, aiError = null) }
+            }
+            return
+        }
         viewModelScope.launch {
-            _state.update { it.copy(aiSending = true) }
-            var publicId = vault.getAssistantPublicId()
-            var token = vault.getAssistantToken()
-            if (publicId == null || token == null) {
-                when (val created = client.createAssistantConversation(locale = _state.value.aiLocale)) {
-                    is ApiResult.Success -> {
-                        publicId = created.data.conversation.publicId
-                        token = created.data.sessionToken
-                        vault.setAssistantSession(publicId, token)
-                        _state.update {
-                            it.copy(
-                                aiConversation = created.data.conversation,
-                                aiMessages = created.data.messages,
-                            )
-                        }
-                    }
-                    is ApiResult.Failure -> {
-                        _state.update { it.copy(aiSending = false) }
-                        showToast(created.message)
+            _state.update { it.copy(aiLoading = true, aiError = null) }
+            when (val existing = client.getAssistantConversation(savedId, savedTok)) {
+                is ApiResult.Success -> {
+                    val conv = existing.data.conversation
+                    // If the user is now signed in but the cached session belonged to a guest or another account,
+                    // start a fresh verified member session so they never hit the guest form.
+                    if (signedInUser != null && (!conv.isAuthenticatedMember || (conv.userId != null && conv.userId != signedInUser.id))) {
+                        vault.setAssistantSession(null, null)
+                        autoStartAuthenticatedMemberChat()
                         return@launch
+                    }
+                    val mergedInfo = AssistantCustomerInfo(
+                        name = conv.visitorName?.takeIf { it.isNotBlank() } ?: _state.value.aiCustomerInfo.name,
+                        email = conv.visitorEmail?.takeIf { it.isNotBlank() } ?: _state.value.aiCustomerInfo.email,
+                        phone = conv.clientPhone?.takeIf { it.isNotBlank() } ?: _state.value.aiCustomerInfo.phone,
+                        company = conv.visitorCompany?.takeIf { it.isNotBlank() } ?: _state.value.aiCustomerInfo.company,
+                        topic = conv.projectType?.takeIf { it.isNotBlank() } ?: _state.value.aiCustomerInfo.topic,
+                    )
+                    _state.update {
+                        it.copy(
+                            aiLoading = false,
+                            aiError = null,
+                            aiLocale = conv.locale.ifBlank { it.aiLocale },
+                            aiConversation = conv,
+                            aiMessages = existing.data.messages,
+                            aiCustomerInfo = mergedInfo,
+                        )
+                    }
+                    notifyAssistantPresence("online")
+                }
+                is ApiResult.Failure -> {
+                    vault.setAssistantSession(null, null)
+                    _state.update { it.copy(aiLoading = false, aiConversation = null, aiMessages = emptyList()) }
+                    if (signedInUser != null) {
+                        autoStartAuthenticatedMemberChat()
                     }
                 }
             }
+        }
+    }
+
+    fun setAiLocale(locale: String) {
+        _state.update { it.copy(aiLocale = locale) }
+        val conv = _state.value.aiConversation ?: return
+        val savedId = vault.getAssistantPublicId() ?: return
+        val savedTok = vault.getAssistantToken() ?: return
+        if (_state.value.user != null && _state.value.aiMessages.size <= 1) {
+            autoStartAuthenticatedMemberChat(locale = locale)
+            return
+        }
+        if (!conv.customerInfoCompleted && !conv.isAuthenticatedMember) return
+        val info = _state.value.aiCustomerInfo
+        if (_state.value.aiMessages.size <= 1) {
+            startOrUpdateAssistantWithCustomerInfo(
+                name = conv.visitorName ?: info.name,
+                email = conv.visitorEmail ?: info.email,
+                phone = conv.clientPhone ?: info.phone,
+                company = conv.visitorCompany ?: info.company,
+                topic = conv.projectType ?: info.topic,
+                locale = locale,
+                forceNewThread = true,
+            )
+        } else {
+            viewModelScope.launch {
+                client.updateAssistantCustomerInfo(
+                    publicId = savedId,
+                    token = savedTok,
+                    visitorName = conv.visitorName ?: info.name,
+                    visitorEmail = conv.visitorEmail ?: info.email,
+                    visitorCompany = conv.visitorCompany ?: info.company,
+                    clientPhone = conv.clientPhone ?: info.phone,
+                    projectType = conv.projectType ?: info.topic,
+                    locale = locale,
+                )
+            }
+        }
+    }
+
+    fun setAiEditingCustomerInfo(editing: Boolean) {
+        _state.update { it.copy(aiEditingCustomerInfo = editing, aiError = null) }
+    }
+
+    fun resetAssistantThread() {
+        notifyAssistantPresence("left")
+        vault.setAssistantSession(null, null)
+        _state.update {
+            it.copy(
+                aiLoading = false,
+                aiError = null,
+                aiConversation = null,
+                aiMessages = emptyList(),
+                aiSuggestions = emptyList(),
+                aiCsatSubmitted = false,
+                aiEditingCustomerInfo = false,
+            )
+        }
+        if (_state.value.user != null) {
+            autoStartAuthenticatedMemberChat()
+        }
+    }
+
+    fun startOrUpdateAssistantWithCustomerInfo(
+        name: String,
+        email: String,
+        phone: String,
+        company: String,
+        topic: String,
+        locale: String = _state.value.aiLocale,
+        forceNewThread: Boolean = false,
+    ) {
+        val cleanName = name.trim()
+        val cleanEmail = email.trim()
+        val cleanPhone = phone.trim()
+        val cleanCompany = company.trim()
+        val cleanTopic = topic.trim().ifBlank { "consulting" }
+
+        if (cleanName.length < 2 || !cleanEmail.contains("@")) {
+            val msg = if (locale == "bn") {
+                "চ্যাট শুরু করতে অনুগ্রহ করে আপনার নাম ও সঠিক ইমেইল দিন।"
+            } else {
+                "Please enter your full name and a valid email address."
+            }
+            _state.update { it.copy(aiError = msg) }
+            showToast(msg)
+            return
+        }
+
+        val savedInfo = AssistantCustomerInfo(
+            name = cleanName,
+            email = cleanEmail,
+            phone = cleanPhone,
+            company = cleanCompany,
+            topic = cleanTopic,
+        )
+        vault.setAssistantCustomerInfo(savedInfo)
+
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    aiLoading = true,
+                    aiError = null,
+                    aiLocale = locale,
+                    aiCustomerInfo = savedInfo,
+                )
+            }
+
+            val existingConv = _state.value.aiConversation
+            val existingId = vault.getAssistantPublicId()
+            val existingTok = vault.getAssistantToken()
+
+            if (!forceNewThread && existingConv != null && existingId != null && existingTok != null) {
+                when (
+                    val updated = client.updateAssistantCustomerInfo(
+                        publicId = existingId,
+                        token = existingTok,
+                        visitorName = cleanName,
+                        visitorEmail = cleanEmail,
+                        visitorCompany = cleanCompany,
+                        clientPhone = cleanPhone,
+                        projectType = cleanTopic,
+                        locale = locale,
+                    )
+                ) {
+                    is ApiResult.Success -> {
+                        _state.update {
+                            it.copy(
+                                aiLoading = false,
+                                aiError = null,
+                                aiConversation = updated.data.conversation,
+                                aiEditingCustomerInfo = false,
+                            )
+                        }
+                        showToast(if (locale == "bn") "আপনার তথ্য আপডেট হয়েছে!" else "Your details have been updated.")
+                    }
+                    is ApiResult.Failure -> {
+                        _state.update { it.copy(aiLoading = false, aiError = updated.message) }
+                        showToast(updated.message)
+                    }
+                }
+                return@launch
+            }
+
+            val mappedMode = when (cleanTopic) {
+                "consulting" -> "discovery"
+                "support" -> "support"
+                "hiring" -> "hiring"
+                else -> "general"
+            }
+
+            when (
+                val created = client.createAssistantConversation(
+                    locale = locale,
+                    mode = mappedMode,
+                    visitorName = cleanName,
+                    visitorEmail = cleanEmail,
+                    visitorCompany = cleanCompany.ifBlank { null },
+                    clientPhone = cleanPhone.ifBlank { null },
+                    projectType = cleanTopic,
+                    requireCustomerInfo = true,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    vault.setAssistantSession(created.data.conversation.publicId, created.data.sessionToken)
+                    _state.update {
+                        it.copy(
+                            aiLoading = false,
+                            aiError = null,
+                            aiConversation = created.data.conversation,
+                            aiMessages = created.data.messages,
+                            aiSuggestions = emptyList(),
+                            aiCsatSubmitted = false,
+                            aiEditingCustomerInfo = false,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(aiLoading = false, aiError = created.message) }
+                    showToast(created.message)
+                }
+            }
+        }
+    }
+
+    fun bootAssistant(forceNew: Boolean = false, locale: String = _state.value.aiLocale) {
+        if (forceNew) {
+            _state.update { it.copy(aiLocale = locale) }
+            resetAssistantThread()
+        } else {
+            restoreAssistantSessionIfAny()
+        }
+    }
+
+    fun sendAssistantMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _state.value.aiSending) return
+        val publicId = vault.getAssistantPublicId()
+        val token = vault.getAssistantToken()
+        val conv = _state.value.aiConversation
+        if (publicId == null || token == null || conv == null || (!conv.customerInfoCompleted && !conv.isAuthenticatedMember)) {
+            showToast(
+                if (_state.value.aiLocale == "bn") {
+                    "প্রথমে আপনার নাম ও ইমেইল দিয়ে চ্যাট শুরু করুন।"
+                } else {
+                    "Please enter your name & email first to start chatting."
+                },
+            )
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(aiSending = true) }
 
             when (val res = client.sendAssistantMessage(publicId, token, clean)) {
                 is ApiResult.Success -> {
@@ -659,14 +998,15 @@ class AppViewModel(
         val publicId = vault.getAssistantPublicId() ?: return
         val token = vault.getAssistantToken() ?: return
         viewModelScope.launch {
+            val conv = _state.value.aiConversation
             val cleanComment = comment.trim().ifBlank { "Rated $rating/5 via native Android AI Brain support." }
             val bodyText = if (cleanComment.length >= 15) cleanComment else "$cleanComment (Android App CSAT)"
             when (
                 val res = client.submitReview(
-                    reviewerName = name.trim().ifBlank { _state.value.user?.name ?: "Android Client" },
-                    reviewerEmail = _state.value.user?.email,
+                    reviewerName = name.trim().ifBlank { conv?.visitorName ?: _state.value.user?.name ?: "Android Client" },
+                    reviewerEmail = conv?.visitorEmail ?: _state.value.user?.email,
                     reviewerRole = null,
-                    reviewerCompany = null,
+                    reviewerCompany = conv?.visitorCompany,
                     serviceCategory = "support",
                     projectTitle = "AI Brain & Telegram Support (Android)",
                     rating = rating,
@@ -724,8 +1064,22 @@ class AppViewModel(
             when (val res = client.login(email.trim(), password, deviceName)) {
                 is ApiResult.Success -> {
                     res.data.token?.let { vault.setAuthToken(it) }
-                    _state.update { it.copy(authBusy = false, user = res.data.user, authError = null) }
-                    showToast("Signed in as ${res.data.user?.name ?: email}")
+                    val signedInUser = res.data.user
+                    if (_state.value.aiConversation?.isAuthenticatedMember != true) {
+                        vault.setAssistantSession(null, null)
+                    }
+                    _state.update {
+                        it.copy(
+                            authBusy = false,
+                            user = signedInUser,
+                            authError = null,
+                            workspaceSection = defaultSectionFor(signedInUser),
+                            aiConversation = if (it.aiConversation?.isAuthenticatedMember == true) it.aiConversation else null,
+                            aiMessages = if (it.aiConversation?.isAuthenticatedMember == true) it.aiMessages else emptyList(),
+                            aiEditingCustomerInfo = false,
+                        )
+                    }
+                    showToast("Signed in as ${signedInUser?.name ?: email}")
                     client.registerMobileDevice(deviceName, BuildConfig.VERSION_NAME)
                     loadWorkspaceData()
                 }
@@ -741,9 +1095,21 @@ class AppViewModel(
             when (val res = client.register(name.trim(), email.trim(), password, accountType, deviceName)) {
                 is ApiResult.Success -> {
                     res.data.token?.let { vault.setAuthToken(it) }
-                    _state.update { it.copy(authBusy = false, user = res.data.user, authError = null) }
-                    val roleTitle = res.data.user?.displayRoleLabel ?: "Client"
-                    showToast("$roleTitle account created! Welcome, ${res.data.user?.name ?: name}.")
+                    val createdUser = res.data.user
+                    vault.setAssistantSession(null, null)
+                    _state.update {
+                        it.copy(
+                            authBusy = false,
+                            user = createdUser,
+                            authError = null,
+                            authRegisterMode = false,
+                            workspaceSection = defaultSectionFor(createdUser),
+                            aiConversation = null,
+                            aiMessages = emptyList(),
+                            aiEditingCustomerInfo = false,
+                        )
+                    }
+                    showToast("Welcome, ${createdUser?.name ?: name}!")
                     client.registerMobileDevice(deviceName, BuildConfig.VERSION_NAME)
                     loadWorkspaceData()
                 }
@@ -754,11 +1120,27 @@ class AppViewModel(
 
     fun signOut() {
         viewModelScope.launch {
+            val savedId = vault.getAssistantPublicId()
+            val savedTok = vault.getAssistantToken()
+            if (savedId != null && savedTok != null && _state.value.aiConversation?.isAuthenticatedMember == true) {
+                client.updateAssistantPresence(savedId, savedTok, "left")
+            }
             client.logout()
             vault.clearAuth()
+            vault.setAssistantSession(null, null)
             _state.update {
                 it.copy(
                     user = null,
+                    workspaceSection = "",
+                    authRegisterMode = false,
+                    authError = null,
+                    aiConversation = null,
+                    aiMessages = emptyList(),
+                    aiSuggestions = emptyList(),
+                    aiEditingCustomerInfo = false,
+                    activeProductDetail = null,
+                    activeOrderDetail = null,
+                    checkoutRedirectUrl = null,
                     personalMetrics = null,
                     buyerOrders = emptyList(),
                     myPosts = emptyList(),
@@ -778,7 +1160,7 @@ class AppViewModel(
                     adminGateways = emptyList(),
                 )
             }
-            showToast("Signed out securely.")
+            showToast("Signed out.")
         }
     }
 
@@ -797,7 +1179,12 @@ class AppViewModel(
                                 workspaceMetrics = ov.data.platform?.metrics,
                             )
                         }
-                        is ApiResult.Failure -> Unit
+                        is ApiResult.Failure -> {
+                            if (ov.statusCode == 401 || ov.statusCode == 403) {
+                                vault.clearAuth()
+                                _state.update { it.copy(user = null, authError = ov.message) }
+                            }
+                        }
                     }
                 }
                 launch {
@@ -808,7 +1195,7 @@ class AppViewModel(
                 }
                 launch {
                     when (val devRes = client.getMobileDevices()) {
-                        is ApiResult.Success -> _state.update { it.copy(myDevices = devRes.data.data) }
+                        is ApiResult.Success -> _state.update { it.copy(myDevices = devRes.data.devices) }
                         is ApiResult.Failure -> Unit
                     }
                 }

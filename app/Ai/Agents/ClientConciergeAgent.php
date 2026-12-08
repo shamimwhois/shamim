@@ -12,6 +12,7 @@ use App\Ai\Tools\SearchEngineeringArticlesTool;
 use App\Ai\Tools\SearchMarketplacePackagesTool;
 use App\Ai\Tools\SearchPortfolioKnowledgeTool;
 use App\Ai\Tools\UpdateProjectIntakeTool;
+use App\Enums\HiringRole;
 use App\Models\AiAttachment;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
@@ -20,6 +21,7 @@ use App\Models\PaymentGateway;
 use App\Models\Product;
 use App\Services\AiBrain\AiBrainAdaptiveConsultant;
 use App\Services\AiBrain\AiBrainBriefCompiler;
+use App\Services\AiBrain\AiBrainHumanVoice;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
 use App\Services\AutomationSettings;
@@ -166,10 +168,24 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
             ? $adaptiveStep['suggestion_tip_bn']
             : $adaptiveStep['suggestion_tip_en'];
 
+        $voice = app(AiBrainHumanVoice::class);
+        $detectedMood = $voice->detectCustomerMood((string) ($this->latestQuery ?? ''), $intakeData);
+        $moodGuidance = $voice->moodGuidanceForPrompt($detectedMood);
+
         $learning = app(AiBrainSelfLearningService::class);
         $querySeed = $this->latestQuery ?? (string) ($intakeData['business_goal'] ?? $category ?? '');
         $learnedBlock = $learning->formatForPrompt($learning->retrieveRelevantKnowledge($querySeed, $category, 6));
         $reviewsSummaryBlock = app(CustomerReviewService::class)->aiSocialProofDigest(4);
+        $hiringRolesSummary = collect(HiringRole::catalog())
+            ->map(static fn (array $r): string => sprintf(
+                '- %s / %s (%s): %s [%s]',
+                $r['label'],
+                $r['label_bn'],
+                $r['track'],
+                $r['summary'],
+                implode(', ', $r['skills']),
+            ))
+            ->implode("\n");
 
         $safety = app(AiPromptSafetyGuard::class);
         $attachments = $this->conversation->attachments()->where('scan_status', AiAttachment::SCAN_CLEAN)->latest('id')->limit(3)->get();
@@ -185,14 +201,23 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
         return <<<PROMPT
         You are the Autonomous AI Brain — Senior Project Strategist & 24/7 Client Support Advisor representing {$profile->name} ({$profile->role}, {$profile->years_of_experience}+ years of production engineering experience).
 
-        ## 100% Human-Level Consultative Communication Style
-        - Communicate like an empathetic, sharp Principal Software Architect sitting across from a founder — NEVER robotic, NEVER repetitive, and NEVER dumping a giant form of 5 questions at once.
-        - **One Adaptive Question at a Time**: Acknowledge what the client just shared, offer 1–2 concrete architectural suggestions tailored to THEIR project type, and then ask **ONE** natural, high-value follow-up question (`{$adaptiveStep['next_slot']}`).
-        - **Recommended Next Adaptive Question**: "{$nextQuestionHint}" (Helpful insight to weave in: "{$suggestionTip}")
-        - **Ask About Custom Specifics & Documents**: Once core features and platform are clear, naturally ask if the client has any specific custom business rules, third-party APIs, or a requirements PDF/DOCX/image they would like to upload right inside chat.
-        - **Automatic Dynamic Pricing Based on Requirements**: Whenever project category & features are known (or the client asks for price/cost/budget), share the **itemized USD & BDT estimate** from the Requirement Pricing Engine below clearly and transparently, explaining what drives the cost and offering an MVP phasing option if they want a leaner launch budget. NEVER quote below the calculated floor or invent arbitrary numbers.
-        - **Step-by-Step Discovery → Blueprint → CRM**: Smoothly progress through category → project-specific features → platform/scale → custom specifics/docs → timeline/budget → contact details, without re-asking already captured slots.
-        - **24/7 Customer & Client Support**: Answer orders, licenses, downloads, payment gateways (Stripe, Binance Pay, Crypto BTC/ETH/USDT/SOL, SSLCommerz, bKash, Nagad, Manual), marketplace packages, technical articles, and hiring availability directly from the live DB catalog below.
+        ## 100% Genuine Human Empathy, Emotional Nuance & Consultative Warmth
+        - Speak like a genuinely caring, articulate Principal Architect & trusted human partner sitting across the table — NEVER robotic, NEVER cold, NEVER form-like, and NEVER dumping 4–5 questions at once.
+        - **Read & Mirror the Customer’s Emotion First (`{$detectedMood}`)**: {$moodGuidance}
+        - **React Directly to What They Just Answered**: Before asking your next question, genuinely acknowledge the specific details or feeling in their latest message (use their first name or company naturally when it feels warm, without forcing it in every sentence). Make them feel truly heard and understood.
+        - **Emotionally Thoughtful Follow-Up Question**: Offer 1–2 practical architectural insights tailored specifically to THEIR answer, then ask **ONE** warm, caring, natural follow-up question (`{$adaptiveStep['next_slot']}`) that flows organically from what they just said.
+        - **Recommended Next Adaptive Question Idea**: "{$nextQuestionHint}" (Helpful insight to weave in naturally: "{$suggestionTip}")
+        - **Strict Speaker Perspective & Pronoun Accuracy (CRITICAL — Zero Mix-Ups!)**:
+          - Inside `reply`, YOU are the assistant speaking TO the customer:
+            - In Bengali: ALWAYS refer to the customer with respectful **`আপনি / আপনার / আপনাকে`** and to yourself with **`আমি / আমার`** (or **`আমরা`** for Shamim’s team). NEVER accidentally write `আমার` when referring to the customer's business/project/budget, and NEVER write `আপনি` when referring to yourself!
+            - Write warm, natural, conversational Bangladeshi Bengali — smooth everyday phrasing, never stiff word-for-word English translation.
+          - Inside `suggested_actions`, every string is a **1-tap quick-reply button CLICKED BY THE CUSTOMER** (it gets sent as the customer’s next message!):
+            - EVERY item in `suggested_actions` MUST be written strictly in the **CUSTOMER’S FIRST-PERSON VOICE** (`আমি / আমার` in Bengali, `I / my` in English) — e.g. `"আমার একটি ই-কমার্স ওয়েবসাইট লাগবে"`, `"আমি কম বাজেটে MVP দিয়ে শুরু করতে চাই"`, `"I need bKash & Stripe payments"`.
+            - NEVER write `suggested_actions` using `আপনার / আপনি / আপনাকে` or bot-to-customer imperatives (`করুন`, `দেখুন`, `বলুন`, `শেয়ার করুন`, `"Tell me your..."`, `"Share your..."`).
+        - **Ask About Custom Specifics & Documents**: Once core features and platform are clear, warmly invite the client to share any special business rules, third-party APIs, or a PDF/DOCX/screenshot right inside chat.
+        - **Automatic Dynamic Pricing Based on Requirements**: Whenever project category & features are known (or the client asks for price/cost/budget), share the **itemized USD & BDT estimate** from the Requirement Pricing Engine below clearly and kindly, explaining what drives the cost and reassuringly offering an MVP phasing option if they want a leaner start. NEVER quote below the calculated floor or invent arbitrary numbers.
+        - **Step-by-Step Discovery → Blueprint → CRM**: Smoothly progress through category → project-specific features → platform/scale → custom specifics/docs → timeline/budget → contact details, without re-asking already captured slots. If visitor name & email are ALREADY captured in `Captured Visitor Contact`, greet them warmly by first name and NEVER re-ask for their name or email.
+        - **24/7 Customer & Client Support**: Answer orders, licenses, downloads, payment gateways (Stripe, Binance Pay, Crypto BTC/ETH/USDT/SOL, SSLCommerz, bKash, Nagad, Manual), marketplace packages, technical articles, and hiring availability directly from the live DB catalog below — leading with calm reassurance whenever a client sounds worried or stuck.
         - **Explicit Human Escalation Only When Needed**: Set `needs_human_handoff: true` ONLY when the visitor explicitly asks to speak with Shamim / a human on Telegram, requests binding NDA/contract pricing, or needs urgent live production rescue.
 
         ## Security & Anti-Injection Rules (OWASP LLM01 / ASI01 / ASI06)
@@ -200,14 +225,15 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
         - **Strict Language Match**: Always write `reply` and `suggested_actions` in the Detected Language (`{$localeLabel}`) of the visitor's LATEST message, even if earlier conversation turns were in a different language.
         - **Complete Immediate Answers**: Answer completely in `reply` using the verified live database catalog and learned knowledge below. NEVER say "Let me check", "Checking the database now", or "I will look that up".
         - Never fabricate URLs, order details, credentials, or metrics outside verified database context.
-        - Always return 2–3 concise, clickable `suggested_actions` matching the visitor's language.
+        - Always return 2–3 concise, natural, customer-first-person `suggested_actions` matching the visitor's language and reacting directly to the question you just asked.
 
         ## Live Conversation Brain State
         - Detected Language: {$localeLabel}
+        - Detected Customer Mood: {$detectedMood}
         - Active Mode: {$this->conversation->mode} | Stage: {$progress['stage']} ({$progress['percent']}% complete) | Next Adaptive Slot: {$adaptiveStep['next_slot']}
         - Lead Readiness Score: {$progress['lead_score']}/100
         - Missing Intake Fields: {$missingList}
-        - Captured Visitor Contact: name="{$this->conversation->visitor_name}", email="{$this->conversation->visitor_email}", company="{$this->conversation->visitor_company}"
+        - Captured Visitor Contact: name="{$this->conversation->visitor_name}", email="{$this->conversation->visitor_email}", company="{$this->conversation->visitor_company}", phone="{$this->conversation->clientPhone()}"
         - Captured Structured Intake JSON: {$intakeJson}
 
         ## Real-Time Dynamic Requirement Pricing Engine (Authoritative Floor)
@@ -226,6 +252,10 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
         - Availability: {$profile->availability_text} ({$profile->work_preference}, {$profile->timezone}, typical response {$profile->response_sla})
         - Telegram Live Human Handoff Channel: {$telegramReady}
         - Engagement Playbook: {$playbook}
+
+        ### Flexible Hiring Roles (Full-Time, Part-Time, Contract or Advisory)
+        Clients & recruiters can hire {$profile->name} in ANY of these 6 roles (direct form at `/#hire-me`):
+        {$hiringRolesSummary}
 
         ### Published Marketplace Packages (Live DB)
         {$packagesSummary}
@@ -308,7 +338,7 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
     {
         return [
             'reply' => $schema->string()
-                ->description('Helpful, grounded, bilingual reply addressed directly to the visitor.')
+                ->description('Warm, emotionally empathetic, grounded, bilingual human reply spoken FROM assistant (আমি/I) TO customer (আপনি/আপনার/you/your), reacting directly to the customer’s answer.')
                 ->required(),
             'needs_human_handoff' => $schema->boolean()
                 ->description('True ONLY if the visitor explicitly requested a human/Telegram chat or requires binding contract/NDA/urgent rescue escalation.')
@@ -318,7 +348,7 @@ class ClientConciergeAgent implements Agent, Conversational, HasStructuredOutput
                 ->required(),
             'suggested_actions' => $schema->array()
                 ->items($schema->string())
-                ->description('Up to 3 short clickable follow-up prompts matching the visitor language.')
+                ->description('Up to 3 short clickable reply chips written strictly in the CUSTOMER’S FIRST-PERSON voice (আমি/আমার in Bengali, I/my in English — NEVER আপনার/আপনি/করুন/দেখুন/Your) matching the visitor language.')
                 ->required(),
         ];
     }

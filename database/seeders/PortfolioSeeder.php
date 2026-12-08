@@ -42,6 +42,11 @@ class PortfolioSeeder extends Seeder
                     'linkedin_url' => 'https://www.linkedin.com/in/shamimwhois',
                 ])->save();
             }
+            if ($existing->availability_text === 'Open to Principal / Staff Laravel Roles & Architecture Consulting') {
+                $existing->forceFill([
+                    'availability_text' => 'Open to Junior, Mid-Level, Senior, Backend, Frontend & System Design Roles',
+                ])->save();
+            }
 
             return;
         }
@@ -49,17 +54,17 @@ class PortfolioSeeder extends Seeder
         PortfolioProfile::query()->create([
             'name' => (string) config('portfolio.author.name', 'Shamim Hossain'),
             'short_name' => (string) config('portfolio.author.short_name', 'shamim'),
-            'role' => 'Principal Laravel Architect & Systems Engineer',
-            'tagline' => '15+ years architecting high-throughput Laravel platforms, resilient relational data models, and bank-grade payment & queue pipelines — building production systems engineering teams trust in year five.',
+            'role' => 'Principal Laravel Architect & Full-Stack Systems Engineer',
+            'tagline' => '15+ years shipping Laravel, PHP 8.5, React/TypeScript & scalable System Design — available to join your team across Junior, Mid-Level, Senior, Backend, Frontend, or Architecture engagements.',
             'location' => (string) config('portfolio.author.location', 'Dhaka, Bangladesh'),
             'years_of_experience' => 15,
-            'bio' => 'Principal-level Laravel & PHP 8.5 systems architect with 15+ years of production engineering across distributed REST APIs, multi-gateway payment engines, security & identity platforms, PostgreSQL/MySQL query performance, and React/TypeScript interfaces. Creator of Storix, ShamimStack Auth, BreachPHP, AssetShield, Laravel Local LLM SDK, and Zenith Framework.',
+            'bio' => 'Full-stack Laravel, PHP 8.5 & React/TypeScript engineer and systems architect with 15+ years of production delivery across distributed REST APIs, multi-gateway payment engines, security platforms, MySQL/PostgreSQL tuning, and System Design. Available flexibly for Junior, Mid-Level, Senior, Backend, Frontend, and Architecture roles.',
             'long_bio' => "Over the past 15+ years, I have architected, scaled, and rescued mission-critical web platforms across fintech ledgers, multi-tenant SaaS, digital marketplaces, authentication & security libraries, and AI developer tooling — primarily across Laravel, PHP 8.5, PostgreSQL, MySQL, Redis, React, TypeScript, and containerized cloud infrastructure.\n\nAcross my public GitHub ecosystem (@shamimwhois, @shamimlaravel, @pkgmcp, @laravelgpt, @ZenithFramework, and @gsmui), I design and ship complete, test-verified open-source packages including Storix (unified resilient storage), ShamimStack Auth (enterprise identity), BreachPHP (HIBP k-Anonymity guard), AssetShield (signed Vite asset protection), Laravel Local LLM SDK (PHPStan Level 9 private AI), WwwPay/Hadi Payment, and the universal Laravel 13 multi-IDE agent skills suite.\n\nI write technical architecture notes and publish verifiable repositories because shipping real, tested engineering artifacts is the clearest proof of craft.",
-            'work_preference' => 'Remote Worldwide / Advisory',
+            'work_preference' => 'Remote Worldwide · Full-Time / Contract / Advisory',
             'timezone' => 'UTC+6 (EU/UK & US East Overlap)',
             'response_sla' => 'Within 1 business day',
             'availability_status' => 'open',
-            'availability_text' => 'Open to Principal / Staff Laravel Roles & Architecture Consulting',
+            'availability_text' => 'Open to Junior, Mid-Level, Senior, Backend, Frontend & System Design Roles',
             'email' => str_replace('mailto:', '', (string) config('portfolio.author.links.email.url', 'shamimstack@gmail.com')),
             'github_url' => (string) config('portfolio.author.links.github.url', 'https://github.com/shamimwhois'),
             'github_handle' => (string) config('portfolio.author.links.github.handle', 'shamimwhois'),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\AiBrain;
 
+use App\Enums\HiringRole;
 use App\Models\AiConversation;
 
 /**
@@ -81,10 +82,14 @@ final readonly class AiBrainIntakeExtractor
             $clean,
         );
 
-        $wantsHiring = (bool) preg_match(
+        $detectedHiringRole = HiringRole::detectFromText($clean);
+        $wantsHiring = $detectedHiringRole !== null || (bool) preg_match(
             '/\b(hire\s+shamim|hiring|full[\s-]?time|staff\s+engineer|principal\s+role|resume|cv|interview|availability|years\s+of\s+experience|experience|portfolio)\b|সিভি|রিজিউম|অভিজ্ঞতা|হায়ার|হায়ার/iu',
             $clean,
         );
+        if ($detectedHiringRole !== null) {
+            $intake['hiring_role'] = $detectedHiringRole->value;
+        }
 
         $wantsResetIntake = (bool) preg_match(
             '/\b(start\s+over|reset\s+project|new\s+project\s+brief|restart\s+intake)\b|নতুন\s+করে\s+শুরু/iu',
@@ -96,7 +101,7 @@ final readonly class AiBrainIntakeExtractor
             $clean,
         );
 
-        // 2. Extract Project Category (skip if this turn is clearly a customer support query outside active intake)
+        // 2. Extract Project Category (skip if this turn is clearly a customer support or role-hiring query outside active intake)
         $isPureSupportQuery = $supportTopic !== null
             && ! $wantsProjectBuild
             && ! in_array($conversation->intake_stage, [
@@ -104,7 +109,14 @@ final readonly class AiBrainIntakeExtractor
                 AiConversation::STAGE_REQUIREMENTS_SCOPE,
             ], true);
 
-        $detectedCategory = $isPureSupportQuery ? null : $this->detectProjectCategory($lower);
+        $isPureHiringQuery = $wantsHiring
+            && ! $wantsProjectBuild
+            && ! in_array($conversation->intake_stage, [
+                AiConversation::STAGE_PROJECT_DISCOVERY,
+                AiConversation::STAGE_REQUIREMENTS_SCOPE,
+            ], true);
+
+        $detectedCategory = ($isPureSupportQuery || $isPureHiringQuery) ? null : $this->detectProjectCategory($lower);
         if ($detectedCategory !== null) {
             $intake['project_category'] = $detectedCategory;
             $wantsProjectBuild = true;
@@ -151,7 +163,7 @@ final readonly class AiBrainIntakeExtractor
         }
 
         // 5b. Detect custom specifics confirmation or special workflow mentions
-        if (preg_match('/\b(no\s+extra\s+specifics|that\'?s\s+all|nothing\s+extra|no\s+specific|standard\s+is\s+fine|show\s+(my\s+)?price|estimate\s+now)\b|না,?\s*এগুলোই|আর\s+কিছু\s+নাই|প্রাইস\s+বলুন/iu', $clean) === 1) {
+        if (preg_match('/\b(no\s+extra\s+specifics|that\'?s\s+all|nothing\s+extra|no\s+specific|standard\s+is\s+fine|show\s+(my\s+)?price|estimate\s+now)\b|না,?\s*এগুলোই|আর\s+কিছু\s+নাই|(আনুমানিক\s+)?প্রাইস\s+(বলুন|জানান)/iu', $clean) === 1) {
             $intake['specifics_confirmed'] = true;
         } elseif (
             preg_match('/\b(custom\s+workflow|compliance|gdpr|hipaa|sso|erp\s+sync|courier|steadfast|pathao|redx|multi[\s-]?currency|custom\s+report|specific\s+requirement|reference\s+site|figma|wireframe)\b|কাস্টম|স্পেসিফিক|কুরিয়ার|রেফারেন্স/iu', $clean) === 1
@@ -182,10 +194,13 @@ final readonly class AiBrainIntakeExtractor
             }
         }
 
-        $detectedName = $this->detectName($clean, $conversation->intake_stage);
-        if ($detectedName !== null) {
-            $visitorUpdates['visitor_name'] = mb_substr($detectedName, 0, 120);
-            $intake['client_name'] = $visitorUpdates['visitor_name'];
+        // Never overwrite a verified signed-in member's name from freeform chat heuristics
+        if ($conversation->user_id === null) {
+            $detectedName = $this->detectName($clean, $conversation->intake_stage);
+            if ($detectedName !== null) {
+                $visitorUpdates['visitor_name'] = mb_substr($detectedName, 0, 120);
+                $intake['client_name'] = $visitorUpdates['visitor_name'];
+            }
         }
 
         if (preg_match('/(?:company|organization|business|agency|কোম্পানি)\s*(?:is|name|:|-)\s*([A-Za-z0-9\p{Bengali}\s.&\-]{2,60})/iu', $clean, $compMatch) === 1) {
@@ -384,9 +399,19 @@ final readonly class AiBrainIntakeExtractor
 
     private function detectName(string $clean, string $stage): ?string
     {
-        if (preg_match('/(?:my\s+name\s+is|i\s+am|i\'m|name\s*[:\-]|আমার\s+নাম|আমি)\s+([A-Za-z\p{Bengali}][A-Za-z\p{Bengali}\s.\'-]{1,40})/iu', $clean, $m) === 1) {
+        $pattern = $stage === AiConversation::STAGE_CLIENT_CONTACT
+            ? '/(?:my\s+name\s+is|i\s+am|i\'m|name\s*[:\-]|আমার\s+নাম|আমি)\s+([A-Za-z\p{Bengali}][A-Za-z\p{Bengali}\s.\'-]{1,40})/iu'
+            : '/(?:my\s+name\s+is|name\s*[:\-]|আমার\s+নাম)\s+([A-Za-z\p{Bengali}][A-Za-z\p{Bengali}\s.\'-]{1,40})/iu';
+
+        if (preg_match($pattern, $clean, $m) === 1) {
             $candidate = trim(preg_split('/[,;\n]|(?:\s+(?:and|email|mail|from|at|company|phone|whatsapp|আমার|ইমেইল)\b)/iu', $m[1])[0] ?? '');
-            if (mb_strlen($candidate) >= 2 && mb_strlen($candidate) <= 50 && ! str_contains($candidate, '@')) {
+            $blocked = '/^(?:looking|want|need|interested|here|trying|hiring|building|planning|a|an|the|not|just|আপনাকে|আপনার|একজন|একটি|একটা|সরাসরি|মার্কেটপ্লেস|প্রজেক্ট|হায়ার|হায়ার)\b/iu';
+            if (
+                mb_strlen($candidate) >= 2
+                && mb_strlen($candidate) <= 50
+                && ! str_contains($candidate, '@')
+                && preg_match($blocked, $candidate) !== 1
+            ) {
                 return $candidate;
             }
         }

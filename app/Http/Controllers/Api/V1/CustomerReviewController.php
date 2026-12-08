@@ -14,9 +14,11 @@ use App\Models\ReviewInvite;
 use App\Models\User;
 use App\Services\CustomerReviewService;
 use App\Services\Telegram\TelegramBotService;
+use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Throwable;
@@ -69,14 +71,11 @@ class CustomerReviewController extends Controller
         }
 
         if (isset($validated['q']) && trim((string) $validated['q']) !== '') {
-            $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], trim((string) $validated['q'])).'%';
-            $query->where(static function ($q) use ($term): void {
-                $q->where('reviewer_name', 'like', $term)
-                    ->orWhere('reviewer_company', 'like', $term)
-                    ->orWhere('project_title', 'like', $term)
-                    ->orWhere('headline', 'like', $term)
-                    ->orWhere('body', 'like', $term);
-            });
+            SqlLike::whereContains(
+                $query,
+                ['reviewer_name', 'reviewer_company', 'project_title', 'headline', 'body'],
+                trim((string) $validated['q']),
+            );
         }
 
         match ($sort) {
@@ -205,125 +204,6 @@ class CustomerReviewController extends Controller
         $authUser = Auth::guard('sanctum')->user();
         $ipHash = hash('sha256', (string) $request->ip().'|review_submit|'.(string) config('app.key'));
 
-        $source = CustomerReview::SOURCE_WEB;
-        $isVerified = false;
-        $autoApprove = false;
-        $resolvedInvite = null;
-        $resolvedOrder = null;
-        $resolvedProductId = isset($validated['product_id']) ? (int) $validated['product_id'] : null;
-        $resolvedConversation = null;
-
-        // Path 1: Cryptographic signed Client Invite Link
-        if (! empty($validated['invite_token'])) {
-            $token = trim((string) $validated['invite_token']);
-            $invite = ReviewInvite::query()->where('token', $token)->first();
-            if ($invite === null || ! $invite->isUsable()) {
-                return response()->json([
-                    'message' => 'This client review invitation link is invalid, expired, or already used.',
-                ], 422);
-            }
-
-            $resolvedInvite = $invite;
-            $source = CustomerReview::SOURCE_INVITE;
-            $isVerified = true;
-            $autoApprove = $invite->auto_approve;
-            if ($invite->product_id !== null) {
-                $resolvedProductId = $invite->product_id;
-            }
-            if ($invite->order_id !== null) {
-                $resolvedOrder = Order::query()->find($invite->order_id);
-            }
-        }
-
-        // Path 2: Authenticated Verified Buyer reviewing a Paid Order
-        if ($resolvedInvite === null && ! empty($validated['order_number'])) {
-            if ($authUser === null) {
-                return response()->json([
-                    'message' => 'Please sign in to submit a verified purchase review.',
-                ], 401);
-            }
-
-            $order = Order::query()
-                ->with('items')
-                ->where('order_number', trim((string) $validated['order_number']))
-                ->where('user_id', $authUser->id)
-                ->where('status', OrderStatus::Paid->value)
-                ->first();
-
-            if ($order === null) {
-                return response()->json([
-                    'message' => 'Only completed paid orders belonging to your account can receive a verified purchase review.',
-                ], 403);
-            }
-
-            $orderProductIds = $order->items->pluck('product_id')->filter()->map(static fn ($id): int => (int) $id)->all();
-            if ($resolvedProductId !== null && ! in_array($resolvedProductId, $orderProductIds, true)) {
-                return response()->json([
-                    'message' => 'The selected package is not part of this order.',
-                ], 422);
-            }
-
-            if ($resolvedProductId === null && $orderProductIds !== []) {
-                $resolvedProductId = $orderProductIds[0];
-            }
-
-            $duplicateOrderReview = CustomerReview::query()
-                ->where('order_id', $order->id)
-                ->when($resolvedProductId !== null, static fn ($q) => $q->where('product_id', $resolvedProductId))
-                ->exists();
-
-            if ($duplicateOrderReview) {
-                return response()->json([
-                    'message' => 'You have already submitted a verified review for this order.',
-                ], 409);
-            }
-
-            $resolvedOrder = $order;
-            $source = CustomerReview::SOURCE_ORDER;
-            $isVerified = true;
-        }
-
-        // Path 3: Post-Chat CSAT linked to an authenticated AI Assistant session token
-        if ($resolvedInvite === null && $resolvedOrder === null && ! empty($validated['conversation_public_id'])) {
-            $sessionToken = trim((string) $request->header('X-Assistant-Token', ''));
-            $conversation = AiConversation::query()
-                ->where('public_id', trim((string) $validated['conversation_public_id']))
-                ->first();
-
-            if ($conversation === null || $sessionToken === '' || ! $conversation->matchesSessionToken($sessionToken)) {
-                return response()->json([
-                    'message' => 'Invalid chat session token for satisfaction feedback.',
-                ], 403);
-            }
-
-            $duplicateChatReview = CustomerReview::query()
-                ->where('ai_conversation_id', $conversation->id)
-                ->exists();
-
-            if ($duplicateChatReview) {
-                return response()->json([
-                    'message' => 'Thank you — you have already rated this conversation.',
-                ], 409);
-            }
-
-            $resolvedConversation = $conversation;
-            $source = CustomerReview::SOURCE_AI_CHAT;
-        }
-
-        // Cooldown duplicate spam defense for anonymous public submissions (max 2 per 30 minutes per IP)
-        if ($source === CustomerReview::SOURCE_WEB) {
-            $recentFromIp = CustomerReview::query()
-                ->where('ip_hash', $ipHash)
-                ->where('created_at', '>=', now()->subMinutes(30))
-                ->count();
-
-            if ($recentFromIp >= 2) {
-                return response()->json([
-                    'message' => 'You recently submitted feedback. Please wait a bit before submitting another review.',
-                ], 429);
-            }
-        }
-
         $sanitized = $reviews->sanitizeSubmission((string) $validated['headline'], (string) $validated['body']);
         if (mb_strlen($sanitized['headline']) < 3 || mb_strlen($sanitized['body']) < 12) {
             return response()->json([
@@ -331,69 +211,217 @@ class CustomerReviewController extends Controller
             ], 422);
         }
 
-        $productModel = $resolvedProductId !== null ? Product::query()->find($resolvedProductId) : null;
-        $inviteProjectTitle = $resolvedInvite !== null ? $resolvedInvite->project_title : null;
-        $inviteEmail = $resolvedInvite !== null ? $resolvedInvite->client_email : null;
-        $projectTitle = isset($validated['project_title']) && trim((string) $validated['project_title']) !== ''
-            ? trim(strip_tags((string) $validated['project_title']))
-            : ($inviteProjectTitle ?? $productModel?->name);
+        $txResult = DB::transaction(static function () use ($request, $validated, $authUser, $ipHash, $sanitized): array {
+            $source = CustomerReview::SOURCE_WEB;
+            $isVerified = false;
+            $autoApprove = false;
+            $resolvedInvite = null;
+            $resolvedOrder = null;
+            $resolvedProductId = isset($validated['product_id']) ? (int) $validated['product_id'] : null;
+            $resolvedConversation = null;
 
-        $review = new CustomerReview([
-            'reviewer_name' => trim(strip_tags((string) $validated['reviewer_name'])),
-            'reviewer_email' => $inviteEmail
-                ?? (isset($validated['reviewer_email']) && $validated['reviewer_email'] !== '' ? trim((string) $validated['reviewer_email']) : $authUser?->email),
-            'reviewer_role' => isset($validated['reviewer_role']) && $validated['reviewer_role'] !== ''
-                ? trim(strip_tags((string) $validated['reviewer_role']))
-                : $resolvedInvite?->client_role,
-            'reviewer_company' => isset($validated['reviewer_company']) && $validated['reviewer_company'] !== ''
-                ? trim(strip_tags((string) $validated['reviewer_company']))
-                : $resolvedInvite?->client_company,
-            'reviewer_location' => isset($validated['reviewer_location']) && $validated['reviewer_location'] !== ''
-                ? trim(strip_tags((string) $validated['reviewer_location']))
-                : null,
-            'service_category' => (string) $validated['service_category'],
-            'project_title' => $projectTitle,
-            'outcome_highlight' => isset($validated['outcome_highlight']) && $validated['outcome_highlight'] !== ''
-                ? trim(strip_tags((string) $validated['outcome_highlight']))
-                : null,
-            'rating' => (int) $validated['rating'],
-            'quality_rating' => isset($validated['quality_rating']) ? (int) $validated['quality_rating'] : null,
-            'communication_rating' => isset($validated['communication_rating']) ? (int) $validated['communication_rating'] : null,
-            'timeliness_rating' => isset($validated['timeliness_rating']) ? (int) $validated['timeliness_rating'] : null,
-            'would_recommend' => array_key_exists('would_recommend', $validated) ? (bool) $validated['would_recommend'] : true,
-            'headline' => $sanitized['headline'],
-            'body' => $sanitized['body'],
-        ]);
+            // Path 1: Cryptographic signed Client Invite Link (row-locked to prevent concurrent replay)
+            if (! empty($validated['invite_token'])) {
+                $token = trim((string) $validated['invite_token']);
+                $invite = ReviewInvite::query()->where('token', $token)->lockForUpdate()->first();
+                if ($invite === null || ! $invite->isUsable()) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'This client review invitation link is invalid, expired, or already used.',
+                        ], 422),
+                    ];
+                }
 
-        $review->public_id = (string) Str::ulid();
-        $review->user_id = $authUser?->id;
-        $review->product_id = $productModel?->id;
-        $review->order_id = $resolvedOrder?->id;
-        $review->ai_conversation_id = $resolvedConversation?->id;
-        $review->review_invite_id = $resolvedInvite?->id;
-        $review->source = $source;
-        $review->is_verified = $isVerified;
-        $review->is_featured = false;
-        $review->helpful_count = 0;
-        $review->ip_hash = $ipHash;
+                $resolvedInvite = $invite;
+                $source = CustomerReview::SOURCE_INVITE;
+                $isVerified = true;
+                $autoApprove = $invite->auto_approve;
+                if ($invite->product_id !== null) {
+                    $resolvedProductId = $invite->product_id;
+                }
+                if ($invite->order_id !== null) {
+                    $resolvedOrder = Order::query()->find($invite->order_id);
+                }
+            }
 
-        // High-risk injection/XSS payloads always hold in moderation even if invite auto_approve=true.
-        if ($sanitized['flagged']) {
-            $review->status = CustomerReview::STATUS_PENDING;
-            $review->moderation_note = 'Auto-flagged by safety guard: '.($sanitized['reason'] ?? 'suspicious payload');
-        } elseif ($autoApprove) {
-            $review->status = CustomerReview::STATUS_APPROVED;
-            $review->published_at = now();
-        } else {
-            $review->status = CustomerReview::STATUS_PENDING;
+            // Path 2: Authenticated Verified Buyer reviewing a Paid Order (row-locked)
+            if ($resolvedInvite === null && ! empty($validated['order_number'])) {
+                if ($authUser === null) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'Please sign in to submit a verified purchase review.',
+                        ], 401),
+                    ];
+                }
+
+                $order = Order::query()
+                    ->with('items')
+                    ->where('order_number', trim((string) $validated['order_number']))
+                    ->where('user_id', $authUser->id)
+                    ->where('status', OrderStatus::Paid->value)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($order === null) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'Only completed paid orders belonging to your account can receive a verified purchase review.',
+                        ], 403),
+                    ];
+                }
+
+                $orderProductIds = $order->items->pluck('product_id')->filter()->map(static fn ($id): int => (int) $id)->all();
+                if ($resolvedProductId !== null && ! in_array($resolvedProductId, $orderProductIds, true)) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'The selected package is not part of this order.',
+                        ], 422),
+                    ];
+                }
+
+                if ($resolvedProductId === null && $orderProductIds !== []) {
+                    $resolvedProductId = $orderProductIds[0];
+                }
+
+                $duplicateOrderReview = CustomerReview::query()
+                    ->where('order_id', $order->id)
+                    ->when($resolvedProductId !== null, static fn ($q) => $q->where('product_id', $resolvedProductId))
+                    ->exists();
+
+                if ($duplicateOrderReview) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'You have already submitted a verified review for this order.',
+                        ], 409),
+                    ];
+                }
+
+                $resolvedOrder = $order;
+                $source = CustomerReview::SOURCE_ORDER;
+                $isVerified = true;
+            }
+
+            // Path 3: Post-Chat CSAT linked to an authenticated AI Assistant session token (row-locked)
+            if ($resolvedInvite === null && $resolvedOrder === null && ! empty($validated['conversation_public_id'])) {
+                $sessionToken = trim((string) $request->header('X-Assistant-Token', ''));
+                $conversation = AiConversation::query()
+                    ->where('public_id', trim((string) $validated['conversation_public_id']))
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($conversation === null || $sessionToken === '' || ! $conversation->matchesSessionToken($sessionToken)) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'Invalid chat session token for satisfaction feedback.',
+                        ], 403),
+                    ];
+                }
+
+                $duplicateChatReview = CustomerReview::query()
+                    ->where('ai_conversation_id', $conversation->id)
+                    ->exists();
+
+                if ($duplicateChatReview) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'Thank you — you have already rated this conversation.',
+                        ], 409),
+                    ];
+                }
+
+                $resolvedConversation = $conversation;
+                $source = CustomerReview::SOURCE_AI_CHAT;
+            }
+
+            // Cooldown duplicate spam defense for anonymous public submissions (max 2 per 30 minutes per IP)
+            if ($source === CustomerReview::SOURCE_WEB) {
+                $recentFromIp = CustomerReview::query()
+                    ->where('ip_hash', $ipHash)
+                    ->where('created_at', '>=', now()->subMinutes(30))
+                    ->count();
+
+                if ($recentFromIp >= 2) {
+                    return [
+                        'error' => response()->json([
+                            'message' => 'You recently submitted feedback. Please wait a bit before submitting another review.',
+                        ], 429),
+                    ];
+                }
+            }
+
+            $productModel = $resolvedProductId !== null ? Product::query()->find($resolvedProductId) : null;
+            $inviteProjectTitle = $resolvedInvite !== null ? $resolvedInvite->project_title : null;
+            $inviteEmail = $resolvedInvite !== null ? $resolvedInvite->client_email : null;
+            $projectTitle = isset($validated['project_title']) && trim((string) $validated['project_title']) !== ''
+                ? trim(strip_tags((string) $validated['project_title']))
+                : ($inviteProjectTitle ?? $productModel?->name);
+
+            $review = new CustomerReview([
+                'reviewer_name' => trim(strip_tags((string) $validated['reviewer_name'])),
+                'reviewer_email' => $inviteEmail
+                    ?? (isset($validated['reviewer_email']) && $validated['reviewer_email'] !== '' ? trim((string) $validated['reviewer_email']) : $authUser?->email),
+                'reviewer_role' => isset($validated['reviewer_role']) && $validated['reviewer_role'] !== ''
+                    ? trim(strip_tags((string) $validated['reviewer_role']))
+                    : $resolvedInvite?->client_role,
+                'reviewer_company' => isset($validated['reviewer_company']) && $validated['reviewer_company'] !== ''
+                    ? trim(strip_tags((string) $validated['reviewer_company']))
+                    : $resolvedInvite?->client_company,
+                'reviewer_location' => isset($validated['reviewer_location']) && $validated['reviewer_location'] !== ''
+                    ? trim(strip_tags((string) $validated['reviewer_location']))
+                    : null,
+                'service_category' => (string) $validated['service_category'],
+                'project_title' => $projectTitle,
+                'outcome_highlight' => isset($validated['outcome_highlight']) && $validated['outcome_highlight'] !== ''
+                    ? trim(strip_tags((string) $validated['outcome_highlight']))
+                    : null,
+                'rating' => (int) $validated['rating'],
+                'quality_rating' => isset($validated['quality_rating']) ? (int) $validated['quality_rating'] : null,
+                'communication_rating' => isset($validated['communication_rating']) ? (int) $validated['communication_rating'] : null,
+                'timeliness_rating' => isset($validated['timeliness_rating']) ? (int) $validated['timeliness_rating'] : null,
+                'would_recommend' => array_key_exists('would_recommend', $validated) ? (bool) $validated['would_recommend'] : true,
+                'headline' => $sanitized['headline'],
+                'body' => $sanitized['body'],
+            ]);
+
+            $review->public_id = (string) Str::ulid();
+            $review->user_id = $authUser?->id;
+            $review->product_id = $productModel?->id;
+            $review->order_id = $resolvedOrder?->id;
+            $review->ai_conversation_id = $resolvedConversation?->id;
+            $review->review_invite_id = $resolvedInvite?->id;
+            $review->source = $source;
+            $review->is_verified = $isVerified;
+            $review->is_featured = false;
+            $review->helpful_count = 0;
+            $review->ip_hash = $ipHash;
+
+            // High-risk injection/XSS payloads always hold in moderation even if invite auto_approve=true.
+            if ($sanitized['flagged']) {
+                $review->status = CustomerReview::STATUS_PENDING;
+                $review->moderation_note = 'Auto-flagged by safety guard: '.($sanitized['reason'] ?? 'suspicious payload');
+            } elseif ($autoApprove) {
+                $review->status = CustomerReview::STATUS_APPROVED;
+                $review->published_at = now();
+            } else {
+                $review->status = CustomerReview::STATUS_PENDING;
+            }
+
+            $review->save();
+
+            if ($resolvedInvite !== null) {
+                $resolvedInvite->used_at = now();
+                $resolvedInvite->save();
+            }
+
+            return ['review' => $review];
+        });
+
+        if (isset($txResult['error'])) {
+            return $txResult['error'];
         }
 
-        $review->save();
-
-        if ($resolvedInvite !== null) {
-            $resolvedInvite->used_at = now();
-            $resolvedInvite->save();
-        }
+        /** @var CustomerReview $review */
+        $review = $txResult['review'];
 
         if ($review->status === CustomerReview::STATUS_APPROVED) {
             $reviews->flushCache();

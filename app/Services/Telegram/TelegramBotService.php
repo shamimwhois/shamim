@@ -6,7 +6,9 @@ namespace App\Services\Telegram;
 
 use App\Actions\Assistant\HandleTelegramWebhook;
 use App\Models\AiConversation;
+use App\Models\ContactInquiry;
 use App\Models\CustomerReview;
+use App\Models\Order;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AutomationSettings;
 use Illuminate\Http\Request;
@@ -56,8 +58,9 @@ class TelegramBotService
             return ['ok' => false, 'message_id' => null, 'error' => 'Telegram Bot is not enabled or configured.'];
         }
 
+        $memberBadge = $conversation->user_id !== null ? " [Verified Member #{$conversation->user_id}]" : '';
         $lines = [
-            "🚨 Human Support Handoff [{$conversation->shortRef()}]",
+            "🚨 Human Support Handoff [{$conversation->shortRef()}]{$memberBadge}",
             'Visitor: '.($conversation->visitor_name ?: 'Anonymous'),
             'Email: '.($conversation->visitor_email ?: 'Not provided'),
         ];
@@ -182,6 +185,95 @@ class TelegramBotService
             '',
             'Moderate & reply: '.url('/admin/reviews'),
         ];
+
+        return $this->sendMessage($chatId, implode("\n", $lines));
+    }
+
+    /**
+     * Notify the owner on Telegram when a signed-in member starts chatting or leaves the chat window.
+     *
+     * @return array{ok: bool, message_id: int|null, error: string|null}
+     */
+    public function notifyMemberChatActivity(AiConversation $conversation, string $event = 'joined'): array
+    {
+        $chatId = $this->automation->telegramAdminChatId();
+        if (! $this->automation->isTelegramReady() || $chatId === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'Telegram Bot is not active.'];
+        }
+
+        $memberName = $conversation->visitor_name ?: 'Signed-In Member';
+        $memberEmail = $conversation->visitor_email ?: 'No email';
+        $userIdTag = $conversation->user_id !== null ? "Member #{$conversation->user_id}" : 'Guest';
+        $ordersCount = $conversation->user_id !== null
+            ? Order::query()->where('user_id', $conversation->user_id)->count()
+            : 0;
+
+        if ($event === 'left') {
+            $lines = [
+                "⚪ Member Left Chat [{$conversation->shortRef()}]",
+                "User: {$memberName} ({$memberEmail}) · {$userIdTag}",
+                'Status: Visitor is no longer active in the chat window.',
+                'Open Inbox: '.url('/admin/automation'),
+            ];
+
+            return $this->sendMessage($chatId, implode("\n", $lines), $conversation->telegram_thread_message_id);
+        }
+
+        $lines = [
+            "🟢 Signed-In Member Started Chat [{$conversation->shortRef()}]",
+            "User: {$memberName} ({$memberEmail}) · {$userIdTag}",
+            "Account Orders: {$ordersCount} · Topic: {$conversation->project_type}",
+            'Status: Active in chat right now (pre-chat form skipped automatically).',
+            "↩️ Reply live via /reply {$conversation->shortRef()} <message> or open Admin Inbox: ".url('/admin/automation'),
+        ];
+
+        $result = $this->sendMessage(
+            $chatId,
+            implode("\n", $lines),
+            null,
+            $this->buildConversationInlineKeyboard($conversation),
+        );
+
+        if ($result['ok'] && $result['message_id'] !== null && $conversation->telegram_thread_message_id === null) {
+            $conversation->forceFill([
+                'telegram_chat_id' => $chatId,
+                'telegram_thread_message_id' => $result['message_id'],
+            ])->save();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Alert the owner on Telegram whenever a new multi-role hiring or project inquiry arrives.
+     *
+     * @return array{ok: bool, message_id: int|null, error: string|null}
+     */
+    public function notifyNewInquiry(ContactInquiry $inquiry): array
+    {
+        $chatId = $this->automation->telegramAdminChatId();
+        if (! $this->automation->isTelegramReady() || $chatId === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'Telegram Bot is not active.'];
+        }
+
+        $lines = [
+            "📩 New {$inquiry->type->label()} Inquiry (#{$inquiry->id})",
+            "From: {$inquiry->name} ({$inquiry->email})",
+        ];
+        if (filled($inquiry->company)) {
+            $lines[] = "Company: {$inquiry->company}";
+        }
+        if (filled($inquiry->hiring_role)) {
+            $lines[] = 'Role: '.$inquiry->hiringRoleLabel();
+        }
+        if (filled($inquiry->engagement_model)) {
+            $lines[] = 'Engagement: '.$inquiry->engagementModelLabel();
+        }
+        $lines[] = "Subject: {$inquiry->subject}";
+        $lines[] = '';
+        $lines[] = mb_strimwidth(trim($inquiry->message), 0, 320, '…');
+        $lines[] = '';
+        $lines[] = 'Review in CRM: '.url('/admin/inquiries');
 
         return $this->sendMessage($chatId, implode("\n", $lines));
     }

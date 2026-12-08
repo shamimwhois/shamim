@@ -46,6 +46,9 @@ class DevFolioClient(
 
     private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
+    private fun pathSegment(value: String): String =
+        URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
+
     private suspend fun <T> execute(
         method: String,
         path: String,
@@ -147,6 +150,8 @@ class DevFolioClient(
         type: String,
         subject: String,
         message: String,
+        hiringRole: String? = null,
+        engagementModel: String? = null,
     ): ApiResult<SimpleMessageResponseDto> = execute(
         "POST",
         "/inquiries",
@@ -156,6 +161,8 @@ class DevFolioClient(
             put("email", email)
             if (company.isNotBlank()) put("company", company)
             put("type", type)
+            if (!hiringRole.isNullOrBlank()) put("hiring_role", hiringRole)
+            if (!engagementModel.isNullOrBlank()) put("engagement_model", engagementModel)
             put("subject", subject)
             put("message", message)
         },
@@ -175,7 +182,7 @@ class DevFolioClient(
     }
 
     suspend fun toggleReviewHelpful(publicId: String): ApiResult<HelpfulVoteResponseDto> =
-        execute("POST", "/reviews/$publicId/helpful", HelpfulVoteResponseDto.serializer())
+        execute("POST", "/reviews/${pathSegment(publicId)}/helpful", HelpfulVoteResponseDto.serializer())
 
     suspend fun submitReview(
         reviewerName: String,
@@ -236,7 +243,7 @@ class DevFolioClient(
     }
 
     suspend fun getProductDetail(slug: String): ApiResult<ProductDetailResponseDto> =
-        execute("GET", "/products/$slug", ProductDetailResponseDto.serializer())
+        execute("GET", "/products/${pathSegment(slug)}", ProductDetailResponseDto.serializer())
 
     suspend fun createOrder(flow: String, productId: Int): ApiResult<CreateOrderResponseDto> = execute(
         "POST",
@@ -252,7 +259,7 @@ class DevFolioClient(
         execute("GET", "/orders", OrdersListResponseDto.serializer())
 
     suspend fun getOrderDetail(orderNumber: String): ApiResult<OrderDetailResponseDto> =
-        execute("GET", "/orders/$orderNumber", OrderDetailResponseDto.serializer())
+        execute("GET", "/orders/${pathSegment(orderNumber)}", OrderDetailResponseDto.serializer())
 
     suspend fun initiatePayment(
         orderNumber: String,
@@ -263,7 +270,7 @@ class DevFolioClient(
         cryptoCurrency: String? = null,
     ): ApiResult<PayInitiationResponseDto> = execute(
         "POST",
-        "/orders/$orderNumber/pay",
+        "/orders/${pathSegment(orderNumber)}/pay",
         PayInitiationResponseDto.serializer(),
         buildJsonObject {
             put("gateway_driver", gatewayDriver)
@@ -282,11 +289,20 @@ class DevFolioClient(
     }
 
     suspend fun getPostDetail(slug: String): ApiResult<PostDetailResponseDto> =
-        execute("GET", "/posts/$slug", PostDetailResponseDto.serializer())
+        execute("GET", "/posts/${pathSegment(slug)}", PostDetailResponseDto.serializer())
 
     // --- Self-Learning AI Brain & Telegram Handoff ---
 
-    suspend fun createAssistantConversation(locale: String = "en", mode: String = "general"): ApiResult<AssistantCreateResponseDto> =
+    suspend fun createAssistantConversation(
+        locale: String = "en",
+        mode: String = "general",
+        visitorName: String? = null,
+        visitorEmail: String? = null,
+        visitorCompany: String? = null,
+        clientPhone: String? = null,
+        projectType: String = "general",
+        requireCustomerInfo: Boolean = false,
+    ): ApiResult<AssistantCreateResponseDto> =
         execute(
             "POST",
             "/assistant/conversations",
@@ -294,21 +310,65 @@ class DevFolioClient(
             buildJsonObject {
                 put("locale", locale)
                 put("mode", mode)
+                put("project_type", projectType)
+                if (requireCustomerInfo) put("require_customer_info", true)
+                if (!visitorName.isNullOrBlank()) put("visitor_name", visitorName.trim())
+                if (!visitorEmail.isNullOrBlank()) put("visitor_email", visitorEmail.trim())
+                if (!visitorCompany.isNullOrBlank()) put("visitor_company", visitorCompany.trim())
+                if (!clientPhone.isNullOrBlank()) put("client_phone", clientPhone.trim())
             },
+        )
+
+    suspend fun updateAssistantCustomerInfo(
+        publicId: String,
+        token: String,
+        visitorName: String,
+        visitorEmail: String,
+        visitorCompany: String? = null,
+        clientPhone: String? = null,
+        projectType: String? = null,
+        locale: String? = null,
+    ): ApiResult<AssistantIntakeResponseDto> =
+        execute(
+            "POST",
+            "/assistant/conversations/${pathSegment(publicId)}/intake",
+            AssistantIntakeResponseDto.serializer(),
+            buildJsonObject {
+                put("visitor_name", visitorName.trim())
+                put("visitor_email", visitorEmail.trim())
+                put("visitor_company", visitorCompany?.trim().orEmpty())
+                put("client_phone", clientPhone?.trim().orEmpty())
+                if (!projectType.isNullOrBlank()) put("project_type", projectType)
+                if (!locale.isNullOrBlank()) put("locale", locale)
+            },
+            extraHeaders = mapOf("X-Assistant-Token" to token),
         )
 
     suspend fun getAssistantConversation(publicId: String, token: String): ApiResult<AssistantShowResponseDto> =
         execute(
             "GET",
-            "/assistant/conversations/$publicId",
+            "/assistant/conversations/${pathSegment(publicId)}",
             AssistantShowResponseDto.serializer(),
+            extraHeaders = mapOf("X-Assistant-Token" to token),
+        )
+
+    suspend fun updateAssistantPresence(
+        publicId: String,
+        token: String,
+        state: String,
+    ): ApiResult<AssistantPresenceResponseDto> =
+        execute(
+            "POST",
+            "/assistant/conversations/${pathSegment(publicId)}/presence",
+            AssistantPresenceResponseDto.serializer(),
+            buildJsonObject { put("state", state) },
             extraHeaders = mapOf("X-Assistant-Token" to token),
         )
 
     suspend fun sendAssistantMessage(publicId: String, token: String, body: String): ApiResult<AssistantSendResponseDto> =
         execute(
             "POST",
-            "/assistant/conversations/$publicId/messages",
+            "/assistant/conversations/${pathSegment(publicId)}/messages",
             AssistantSendResponseDto.serializer(),
             buildJsonObject { put("body", body) },
             extraHeaders = mapOf("X-Assistant-Token" to token),
@@ -321,7 +381,7 @@ class DevFolioClient(
         feedback: String,
     ): ApiResult<SimpleMessageResponseDto> = execute(
         "POST",
-        "/assistant/conversations/$publicId/messages/$messageId/feedback",
+        "/assistant/conversations/${pathSegment(publicId)}/messages/$messageId/feedback",
         SimpleMessageResponseDto.serializer(),
         buildJsonObject { put("feedback", feedback) },
         extraHeaders = mapOf("X-Assistant-Token" to token),
@@ -336,7 +396,7 @@ class DevFolioClient(
         reason: String,
     ): ApiResult<AssistantHandoffResponseDto> = execute(
         "POST",
-        "/assistant/conversations/$publicId/handoff",
+        "/assistant/conversations/${pathSegment(publicId)}/handoff",
         AssistantHandoffResponseDto.serializer(),
         buildJsonObject {
             put("consent", true)
@@ -370,7 +430,7 @@ class DevFolioClient(
             }
 
             val req = Request.Builder()
-                .url("${baseUrl()}/assistant/conversations/$publicId/attachments")
+                .url("${baseUrl()}/assistant/conversations/${pathSegment(publicId)}/attachments")
                 .header("Accept", "application/json")
                 .header("X-Assistant-Token", token)
                 .apply {
@@ -499,7 +559,7 @@ class DevFolioClient(
     suspend fun replyAdminConversation(publicId: String, body: String): ApiResult<SimpleMessageResponseDto> =
         execute(
             "POST",
-            "/admin/automation/conversations/$publicId/reply",
+            "/admin/automation/conversations/${pathSegment(publicId)}/reply",
             SimpleMessageResponseDto.serializer(),
             buildJsonObject { put("body", body) },
         )
@@ -515,7 +575,7 @@ class DevFolioClient(
     suspend fun cancelOrder(orderNumber: String, reason: String = "Cancelled from mobile app"): ApiResult<SimpleMessageResponseDto> =
         execute(
             "POST",
-            "/orders/$orderNumber/cancel",
+            "/orders/${pathSegment(orderNumber)}/cancel",
             SimpleMessageResponseDto.serializer(),
             buildJsonObject { put("reason", reason) },
         )
@@ -644,5 +704,5 @@ class DevFolioClient(
         execute("GET", "/admin/orders", OrdersListResponseDto.serializer())
 
     suspend fun verifyManualOrder(orderNumber: String): ApiResult<SimpleMessageResponseDto> =
-        execute("POST", "/admin/orders/$orderNumber/verify-manual", SimpleMessageResponseDto.serializer())
+        execute("POST", "/admin/orders/${pathSegment(orderNumber)}/verify-manual", SimpleMessageResponseDto.serializer())
 }

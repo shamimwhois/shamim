@@ -22,6 +22,14 @@ class McpController extends Controller
         /** @var User|null $user */
         $user = $request->user('sanctum') ?? $request->user();
 
+        if ($user !== null && $user->isSuspended()) {
+            return response()->json([
+                'jsonrpc' => '2.0',
+                'id' => $request->input('id'),
+                'error' => ['code' => -32003, 'message' => 'This account has been suspended.'],
+            ], 403);
+        }
+
         if ($user === null && ! $automation->mcpPublicEnabled()) {
             return response()->json([
                 'jsonrpc' => '2.0',

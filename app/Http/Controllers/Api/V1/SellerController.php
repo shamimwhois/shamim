@@ -183,7 +183,9 @@ class SellerController extends Controller
 
         $downgraded = $this->hydrateProduct($product, $validated, $renderer, $user);
         if ($request->boolean('remove_artifact') && $product->artifact_path !== null) {
-            Storage::disk($product->artifact_disk ?: 'local')->delete($product->artifact_path);
+            if (str_starts_with($product->artifact_path, 'products/') && ! str_contains($product->artifact_path, '..') && ! str_contains($product->artifact_path, '\\')) {
+                Storage::disk($product->artifact_disk ?: 'local')->delete($product->artifact_path);
+            }
             $product->artifact_path = null;
             $product->artifact_name = null;
             $product->artifact_size = null;

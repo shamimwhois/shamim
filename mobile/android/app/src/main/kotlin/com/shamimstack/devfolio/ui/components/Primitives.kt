@@ -20,7 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,16 +71,33 @@ fun copyTextToClipboard(context: Context, label: String, text: String) {
 fun DevFolioCard(
     modifier: Modifier = Modifier,
     accentBorder: Boolean = false,
+    accentWash: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalDevFolioPalette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = p.surface,
         border = BorderStroke(1.dp, if (accentBorder) p.accentBorder else p.borderHairline),
+        shadowElevation = if (p.isDark) 0.dp else 1.dp,
     ) {
-        Column(modifier = Modifier.padding(16.dp), content = content)
+        val innerModifier = if (accentWash) {
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            p.accent.copy(alpha = if (p.isDark) 0.14f else 0.08f),
+                            Color.Transparent,
+                        ),
+                    ),
+                )
+                .padding(16.dp)
+        } else {
+            Modifier.fillMaxWidth().padding(16.dp)
+        }
+        Column(modifier = innerModifier, content = content)
     }
 }
 
@@ -178,35 +197,51 @@ fun MetricTile(
     value: String,
     hint: String? = null,
     highlight: Boolean = false,
+    icon: ImageVector? = null,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalDevFolioPalette.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = if (highlight) p.accentSoft else p.subtle,
+        shape = RoundedCornerShape(16.dp),
+        color = if (highlight) p.accentSoft else p.surface,
         border = BorderStroke(1.dp, if (highlight) p.accentBorder else p.borderHairline),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlight) p.accentInk else p.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (highlight) p.accentInk else p.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (highlight) p.accent else p.textMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = value,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 20.sp,
+                fontSize = 22.sp,
                 color = if (highlight) p.accentInk else p.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!hint.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = hint,
                     style = MaterialTheme.typography.bodySmall,

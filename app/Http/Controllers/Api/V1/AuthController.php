@@ -496,6 +496,6 @@ class AuthController extends Controller
             $user->tokens()->whereIn('id', $oldestIds)->delete();
         }
 
-        return $user->createToken($deviceName)->plainTextToken;
+        return $user->createToken($deviceName, ['*'], now()->addDays(90))->plainTextToken;
     }
 }

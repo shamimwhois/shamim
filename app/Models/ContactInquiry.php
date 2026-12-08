@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\HiringRole;
 use App\Enums\InquiryStatus;
 use App\Enums\InquiryType;
 use Carbon\CarbonImmutable;
@@ -15,6 +16,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $email
  * @property string|null $company
  * @property InquiryType $type
+ * @property string|null $hiring_role
+ * @property string|null $engagement_model
  * @property string $subject
  * @property string $message
  * @property InquiryStatus $status
@@ -24,7 +27,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['name', 'email', 'company', 'type', 'subject', 'message'])]
+#[Fillable(['name', 'email', 'company', 'type', 'hiring_role', 'engagement_model', 'subject', 'message'])]
 class ContactInquiry extends Model
 {
     /**
@@ -37,6 +40,20 @@ class ContactInquiry extends Model
             'status' => InquiryStatus::class,
             'replied_at' => 'immutable_datetime',
         ];
+    }
+
+    public function hiringRoleLabel(): ?string
+    {
+        if (! filled($this->hiring_role)) {
+            return null;
+        }
+
+        return HiringRole::tryFrom((string) $this->hiring_role)?->label() ?? (string) $this->hiring_role;
+    }
+
+    public function engagementModelLabel(): ?string
+    {
+        return HiringRole::engagementLabel($this->engagement_model);
     }
 
     /**

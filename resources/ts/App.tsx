@@ -12,6 +12,9 @@ const AboutPage = lazy(() => import('@/pages/public/AboutPage').then((m) => ({ d
 const ResumePage = lazy(() => import('@/pages/public/ResumePage').then((m) => ({ default: m.ResumePage })));
 const ReviewsPage = lazy(() => import('@/pages/public/ReviewsPage').then((m) => ({ default: m.ReviewsPage })));
 const SocialHubPage = lazy(() => import('@/pages/public/SocialHubPage').then((m) => ({ default: m.SocialHubPage })));
+const MobileAppDownloadPage = lazy(() =>
+  import('@/pages/public/MobileAppDownloadPage').then((m) => ({ default: m.MobileAppDownloadPage })),
+);
 const BlogIndexPage = lazy(() => import('@/pages/public/BlogPages').then((m) => ({ default: m.BlogIndexPage })));
 const BlogShowPage = lazy(() => import('@/pages/public/BlogPages').then((m) => ({ default: m.BlogShowPage })));
 
@@ -113,6 +116,7 @@ function AppRoutes() {
             <Route path="/resume" element={<ResumePage />} />
             <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/social" element={<SocialHubPage />} />
+            <Route path="/download" element={<MobileAppDownloadPage />} />
             <Route path="/blog" element={<BlogIndexPage />} />
             <Route path="/blog/:slug" element={<BlogShowPage />} />
             <Route path="/marketplace" element={<MarketplacePage />} />

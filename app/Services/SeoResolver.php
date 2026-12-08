@@ -63,6 +63,7 @@ class SeoResolver
             '/about' => 'about',
             '/resume' => 'resume',
             '/reviews' => 'reviews',
+            '/download' => 'download',
             '/blog' => 'blog',
             '/marketplace' => 'marketplace',
             '/social' => 'social',
@@ -82,8 +83,14 @@ class SeoResolver
         }
 
         $pageMeta = $this->portfolio->seoPage($routeKey);
-        $title = $pageMeta !== null ? $pageMeta->title : ($profile->default_seo_title ?: "{$profile->name} — {$profile->role}");
-        $description = $pageMeta !== null ? $pageMeta->description : ($profile->default_seo_description ?: $profile->tagline);
+        $defaultTitle = $routeKey === 'download'
+            ? "Download Android App (APK) — {$brandName}"
+            : ($profile->default_seo_title ?: "{$profile->name} — {$profile->role}");
+        $defaultDesc = $routeKey === 'download'
+            ? 'Download the latest signed Android APK directly from GitHub Releases with SHA-256 verification and version history.'
+            : ($profile->default_seo_description ?: $profile->tagline);
+        $title = $pageMeta !== null ? $pageMeta->title : $defaultTitle;
+        $description = $pageMeta !== null ? $pageMeta->description : $defaultDesc;
         $keywords = $pageMeta !== null && $pageMeta->keywords !== null ? $pageMeta->keywords : $profile->default_seo_keywords;
         $ogType = $pageMeta !== null && $pageMeta->og_type !== '' ? $pageMeta->og_type : 'website';
 

@@ -1,5 +1,8 @@
+import java.io.File
+import java.io.FileInputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.Properties
 
 fun detectHostLanBaseUrl(): String {
   return try {
@@ -31,12 +34,50 @@ android {
   namespace = "com.shamimstack.devfolio"
   compileSdk = 36
 
+  val releaseVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.1.0"
+  val releaseVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 2
+
+  val keystorePropsFile = rootProject.file("keystore.properties")
+  val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+      FileInputStream(keystorePropsFile).use { load(it) }
+    }
+  }
+  val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    ?: keystoreProps.getProperty("storeFile")
+  val ksPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: keystoreProps.getProperty("storePassword")
+  val ksKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: keystoreProps.getProperty("keyAlias")
+  val ksKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: keystoreProps.getProperty("keyPassword")
+  val resolvedKsFile = ksPath?.let { path ->
+    val direct = File(path)
+    if (direct.isAbsolute) direct else rootProject.file(path)
+  }
+  val hasReleaseSigning = resolvedKsFile != null && resolvedKsFile.exists() &&
+    !ksPassword.isNullOrBlank() && !ksKeyAlias.isNullOrBlank() && !ksKeyPassword.isNullOrBlank()
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = resolvedKsFile
+        storePassword = ksPassword
+        keyAlias = ksKeyAlias
+        keyPassword = ksKeyPassword
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
+      }
+    }
+  }
+
   defaultConfig {
     applicationId = "com.shamimstack.devfolio"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = releaseVersionCode
+    versionName = releaseVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "API_BASE_URL", "\"http://127.0.0.1:8000/api/v1\"")
@@ -49,7 +90,11 @@ android {
       buildConfigField("String", "LAN_API_BASE_URL", "\"${detectHostLanBaseUrl()}\"")
     }
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       buildConfigField("String", "API_BASE_URL", "\"https://shamimstack.com/api/v1\"")
       buildConfigField("String", "LAN_API_BASE_URL", "\"\"")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

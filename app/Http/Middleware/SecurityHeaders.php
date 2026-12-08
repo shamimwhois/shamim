@@ -67,7 +67,7 @@ class SecurityHeaders
             );
         }
 
-        if ($request->user() !== null && $request->is(
+        if (($request->user() ?? $request->user('sanctum')) !== null && $request->is(
             'api/*',
             'admin', 'admin/*',
             'seller', 'seller/*',

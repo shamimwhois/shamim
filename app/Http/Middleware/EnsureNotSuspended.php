@@ -17,9 +17,15 @@ class EnsureNotSuspended
     public function handle(Request $request, Closure $next): Response
     {
         /** @var User|null $user */
-        $user = $request->user();
+        $user = $request->user() ?? $request->user('sanctum');
 
         if ($user !== null && $user->isSuspended()) {
+            /** @var object|null $currentToken */
+            $currentToken = $user->currentAccessToken();
+            if ($currentToken !== null && method_exists($currentToken, 'delete')) {
+                $currentToken->delete();
+            }
+
             if ($request->hasSession()) {
                 Auth::guard('web')->logout();
                 $request->session()->invalidate();

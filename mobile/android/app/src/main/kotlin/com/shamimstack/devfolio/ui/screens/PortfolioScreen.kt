@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -17,6 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shamimstack.devfolio.core.model.EngagementModelDto
+import com.shamimstack.devfolio.core.model.HiringRoleDto
 import com.shamimstack.devfolio.core.model.ProjectDto
 import com.shamimstack.devfolio.core.theme.LocalDevFolioPalette
 import com.shamimstack.devfolio.ui.AppTab
@@ -37,7 +40,7 @@ fun PortfolioScreen(
     var showHireSheet by remember { mutableStateOf(false) }
 
     if (state.portfolioLoading && state.portfolio == null) {
-        LoadingBlock("Hydrating live portfolio & client CSAT...")
+        LoadingBlock("Loading portfolio...")
         return
     }
 
@@ -46,8 +49,6 @@ fun PortfolioScreen(
             ErrorBanner(
                 message = state.portfolioError,
                 onRetry = { vm.refreshAll() },
-                secondaryLabel = "Configure Server",
-                onSecondaryAction = { vm.selectTab(AppTab.Workspace) },
             )
         }
         return
@@ -66,7 +67,7 @@ fun PortfolioScreen(
     ) {
         // Executive Hero Card
         item {
-            DevFolioCard(accentBorder = true) {
+            DevFolioCard(accentBorder = true, accentWash = true) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -276,16 +277,20 @@ fun PortfolioScreen(
         HireInquiryBottomSheet(
             defaultName = state.user?.name.orEmpty(),
             defaultEmail = state.user?.email.orEmpty(),
+            hiringRoles = portfolio.hiringRoles,
+            engagementModels = portfolio.engagementModels,
             busy = state.busyAction,
             onDismiss = { showHireSheet = false },
-            onSubmit = { name, email, company, subject, message ->
+            onSubmit = { name, email, company, role, engagement, subject, message ->
                 vm.submitHireInquiry(
                     name = name,
                     email = email,
                     company = company,
-                    type = "consulting",
+                    type = "hiring",
                     subject = subject,
                     message = message,
+                    hiringRole = role,
+                    engagementModel = engagement,
                     onSuccess = { showHireSheet = false },
                 )
             },
@@ -465,44 +470,153 @@ fun WriteReviewBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun HireInquiryBottomSheet(
     defaultName: String,
     defaultEmail: String,
+    hiringRoles: List<HiringRoleDto>,
+    engagementModels: List<EngagementModelDto>,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (name: String, email: String, company: String, subject: String, message: String) -> Unit,
+    onSubmit: (
+        name: String,
+        email: String,
+        company: String,
+        hiringRole: String,
+        engagementModel: String,
+        subject: String,
+        message: String,
+    ) -> Unit,
 ) {
     val p = LocalDevFolioPalette.current
+    val roles = remember(hiringRoles) {
+        hiringRoles.ifEmpty {
+            listOf(
+                HiringRoleDto("junior_developer", "Junior Developer", "জুনিয়র ডেভেলপার", "Level", "Fast feature delivery, bug fixes, CRUD APIs & tests.", emptyList(), "Hiring Inquiry — Junior Developer Role"),
+                HiringRoleDto("mid_level_developer", "Mid-Level Developer", "মিড-লেভেল ডেভেলপার", "Level", "End-to-end feature ownership, APIs & payments.", emptyList(), "Hiring Inquiry — Mid-Level Developer Role"),
+                HiringRoleDto("senior_developer", "Senior Developer", "সিনিয়র ডেভেলপার", "Level", "Production architecture, security & mentoring.", emptyList(), "Hiring Inquiry — Senior Developer Role"),
+                HiringRoleDto("backend_developer", "Backend Engineer", "ব্যাকএন্ড ইঞ্জিনিয়ার", "Specialty", "Laravel & PHP APIs, payment ledgers & databases.", emptyList(), "Hiring Inquiry — Backend Engineer Role"),
+                HiringRoleDto("frontend_developer", "Frontend Engineer", "ফ্রন্টএন্ড ইঞ্জিনিয়ার", "Specialty", "React 19, TypeScript, Tailwind & design systems.", emptyList(), "Hiring Inquiry — Frontend Engineer Role"),
+                HiringRoleDto("system_design", "System Design", "সিস্টেম ডিজাইন", "Architecture", "Scalable SaaS blueprints, multi-tenant & caching.", emptyList(), "Hiring Inquiry — System Design & Architecture"),
+            )
+        }
+    }
+    val models = remember(engagementModels) {
+        engagementModels.ifEmpty {
+            listOf(
+                EngagementModelDto("full_time", "Full-Time", "ফুল-টাইম"),
+                EngagementModelDto("part_time", "Part-Time", "পার্ট-টাইম"),
+                EngagementModelDto("contract", "Contract", "কন্ট্রাক্ট"),
+                EngagementModelDto("advisory", "Advisory", "অ্যাডভাইজরি"),
+            )
+        }
+    }
+
+    var selectedRole by remember { mutableStateOf(roles.getOrNull(2)?.value ?: roles.first().value) }
+    var selectedEngagement by remember { mutableStateOf(models.first().value) }
     var name by remember { mutableStateOf(defaultName) }
     var email by remember { mutableStateOf(defaultEmail) }
     var company by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("") }
+    val activeRole = roles.find { it.value == selectedRole } ?: roles.first()
+    var subject by remember { mutableStateOf(activeRole.defaultSubject.ifBlank { "Hiring Inquiry — ${activeRole.label}" }) }
     var message by remember { mutableStateOf("") }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.surface) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Start a Direct Project Inquiry", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+            Text("Hire Shamim — Select Role", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+            Text(
+                text = "Choose any level or specialty track (Junior, Mid-Level, Senior, Backend, Frontend, or System Design).",
+                style = MaterialTheme.typography.bodySmall,
+                color = p.textSecondary,
+            )
+
+            Text("ENGINEERING ROLE", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                roles.forEach { role ->
+                    val isSelected = selectedRole == role.value
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            val prevDefault = roles.find { it.value == selectedRole }?.defaultSubject
+                            selectedRole = role.value
+                            if (subject.isBlank() || subject == prevDefault || roles.any { it.defaultSubject == subject }) {
+                                subject = role.defaultSubject.ifBlank { "Hiring Inquiry — ${role.label}" }
+                            }
+                        },
+                        label = { Text(role.label, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = p.accentSoft,
+                            selectedLabelColor = p.accentInk,
+                            labelColor = p.textSecondary,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = p.borderHairline,
+                            selectedBorderColor = p.accentBorder,
+                        ),
+                    )
+                }
+            }
+
+            if (activeRole.summary.isNotBlank()) {
+                Text(
+                    text = activeRole.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.accentInk,
+                )
+            }
+
+            Text("ENGAGEMENT MODEL", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                models.forEach { m ->
+                    val isSelected = selectedEngagement == m.value
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { selectedEngagement = m.value },
+                        label = { Text(m.label, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = p.accentSoft,
+                            selectedLabelColor = p.accentInk,
+                            labelColor = p.textSecondary,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = p.borderHairline,
+                            selectedBorderColor = p.accentBorder,
+                        ),
+                    )
+                }
+            }
+
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Your Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Work Email *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = company, onValueChange = { company = it }, label = { Text("Company (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Project Subject *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Scope & Timeline *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Role / Project Subject *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Scope, Stack & Timeline *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
             Button(
-                onClick = { onSubmit(name, email, company, subject, message) },
+                onClick = { onSubmit(name, email, company, selectedRole, selectedEngagement, subject, message) },
                 enabled = !busy && name.isNotBlank() && email.contains("@") && subject.length >= 3 && message.length >= 10,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
             ) {
-                Text(if (busy) "Sending..." else "Send Inquiry", fontWeight = FontWeight.Bold)
+                Text(if (busy) "Sending..." else "Send Role Inquiry", fontWeight = FontWeight.Bold)
             }
         }
     }

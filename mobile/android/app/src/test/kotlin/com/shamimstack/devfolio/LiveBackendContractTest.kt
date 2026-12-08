@@ -114,6 +114,10 @@ class LiveBackendContractTest {
         val devReg = client.registerMobileDevice("Android Live Wire Test", "1.0.0")
         assertTrue("registerMobileDevice failed: $devReg", devReg is ApiResult.Success)
 
+        val devList = client.getMobileDevices()
+        assertTrue("getMobileDevices failed: $devList", devList is ApiResult.Success)
+        assertTrue("Expected registered device in list", (devList as ApiResult.Success).data.devices.isNotEmpty())
+
         val overview = client.getWorkspaceOverview()
         assertTrue("getWorkspaceOverview failed: $overview", overview is ApiResult.Success)
 

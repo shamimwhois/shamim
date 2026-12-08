@@ -14,6 +14,7 @@ use App\Models\Order;
 use App\Models\PaymentGateway;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\AiBrain\AiBrainHumanVoice;
 use Database\Seeders\PaymentGatewaySeeder;
 use Database\Seeders\PortfolioSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -296,4 +297,170 @@ test('AI Brain neutralizes user_input delimiter injection before prompting live 
         'subject' => 'License installation assistance',
         'message' => 'Need help installing my commercial package license in Laravel 13.',
     ])->assertCreated();
+});
+
+test('First-time chatbot onboarding enforces customer info validation, personalizes greeting, avoids re-asking contact, and surfaces details in Admin Inbox', function (): void {
+    $this->seed(PortfolioSeeder::class);
+
+    // 1. First-time pre-chat onboarding with require_customer_info=true rejects missing name/email
+    $this->postJson('/api/v1/assistant/conversations', [
+        'require_customer_info' => true,
+        'locale' => AiConversation::LOCALE_BN,
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['visitor_name', 'visitor_email']);
+
+    // 2. Reject invalid email format cleanly
+    $this->postJson('/api/v1/assistant/conversations', [
+        'require_customer_info' => true,
+        'visitor_name' => 'Rahat Hossain',
+        'visitor_email' => 'not-an-email',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['visitor_email']);
+
+    // 3. Valid customer info creates personalized Bengali conversation with boosted lead score
+    $created = $this->postJson('/api/v1/assistant/conversations', [
+        'require_customer_info' => true,
+        'visitor_name' => 'Rahat Hossain',
+        'visitor_email' => 'RAHAT@DhakaTech.bd',
+        'visitor_company' => 'DhakaTech Studio',
+        'client_phone' => '+8801711009988',
+        'project_type' => 'consulting',
+        'locale' => AiConversation::LOCALE_BN,
+    ])->assertCreated();
+
+    $created->assertJsonPath('conversation.visitor_name', 'Rahat Hossain')
+        ->assertJsonPath('conversation.visitor_email', 'rahat@dhakatech.bd')
+        ->assertJsonPath('conversation.visitor_company', 'DhakaTech Studio')
+        ->assertJsonPath('conversation.client_phone', '+8801711009988')
+        ->assertJsonPath('conversation.customer_info_completed', true)
+        ->assertJsonPath('conversation.mode', AiConversation::MODE_DISCOVERY)
+        ->assertJsonPath('conversation.lead_score', 30);
+
+    expect((string) $created->json('messages.0.body'))->toContain('Rahat');
+
+    $publicId = (string) $created->json('conversation.public_id');
+    $token = (string) $created->json('session_token');
+
+    // 4. Because contact info was already collected upfront, providing project details compiles the CRM brief immediately without re-asking Step 5!
+    $briefTurn = $this->withHeader('X-Assistant-Token', $token)
+        ->postJson("/api/v1/assistant/conversations/{$publicId}/messages", [
+            'body' => 'আমার একটা SaaS পোর্টাল লাগবে, Stripe পেমেন্ট ও অ্যাডমিন ড্যাশবোর্ড সহ Laravel + React ওয়েব অ্যাপ, ৬ সপ্তাহ সময়, বাজেট $5000',
+        ])
+        ->assertCreated();
+
+    $briefTurn->assertJsonPath('conversation.intake_stage', AiConversation::STAGE_PROPOSAL_READY)
+        ->assertJsonPath('conversation.intake_progress.brief_submitted', true);
+
+    expect(ContactInquiry::query()->where('email', 'rahat@dhakatech.bd')->exists())->toBeTrue();
+
+    // 5. Updating customer info mid-chat works and preserves valid state
+    $updated = $this->withHeader('X-Assistant-Token', $token)
+        ->postJson("/api/v1/assistant/conversations/{$publicId}/intake", [
+            'visitor_name' => 'Rahat H. Khan',
+            'visitor_email' => 'rahat@dhakatech.bd',
+            'visitor_company' => 'DhakaTech Holdings',
+            'client_phone' => '+8801811223344',
+        ])
+        ->assertOk();
+
+    $updated->assertJsonPath('conversation.visitor_name', 'Rahat H. Khan')
+        ->assertJsonPath('conversation.visitor_company', 'DhakaTech Holdings')
+        ->assertJsonPath('conversation.client_phone', '+8801811223344')
+        ->assertJsonPath('conversation.customer_info_completed', true);
+
+    // 6. Admin Live Inbox receives all captured customer info fields
+    $admin = User::factory()->admin()->create();
+    $inbox = $this->actingAs($admin)
+        ->getJson('/api/v1/admin/automation/conversations')
+        ->assertOk();
+
+    $row = collect($inbox->json('data'))->firstWhere('public_id', $publicId);
+    expect($row)->not->toBeNull();
+    expect($row['visitor_name'])->toBe('Rahat H. Khan');
+    expect($row['visitor_email'])->toBe('rahat@dhakatech.bd');
+    expect($row['visitor_company'])->toBe('DhakaTech Holdings');
+    expect($row['client_phone'])->toBe('+8801811223344');
+    expect($row['customer_info_completed'])->toBeTrue();
+});
+
+test('AI Brain enforces strict customer first-person perspective on suggestions and responds with mood-adaptive human empathy', function (): void {
+    $this->seed(PortfolioSeeder::class);
+
+    // 1. Direct unit check of AiBrainHumanVoice perspective sanitizer (Bengali & English)
+    $voice = app(AiBrainHumanVoice::class);
+    $fixedBn = $voice->enforceCustomerVoiceSuggestions([
+        'আপনার প্রজেক্টের বাজেট শেয়ার করুন',
+        'টেলিগ্রামে শামীমের সাথে লাইভ কথা বলুন',
+        'মার্কেটপ্লেস প্যাকেজ দেখুন',
+    ], AiConversation::LOCALE_BN);
+
+    expect($fixedBn[0])->toContain('আমার')->not->toContain('আপনার');
+    expect($fixedBn[0])->toContain('শেয়ার করতে চাই');
+    expect($fixedBn[1])->toBe('আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই');
+    expect($fixedBn[2])->toBe('আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই');
+
+    $fixedEn = $voice->enforceCustomerVoiceSuggestions([
+        'Tell me about your project idea',
+        'Share your budget range',
+    ], AiConversation::LOCALE_EN);
+
+    expect($fixedEn[0])->toStartWith('I want to share my');
+    expect($fixedEn[1])->toStartWith('I’d like to share my');
+
+    // 2. Mood-reactive Bengali reply addresses stressed customer warmly by name & never emits bot-imperative chips
+    $created = $this->postJson('/api/v1/assistant/conversations', [
+        'require_customer_info' => true,
+        'visitor_name' => 'Farhan Islam',
+        'visitor_email' => 'farhan@example.bd',
+        'visitor_company' => 'Sylhet Retail',
+        'locale' => AiConversation::LOCALE_BN,
+    ])->assertCreated();
+
+    $publicId = (string) $created->json('conversation.public_id');
+    $token = (string) $created->json('session_token');
+
+    $stressedTurn = $this->withHeader('X-Assistant-Token', $token)
+        ->postJson("/api/v1/assistant/conversations/{$publicId}/messages", [
+            'body' => 'আমার পেমেন্ট নিয়ে খুব সমস্যা হচ্ছে আর টেনশন হচ্ছে, জরুরি সাহায্য দরকার',
+        ])
+        ->assertCreated();
+
+    expect((string) $stressedTurn->json('reply_message.body'))->toContain('Farhan', 'নিশ্চিন্ত থাকুন');
+    foreach ($stressedTurn->json('suggested_actions') as $chip) {
+        expect((string) $chip)->not->toContain('আপনার');
+        expect((string) $chip)->not->toContain('বলুন');
+        expect((string) $chip)->not->toContain('দেখুন');
+    }
+
+    // 3. Live LLM accidental second-person suggested_actions are sanitized at runtime too
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin)
+        ->putJson('/api/v1/admin/automation/config', [
+            'ai_provider' => 'gemini',
+            'ai_api_key' => 'AIzaSyTestHumanVoiceSanitizerKey1234',
+            'ai_enabled' => true,
+        ])
+        ->assertOk();
+
+    ClientConciergeAgent::fake([
+        [
+            'reply' => 'একদম নিশ্চিন্ত থাকুন Farhan! আমি এখনই আপনার বিষয়টি দেখে দিচ্ছি।',
+            'needs_human_handoff' => false,
+            'handoff_reason' => '',
+            'suggested_actions' => [
+                'আপনার আইডিয়া শেয়ার করুন',
+                'টেলিগ্রামে শামীমের সাথে কথা বলুন',
+            ],
+        ],
+    ]);
+
+    $llmTurn = $this->withHeader('X-Assistant-Token', $token)
+        ->postJson("/api/v1/assistant/conversations/{$publicId}/messages", [
+            'body' => 'আমার ব্যবসার জন্য কী করলে ভালো হবে?',
+        ])
+        ->assertCreated();
+
+    $llmChips = $llmTurn->json('suggested_actions');
+    expect($llmChips[0])->toContain('আমার')->not->toContain('আপনার');
+    expect($llmChips[1])->toBe('আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই');
 });

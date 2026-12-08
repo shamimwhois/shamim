@@ -22,7 +22,7 @@ it('serves native mobile app bootstrap config without requiring authentication',
     $this->getJson('/api/v1/mobile/config')
         ->assertOk()
         ->assertJsonPath('app.api_version', 'v1')
-        ->assertJsonPath('app.server_version', '4.0.0')
+        ->assertJsonPath('app.server_version', '4.1.0')
         ->assertJsonPath('features.reviews_count', 6)
         ->assertJsonStructure([
             'app' => ['name', 'brand_mark', 'api_version', 'server_version', 'min_supported_version', 'latest_version', 'currency'],

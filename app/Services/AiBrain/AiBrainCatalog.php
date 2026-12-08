@@ -223,27 +223,27 @@ final readonly class AiBrainCatalog
     {
         if ($locale === AiConversation::LOCALE_BN) {
             return [
-                'ই-কমার্স ও পেমেন্ট ওয়েবসাইট',
-                'মাল্টি-টেন্যান্ট SaaS অ্যাপ',
-                'বিজনেস ERP / ম্যানেজমেন্ট পোর্টাল',
-                'AI চ্যাটবট ও অটোমেশন',
+                'আমার ই-কমার্স ও পেমেন্ট ওয়েবসাইট লাগবে',
+                'আমি মাল্টি-টেন্যান্ট SaaS অ্যাপ বানাতে চাই',
+                'আমার বিজনেস ERP / ম্যানেজমেন্ট পোর্টাল লাগবে',
+                'আমি AI চ্যাটবট ও অটোমেশন করতে চাই',
             ];
         }
 
         if ($locale === AiConversation::LOCALE_BANGLISH) {
             return [
-                'E-Commerce + bKash/SSLCommerz site',
-                'SaaS Web Application',
-                'Business ERP / CRM Portal',
-                'AI Chatbot & Automation',
+                'Amar ekta E-Commerce + bKash/SSLCommerz site lagbe',
+                'Ami ekta SaaS Web Application banate chai',
+                'Amar Business ERP / CRM Portal dorkar',
+                'Ami AI Chatbot & Automation korte chai',
             ];
         }
 
         return [
-            'E-Commerce + Payments',
-            'Multi-Tenant SaaS App',
-            'Business ERP / CRM Portal',
-            'AI Agent & Automation',
+            'I need an E-Commerce store with payments',
+            'I want to build a Multi-Tenant SaaS App',
+            'I need a Business ERP / CRM Portal',
+            'I want an AI Agent & Workflow Automation',
         ];
     }
 
@@ -257,58 +257,58 @@ final readonly class AiBrainCatalog
         return match ($category) {
             'ecommerce' => $isBn
                 ? [
-                    'bKash/Nagad + SSLCommerz + অ্যাডমিন প্যানেল',
-                    'মাল্টি-ভেন্ডর মার্কেটপ্লেস + ইনভয়েস',
-                    'Stripe + ডিজিটাল প্রোডাক্ট ডাউনলোড',
+                    'আমার bKash/Nagad + SSLCommerz + অ্যাডমিন প্যানেল লাগবে',
+                    'আমি মাল্টি-ভেন্ডর মার্কেটপ্লেস + অটো ইনভয়েস চাই',
+                    'আমার Stripe + ডিজিটাল প্রোডাক্ট ডাউনলোড লাগবে',
                 ]
                 : [
-                    'bKash, Nagad, SSLCommerz + Admin Dashboard',
-                    'Multi-vendor + Inventory + PDF Invoices',
-                    'Stripe Checkout + Digital License Delivery',
+                    'I need bKash, Nagad, SSLCommerz + Admin Dashboard',
+                    'I want Multi-vendor + Inventory + PDF Invoices',
+                    'I need Stripe Checkout + Digital License Delivery',
                 ],
             'saas' => $isBn
                 ? [
-                    'সাবস্ক্রিপশন বিলিং + রোল পারমিশন (RBAC)',
-                    'মাল্টি-টেন্যান্ট ওয়ার্কস্পেস + API',
-                    'অ্যানালিটিক্স ড্যাশবোর্ড + টিম ইনভাইট',
+                    'আমার সাবস্ক্রিপশন বিলিং + রোল পারমিশন (RBAC) লাগবে',
+                    'আমি মাল্টি-টেন্যান্ট ওয়ার্কস্পেস + API চাই',
+                    'আমার অ্যানালিটিক্স ড্যাশবোর্ড + টিম ইনভাইট লাগবে',
                 ]
                 : [
-                    'Subscriptions + Role Permissions (RBAC)',
-                    'Multi-tenant Workspaces + REST API',
-                    'Analytics Dashboard + Team Invites + Audit Logs',
+                    'I need Subscriptions + Role Permissions (RBAC)',
+                    'I want Multi-tenant Workspaces + REST API',
+                    'I need an Analytics Dashboard + Team Invites',
                 ],
             'ai_automation' => $isBn
                 ? [
-                    '২৪/৭ অটো কাস্টমার সাপোর্ট + ক্লায়েন্ট ইনটেক',
-                    'টেলিগ্রাম বট + CRM লিড অটোমেশন',
-                    'নিজস্ব ডাটাবেস/ডকুমেন্ট RAG অ্যাসিস্ট্যান্ট',
+                    'আমি ২৪/৭ অটো কাস্টমার সাপোর্ট + ক্লায়েন্ট ইনটেক চাই',
+                    'আমার টেলিগ্রাম বট + CRM লিড অটোমেশন লাগবে',
+                    'আমি নিজস্ব ডাটাবেস/ডকুমেন্ট RAG অ্যাসিস্ট্যান্ট চাই',
                 ]
                 : [
-                    '24/7 Customer Support + Auto Project Intake',
-                    'Telegram / WhatsApp Handoff + CRM Sync',
-                    'Custom Knowledge Base / RAG Assistant',
+                    'I want 24/7 Customer Support + Auto Project Intake',
+                    'I need Telegram / WhatsApp Handoff + CRM Sync',
+                    'I want a Custom Knowledge Base / RAG Assistant',
                 ],
             'rescue_audit' => $isBn
                 ? [
-                    'স্লো সাইট ও ডাটাবেস স্পিড অপটিমাইজেশন',
-                    'সিকিউরিটি অডিট ও পেমেন্ট বাগ ফিক্স',
-                    'পুরোনো লারাভেল থেকে Laravel 13 আপগ্রেড',
+                    'আমার স্লো সাইট ও ডাটাবেস স্পিড অপটিমাইজেশন দরকার',
+                    'আমার সিকিউরিটি অডিট ও পেমেন্ট বাগ ফিক্স লাগবে',
+                    'আমি পুরোনো লারাভেল থেকে Laravel 13 আপগ্রেড করতে চাই',
                 ]
                 : [
-                    'Slow Database / API Speed Optimization',
-                    'Security Audit & Payment Bug Fixes',
-                    'Upgrade Legacy App to Laravel 13 + PHP 8.5',
+                    'I need Slow Database / API Speed Optimization',
+                    'I need a Security Audit & Payment Bug Fixes',
+                    'I want to upgrade my Legacy App to Laravel 13',
                 ],
             default => $isBn
                 ? [
-                    'ইউজার অথ + অ্যাডমিন ড্যাশবোর্ড + রিপোর্ট',
-                    'পেমেন্ট গেটওয়ে + ইনভয়েস + নোটিফিকেশন',
-                    'রেস্ট API + মোবাইল অ্যাপ ইন্টিগ্রেশন',
+                    'আমার ইউজার অথ + অ্যাডমিন ড্যাশবোর্ড + রিপোর্ট লাগবে',
+                    'আমার পেমেন্ট গেটওয়ে + ইনভয়েস + নোটিফিকেশন লাগবে',
+                    'আমার রেস্ট API + মোবাইল অ্যাপ ইন্টিগ্রেশন লাগবে',
                 ]
                 : [
-                    'User Auth, RBAC Admin Dashboard & Reports',
-                    'Payment Gateway + Automated Invoicing',
-                    'REST API + Mobile App & Webhook Integrations',
+                    'I need User Auth, RBAC Admin Dashboard & Reports',
+                    'I need Payment Gateways + Automated Invoicing',
+                    'I need a REST API + Mobile App Integration',
                 ],
         };
     }
@@ -320,16 +320,16 @@ final readonly class AiBrainCatalog
     {
         if ($locale === AiConversation::LOCALE_BN) {
             return [
-                'ওয়েব অ্যাপ (Laravel + React)',
-                'ওয়েব + মোবাইল অ্যাপ API',
-                'শুধু ব্যাকএন্ড API ও অ্যাডমিন',
+                'আমার ওয়েব অ্যাপ (Laravel + React) লাগবে',
+                'আমার ওয়েব + মোবাইল অ্যাপ API দুটোই লাগবে',
+                'আমার শুধু ব্যাকএন্ড API ও অ্যাডমিন প্যানেল লাগবে',
             ];
         }
 
         return [
-            'Full-Stack Web App (Laravel + React)',
-            'Web App + Mobile REST API',
-            'Backend API & Admin Panel Only',
+            'I need a Full-Stack Web App (Laravel + React)',
+            'I want both Web App + Mobile REST API',
+            'I only need a Backend API & Admin Panel',
         ];
     }
 
@@ -340,16 +340,16 @@ final readonly class AiBrainCatalog
     {
         if ($locale === AiConversation::LOCALE_BN) {
             return [
-                '১ মাসের মধ্যে · বাজেট আলোচনা সাপেক্ষে',
-                '৪–৮ সপ্তাহ · মিড-রেঞ্জ বাজেট ($2k–$5k)',
-                'জরুরি (২–৩ সপ্তাহ) · গাইড করুন',
+                'আমার ১ মাসের মধ্যে দরকার · বাজেট নিয়ে কথা বলতে চাই',
+                'আমার ৪–৮ সপ্তাহ সময় আছে · মিড-রেঞ্জ বাজেট ($2k–$5k)',
+                'আমার ২–৩ সপ্তাহে জরুরি লঞ্চ দরকার · একটু গাইড করুন',
             ];
         }
 
         return [
-            '4–6 weeks · $2,500–$5,000',
-            '6–10 weeks · $5,000–$10,000',
-            'Flexible timeline · Please recommend budget',
+            'I have 4–6 weeks · $2,500–$5,000 budget',
+            'I have 6–10 weeks · $5,000–$10,000 budget',
+            'My timeline is flexible · please suggest a lean MVP budget',
         ];
     }
 }

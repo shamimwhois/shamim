@@ -37,6 +37,9 @@ use Illuminate\Support\Str;
  * @property int|null $telegram_thread_message_id
  * @property int|null $contact_inquiry_id
  * @property CarbonImmutable|null $last_message_at
+ * @property bool $visitor_is_online
+ * @property CarbonImmutable|null $visitor_last_seen_at
+ * @property CarbonImmutable|null $admin_notified_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read User|null $user
@@ -163,6 +166,9 @@ class AiConversation extends Model
             'handoff_requested_at' => 'immutable_datetime',
             'handoff_approved_at' => 'immutable_datetime',
             'last_message_at' => 'immutable_datetime',
+            'visitor_is_online' => 'boolean',
+            'visitor_last_seen_at' => 'immutable_datetime',
+            'admin_notified_at' => 'immutable_datetime',
             'telegram_thread_message_id' => 'integer',
         ];
     }
@@ -179,6 +185,46 @@ class AiConversation extends Model
         }
 
         return hash_equals($this->session_token_hash, hash('sha256', $plainToken));
+    }
+
+    public function hasCustomerInfo(): bool
+    {
+        return $this->user_id !== null
+            || (
+                filled($this->visitor_name)
+                && filled($this->visitor_email)
+                && filter_var((string) $this->visitor_email, FILTER_VALIDATE_EMAIL) !== false
+            );
+    }
+
+    public function isAuthenticatedMember(): bool
+    {
+        return $this->user_id !== null;
+    }
+
+    public function isVisitorCurrentlyOnline(): bool
+    {
+        if (! $this->visitor_is_online) {
+            return false;
+        }
+
+        $seen = $this->visitor_last_seen_at ?? $this->last_message_at;
+        if ($seen === null) {
+            return false;
+        }
+
+        return $seen->greaterThanOrEqualTo(now()->subMinutes(5));
+    }
+
+    public function clientPhone(): ?string
+    {
+        /** @var array<string, mixed> $data */
+        $data = is_array($this->intake_data) ? $this->intake_data : [];
+        $phone = isset($data['client_phone']) && is_string($data['client_phone'])
+            ? trim($data['client_phone'])
+            : '';
+
+        return $phone !== '' ? $phone : null;
     }
 
     /**
@@ -209,9 +255,7 @@ class AiConversation extends Model
             || filled($this->budget_range)
             || filled($data['timeline'] ?? null)
             || filled($data['budget_range'] ?? null);
-        $hasContact = filled($this->visitor_name)
-            && filled($this->visitor_email)
-            && filter_var((string) $this->visitor_email, FILTER_VALIDATE_EMAIL) !== false;
+        $hasContact = $this->hasCustomerInfo();
 
         $completedSteps = ($hasCategory ? 1 : 0)
             + ($hasScope ? 1 : 0)

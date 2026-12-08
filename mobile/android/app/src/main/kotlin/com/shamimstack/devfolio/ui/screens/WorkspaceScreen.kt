@@ -1,26 +1,39 @@
 package com.shamimstack.devfolio.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shamimstack.devfolio.BuildConfig
 import com.shamimstack.devfolio.core.model.AdminCustomerReviewDto
 import com.shamimstack.devfolio.core.model.OrderDto
 import com.shamimstack.devfolio.core.model.ProductCategoryDto
@@ -31,11 +44,37 @@ import com.shamimstack.devfolio.ui.AppViewModel
 import com.shamimstack.devfolio.ui.DevFolioUiState
 import com.shamimstack.devfolio.ui.components.*
 
+private data class SectionHeaderMeta(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+)
+
+private fun sectionMetaFor(section: String): SectionHeaderMeta = when (section) {
+    "overview_personal" -> SectionHeaderMeta("Overview", "Licenses, orders & connected devices", Icons.Rounded.Dashboard)
+    "overview_creator" -> SectionHeaderMeta("Overview", "Earnings, storefront & published articles", Icons.Rounded.Dashboard)
+    "overview_mgmt" -> SectionHeaderMeta("Overview", "Revenue, ratings & live platform metrics", Icons.Rounded.Dashboard)
+    "pkg_queue" -> SectionHeaderMeta("Package Queue", "Review submissions & store catalog", Icons.Rounded.Inventory2)
+    "my_packages" -> SectionHeaderMeta("My Packages", "Create, submit & manage listings", Icons.Rounded.Inventory2)
+    "members" -> SectionHeaderMeta("Members", "Registered accounts & publishing access", Icons.Rounded.Group)
+    "reviews" -> SectionHeaderMeta("Reviews & Invites", "Moderate feedback & create invite links", Icons.Rounded.StarRate)
+    "inquiries" -> SectionHeaderMeta("Inquiries", "Client project & hiring messages", Icons.Rounded.MailOutline)
+    "inbox" -> SectionHeaderMeta("Live Inbox", "AI & Telegram support conversations", Icons.Rounded.Forum)
+    "gateways" -> SectionHeaderMeta("Payment Gateways", "Live checkout providers & setup status", Icons.Rounded.AccountBalanceWallet)
+    "all_orders" -> SectionHeaderMeta("All Orders", "Invoices & manual transfer verification", Icons.AutoMirrored.Rounded.ReceiptLong)
+    "orders" -> SectionHeaderMeta("Orders & Licenses", "Invoices, license keys & purchase reviews", Icons.AutoMirrored.Rounded.ReceiptLong)
+    "my_posts" -> SectionHeaderMeta("Writing & Drafts", "Technical articles, notes & drafts", Icons.Rounded.EditNote)
+    "profile" -> SectionHeaderMeta("Profile & Devices", "Account details & active sessions", Icons.Rounded.ManageAccounts)
+    else -> SectionHeaderMeta("Account", "Manage your workspace", Icons.Rounded.AccountCircle)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkspaceScreen(
     state: DevFolioUiState,
     vm: AppViewModel,
+    activeSection: String = vm.resolvedWorkspaceSection(),
+    onOpenSidebar: () -> Unit = {},
 ) {
     val p = LocalDevFolioPalette.current
     val context = LocalContext.current
@@ -46,14 +85,8 @@ fun WorkspaceScreen(
         return
     }
 
-    val defaultSection = remember(user.id, user.role) {
-        when {
-            user.isAdmin -> "admin_overview"
-            user.isSeller -> "seller_overview"
-            else -> "client_home"
-        }
-    }
-    var section by remember(user.id, user.role) { mutableStateOf(defaultSection) }
+    val section = activeSection.ifBlank { vm.defaultSectionFor(user) }
+    val headerMeta = remember(section) { sectionMetaFor(section) }
 
     // Modal sheet states
     var reviewOrderTarget by remember { mutableStateOf<OrderDto?>(null) }
@@ -63,7 +96,7 @@ fun WorkspaceScreen(
     var deletePackageTarget by remember { mutableStateOf<SellerProductDto?>(null) }
     var rejectPackageTarget by remember { mutableStateOf<SellerProductDto?>(null) }
 
-    // Invite form state (Admin)
+    // Invite form state
     var invName by remember { mutableStateOf("") }
     var invEmail by remember { mutableStateOf("") }
     var invCompany by remember { mutableStateOf("") }
@@ -80,135 +113,98 @@ fun WorkspaceScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Role-Adaptive Identity Header
+        // Sleek Section Banner + 1-Tap Sidebar Menu Trigger
         item {
-            val roleTone = when {
-                user.isAdmin -> PillTone.Accent
-                user.isSeller -> PillTone.Amber
-                else -> PillTone.Neutral
-            }
-            DevFolioCard(accentBorder = true) {
+            DevFolioCard(accentBorder = true, accentWash = true) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(p.accentSoft)
+                            .border(1.dp, p.accentBorder, RoundedCornerShape(13.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = headerMeta.icon,
+                            contentDescription = null,
+                            tint = p.accentInk,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(user.name, style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
-                            StatusPill(user.displayRoleLabel, roleTone)
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(user.email, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = when {
-                                user.isAdmin -> "Platform Governance · Seller Queue · Users · Payments · AI Brain"
-                                user.isSeller -> "Seller Studio · Package Publishing · Revenue · Articles"
-                                else -> "Customer / Client Portal · Orders · Licenses · Writing"
-                            },
+                            text = headerMeta.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = p.textPrimary,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = headerMeta.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = p.textSecondary,
+                            maxLines = 1,
                         )
                     }
-                    OutlinedButton(onClick = { vm.signOut() }, border = BorderStroke(1.dp, p.borderStrong)) {
-                        Text("Sign Out", fontSize = 12.sp, color = p.textPrimary)
+                    FilledTonalButton(
+                        onClick = onOpenSidebar,
+                        shape = RoundedCornerShape(11.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = p.subtle,
+                            contentColor = p.textPrimary,
+                        ),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.MenuOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = p.accentInk)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Menu", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
-        // Strict Role-Scoped Section Rail
-        item {
-            val sections = buildList {
-                when {
-                    user.isAdmin -> {
-                        add("admin_overview" to "Admin KPIs")
-                        add("admin_pkg_queue" to "Pkg Queue (${state.adminReviewQueueProducts.size})")
-                        add("admin_users" to "Users (${state.adminUsers.size})")
-                        add("admin_reviews" to "Reviews (${state.adminReviewCounts.pending})")
-                        add("admin_inquiries" to "Inquiries (${state.adminInquiries.size})")
-                        add("admin_inbox" to "AI & Telegram")
-                        add("admin_payments" to "Gateways (${state.adminGateways.size})")
-                        add("admin_orders" to "All Orders (${state.adminOrders.size})")
-                        add("profile" to "Profile")
-                    }
-                    user.isSeller -> {
-                        add("seller_overview" to "Seller Studio")
-                        add("seller_packages" to "My Packages (${state.sellerProducts.size})")
-                        add("my_posts" to "Articles (${state.myPosts.size})")
-                        add("orders" to "My Orders (${state.buyerOrders.size})")
-                        add("profile" to "Profile")
-                    }
-                    else -> {
-                        add("client_home" to "Client Hub")
-                        add("orders" to "Orders & Licenses (${state.buyerOrders.size})")
-                        add("my_posts" to "My Drafts (${state.myPosts.size})")
-                        add("profile" to "Profile")
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                sections.forEach { (key, label) ->
-                    FilterChip(
-                        selected = section == key,
-                        onClick = { section = key },
-                        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = p.accentSoft,
-                            selectedLabelColor = p.accentInk,
-                            labelColor = p.textSecondary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = section == key,
-                            borderColor = p.borderHairline,
-                            selectedBorderColor = p.accentBorder,
-                        ),
-                    )
-                }
-            }
-        }
-
         // ============================================================
-        // 1. CUSTOMER / CLIENT ROLE HOME
+        // 1. PERSONAL OVERVIEW
         // ============================================================
-        if (section == "client_home" && user.isClient) {
+        if (section == "overview_personal" && user.isClient) {
             item {
                 val pm = state.personalMetrics
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricTile(
-                            label = "Active Licenses",
+                            label = "Licenses",
                             value = "${pm?.activeLicenses ?: 0}",
-                            hint = "Ready to download",
+                            hint = "Active downloads",
                             highlight = true,
+                            icon = Icons.Rounded.Key,
                             modifier = Modifier.weight(1f),
                         )
                         MetricTile(
-                            label = "My Orders",
+                            label = "Orders",
                             value = "${pm?.buyerOrders ?: state.buyerOrders.size}",
                             hint = "Invoices & receipts",
+                            icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricTile(
-                            label = "My Drafts",
+                            label = "Drafts",
                             value = "${pm?.totalPosts ?: state.myPosts.size}",
-                            hint = "${pm?.draftPosts ?: 0} drafts",
+                            hint = "${pm?.draftPosts ?: 0} saved",
+                            icon = Icons.Rounded.EditNote,
                             modifier = Modifier.weight(1f),
                         )
                         MetricTile(
-                            label = "Connected Devices",
+                            label = "Devices",
                             value = "${state.myDevices.size}",
-                            hint = "Hardware vault",
+                            hint = "Signed in",
+                            icon = Icons.Rounded.Smartphone,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -216,12 +212,13 @@ fun WorkspaceScreen(
             }
             item {
                 DevFolioCard {
-                    Text("CLIENT QUICK ACTIONS", style = MaterialTheme.typography.labelSmall, color = p.accentInk)
+                    Text("QUICK ACTIONS", style = MaterialTheme.typography.labelSmall, color = p.accentInk)
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { vm.selectTab(AppTab.Marketplace) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                         ) {
                             Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -230,68 +227,74 @@ fun WorkspaceScreen(
                         }
                         OutlinedButton(
                             onClick = { vm.selectTab(AppTab.AiBrain) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, p.borderStrong),
                         ) {
-                            Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(16.dp), tint = p.textPrimary)
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = p.textPrimary)
                             Spacer(Modifier.width(6.dp))
-                            Text("AI Consultant", fontSize = 12.sp, color = p.textPrimary)
+                            Text("AI Chat", fontSize = 12.sp, color = p.textPrimary)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { section = "orders" },
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { vm.openWorkspaceSection("orders") },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, p.accentBorder),
                     ) {
                         Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp), tint = p.accentInk)
                         Spacer(Modifier.width(6.dp))
-                        Text("View My Orders & License Keys", fontSize = 12.sp, color = p.accentInk, fontWeight = FontWeight.SemiBold)
+                        Text("View Orders & License Keys", fontSize = 12.sp, color = p.accentInk, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
         // ============================================================
-        // 2. SELLER ROLE STUDIO (KPIs + PACKAGE MANAGER)
+        // 2. CREATOR / PUBLISHING OVERVIEW & PACKAGES
         // ============================================================
-        if (section == "seller_overview" && user.isSeller) {
+        if (section == "overview_creator" && user.isSeller) {
             item {
                 val sm = state.sellerMetrics
                 if (sm == null && state.adminLoading) {
-                    LoadingBlock("Loading Seller Studio metrics...")
+                    LoadingBlock("Loading overview...")
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MetricTile(
-                                label = "Net Payout",
+                                label = "Net Earnings",
                                 value = sm?.formattedNet ?: "$0.00",
                                 hint = "After platform fee",
                                 highlight = true,
+                                icon = Icons.Rounded.AccountBalanceWallet,
                                 modifier = Modifier.weight(1f),
                             )
                             MetricTile(
                                 label = "Gross Sales",
                                 value = sm?.formattedGross ?: "$0.00",
-                                hint = "${sm?.totalSales ?: 0} paid sales",
+                                hint = "${sm?.totalSales ?: 0} paid orders",
+                                icon = Icons.AutoMirrored.Rounded.TrendingUp,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MetricTile(
-                                label = "Published Pkgs",
+                                label = "Published",
                                 value = "${sm?.publishedProducts ?: 0}/${sm?.totalProducts ?: 0}",
-                                hint = "Live on marketplace",
+                                hint = "Live on Store",
+                                icon = Icons.Rounded.Inventory2,
                                 modifier = Modifier.weight(1f),
                             )
                             MetricTile(
-                                label = "Pending Review",
+                                label = "In Review",
                                 value = "${sm?.pendingReviewProducts ?: 0}",
-                                hint = "Admin approval queue",
+                                hint = "Pending approval",
+                                icon = Icons.Rounded.PendingActions,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MetricTile(
                                 label = "Platform Fee",
                                 value = sm?.formattedCommission ?: "$0.00",
@@ -299,46 +302,50 @@ fun WorkspaceScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             MetricTile(
-                                label = "Published Posts",
+                                label = "Articles",
                                 value = "${state.personalMetrics?.publishedPosts ?: 0}",
-                                hint = "${state.personalMetrics?.totalViews ?: 0} total views",
+                                hint = "${state.personalMetrics?.totalViews ?: 0} views",
+                                icon = Icons.Rounded.EditNote,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(2.dp))
                         Button(
                             onClick = { showCreatePackageSheet = true },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                         ) {
-                            Icon(Icons.Rounded.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Publish New Marketplace Package", fontWeight = FontWeight.Bold)
+                            Text("Publish New Package", fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = { showCreatePostSheet = true },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, p.borderStrong),
                         ) {
                             Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp), tint = p.textPrimary)
                             Spacer(Modifier.width(8.dp))
-                            Text("Write & Publish Engineering Article", color = p.textPrimary, fontWeight = FontWeight.SemiBold)
+                            Text("Write New Article", color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
 
-        if (section == "seller_packages" && user.isSeller) {
+        if (section == "my_packages" && user.isSeller) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("MY SELLER PACKAGES", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                    Text("LISTINGS (${state.sellerProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
                     Button(
                         onClick = { showCreatePackageSheet = true },
+                        shape = RoundedCornerShape(11.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
@@ -351,10 +358,10 @@ fun WorkspaceScreen(
             if (state.sellerProducts.isEmpty()) {
                 item {
                     DevFolioCard {
-                        Text("No packages published yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                        Text("No packages yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Create your first Laravel package, kit, or template and submit it for Admin approval.",
+                            "Create your first Laravel package, kit, or starter template and submit it for review.",
                             style = MaterialTheme.typography.bodySmall,
                             color = p.textSecondary,
                         )
@@ -362,9 +369,9 @@ fun WorkspaceScreen(
                 }
             } else {
                 items(state.sellerProducts, key = { "spkg_${it.id}" }) { pkg ->
-                    SellerPackageCard(
+                    PackageListingCard(
                         pkg = pkg,
-                        isAdminQueue = false,
+                        isReviewQueue = false,
                         onDelete = { deletePackageTarget = pkg },
                     )
                 }
@@ -372,66 +379,64 @@ fun WorkspaceScreen(
         }
 
         // ============================================================
-        // 3. ADMIN COMMAND CENTER SECTIONS
+        // 3. PLATFORM MANAGEMENT OVERVIEW & TOOLS
         // ============================================================
-        if (section == "admin_overview" && user.isAdmin) {
+        if (section == "overview_mgmt" && user.isAdmin) {
             item {
                 val m = state.workspaceMetrics
                 if (m == null) {
-                    LoadingBlock("Loading admin telemetry...")
+                    LoadingBlock("Loading overview...")
                 } else {
-                    val admins = m.usersByRole["admin"] ?: 0
-                    val sellers = m.usersByRole["seller"] ?: 0
-                    val clients = m.usersByRole["user"] ?: 0
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Paid Revenue", m.formattedRevenue, "${m.paidOrders}/${m.totalOrders} orders", highlight = true, modifier = Modifier.weight(1f))
-                            MetricTile("Client CSAT", "${String.format("%.1f", m.averageCustomerRating)} ★", "${m.approvedCustomerReviews} live · ${m.pendingCustomerReviews} pending", modifier = Modifier.weight(1f))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Revenue", m.formattedRevenue, "${m.paidOrders}/${m.totalOrders} orders", highlight = true, icon = Icons.Rounded.Payments, modifier = Modifier.weight(1f))
+                            MetricTile("Rating", "${String.format("%.1f", m.averageCustomerRating)} ★", "${m.approvedCustomerReviews} live · ${m.pendingCustomerReviews} pending", icon = Icons.Rounded.StarRate, modifier = Modifier.weight(1f))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Users by Role", "${m.totalUsers}", "$admins Admin · $sellers Seller · $clients Client", modifier = Modifier.weight(1f))
-                            MetricTile("Pkg Queue", "${state.adminReviewQueueProducts.size}", "${m.totalProducts} total pkgs", modifier = Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Members", "${m.totalUsers}", "Registered accounts", icon = Icons.Rounded.Group, modifier = Modifier.weight(1f))
+                            MetricTile("Queue", "${state.adminReviewQueueProducts.size}", "${m.totalProducts} packages", icon = Icons.Rounded.Inventory2, modifier = Modifier.weight(1f))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Live Handoffs", "${m.activeHandoffs}", "AI & Telegram", modifier = Modifier.weight(1f))
-                            MetricTile("Gateways", "${m.enabledGateways}/${m.totalGateways}", "Stripe · Binance · Crypto", modifier = Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Live Support", "${m.activeHandoffs}", "Active threads", icon = Icons.Rounded.Forum, modifier = Modifier.weight(1f))
+                            MetricTile("Gateways", "${m.enabledGateways}/${m.totalGateways}", "Payment channels", icon = Icons.Rounded.AccountBalanceWallet, modifier = Modifier.weight(1f))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Hire Inquiries", "${m.unreadInquiries}", "Unread CRM", modifier = Modifier.weight(1f))
-                            MetricTile("Articles", "${m.publishedPosts}", "Published blog", modifier = Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Inquiries", "${m.unreadInquiries}", "Unread messages", icon = Icons.Rounded.MailOutline, modifier = Modifier.weight(1f))
+                            MetricTile("Articles", "${m.publishedPosts}", "Published posts", icon = Icons.Rounded.EditNote, modifier = Modifier.weight(1f))
                         }
                         Button(
                             onClick = { vm.adminTrainBrainNow() },
                             enabled = !state.busyAction,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                         ) {
-                            Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Train Self-Learning AI Brain Now", fontWeight = FontWeight.Bold)
+                            Text("Sync AI Knowledge Base", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-        // ADMIN SELLER PACKAGE REVIEW QUEUE
-        if (section == "admin_pkg_queue" && user.isAdmin) {
+        // PACKAGE REVIEW QUEUE
+        if (section == "pkg_queue" && user.isAdmin) {
             item {
-                Text("PENDING SELLER SUBMISSIONS (${state.adminReviewQueueProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                Text("PENDING SUBMISSIONS (${state.adminReviewQueueProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
             }
             if (state.adminReviewQueueProducts.isEmpty()) {
                 item {
                     DevFolioCard {
-                        Text("Review queue is clear", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                        Text("All seller-submitted packages have been reviewed.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                        Text("Queue is clear", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                        Text("All submitted packages have been reviewed.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                     }
                 }
             } else {
                 items(state.adminReviewQueueProducts, key = { "qpkg_${it.id}" }) { pkg ->
-                    SellerPackageCard(
+                    PackageListingCard(
                         pkg = pkg,
-                        isAdminQueue = true,
+                        isReviewQueue = true,
                         onApprove = { vm.adminReviewPackage(pkg.id, "approve") },
                         onReject = { rejectPackageTarget = pkg },
                         onArchive = { vm.adminReviewPackage(pkg.id, "archive") },
@@ -442,12 +447,12 @@ fun WorkspaceScreen(
             if (state.sellerProducts.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(6.dp))
-                    Text("ALL PLATFORM PACKAGES (${state.sellerProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                    Text("ALL PACKAGES (${state.sellerProducts.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                 }
                 items(state.sellerProducts.take(12), key = { "allpkg_${it.id}" }) { pkg ->
-                    SellerPackageCard(
+                    PackageListingCard(
                         pkg = pkg,
-                        isAdminQueue = true,
+                        isReviewQueue = true,
                         onApprove = if (pkg.status != "published") ({ vm.adminReviewPackage(pkg.id, "approve") }) else null,
                         onReject = if (pkg.status == "submitted") ({ rejectPackageTarget = pkg }) else null,
                         onArchive = if (pkg.status != "archived") ({ vm.adminReviewPackage(pkg.id, "archive") }) else null,
@@ -456,12 +461,12 @@ fun WorkspaceScreen(
             }
         }
 
-        // ADMIN USERS & ROLE GOVERNANCE (Admin / Seller / Client)
-        if (section == "admin_users" && user.isAdmin) {
+        // MEMBERS DIRECTORY
+        if (section == "members" && user.isAdmin) {
             items(state.adminUsers, key = { "adm_u_${it.id}" }) { u ->
                 val isSelf = u.id == user.id
-                val isPeerAdmin = u.role == "admin"
-                DevFolioCard(accentBorder = isPeerAdmin) {
+                val isOwner = u.role == "admin"
+                DevFolioCard(accentBorder = isOwner) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -471,34 +476,23 @@ fun WorkspaceScreen(
                             Text(u.name, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
                             Text(u.email, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val roleLabel = when (u.role) {
-                                "admin" -> "Admin"
-                                "seller" -> "Seller"
-                                else -> "Client"
-                            }
-                            StatusPill(
-                                roleLabel,
-                                when (u.role) {
-                                    "admin" -> PillTone.Accent
-                                    "seller" -> PillTone.Amber
-                                    else -> PillTone.Neutral
-                                },
-                            )
-                            if (u.suspended) StatusPill("Suspended", PillTone.Danger)
+                        if (u.suspended) {
+                            StatusPill("Suspended", PillTone.Danger)
+                        } else if (u.role == "seller") {
+                            StatusPill("Creator", PillTone.Neutral)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "${u.productsCount} pkgs · ${u.ordersCount} orders · ${u.postsCount} posts",
+                        text = "${u.productsCount} packages · ${u.ordersCount} orders · ${u.postsCount} articles",
                         style = MaterialTheme.typography.labelSmall,
                         color = p.textSecondary,
                     )
-                    if (!isSelf && !isPeerAdmin) {
+                    if (!isSelf && !isOwner) {
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val targetRole = if (u.role == "seller") "user" else "seller"
-                            val toggleLabel = if (u.role == "seller") "Set as Client" else "Promote to Seller"
+                            val toggleLabel = if (u.role == "seller") "Remove Publishing" else "Enable Publishing"
                             FilledTonalButton(
                                 onClick = { vm.adminUpdateUserRole(u.id, targetRole) },
                                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -526,11 +520,11 @@ fun WorkspaceScreen(
             }
         }
 
-        // ADMIN REVIEWS & SIGNED INVITE GENERATOR
-        if (section == "admin_reviews" && user.isAdmin) {
+        // REVIEWS & INVITE LINKS
+        if (section == "reviews" && user.isAdmin) {
             item {
                 DevFolioCard(accentBorder = true) {
-                    Text("CREATE SIGNED CLIENT REVIEW INVITE", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                    Text("INVITE CLIENT FEEDBACK", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = invName, onValueChange = { invName = it }, label = { Text("Client Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
@@ -548,7 +542,7 @@ fun WorkspaceScreen(
                                 sharePlainText(
                                     context,
                                     "Client Review Invitation",
-                                    "Hi ${created.clientName}, please share your honest satisfaction rating via your verified client link: ${created.inviteUrl}",
+                                    "Hi ${created.clientName}, please share your feedback via your verified review link: ${created.inviteUrl}",
                                 )
                             }
                         },
@@ -558,7 +552,7 @@ fun WorkspaceScreen(
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Generate & Share Invite Link", fontWeight = FontWeight.Bold)
+                        Text("Create & Share Link", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -604,8 +598,8 @@ fun WorkspaceScreen(
             }
         }
 
-        // ADMIN HIRE & CONSULTING INQUIRIES
-        if (section == "admin_inquiries" && user.isAdmin) {
+        // INQUIRIES
+        if (section == "inquiries" && user.isAdmin) {
             if (state.adminInquiries.isEmpty()) {
                 item { DevFolioCard { Text("No inquiries received yet.", color = p.textSecondary) } }
             } else {
@@ -627,6 +621,13 @@ fun WorkspaceScreen(
                             )
                         }
                         Spacer(Modifier.height(4.dp))
+                        if (!inq.hiringRoleLabel.isNullOrBlank() || !inq.engagementModelLabel.isNullOrBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                inq.hiringRoleLabel?.takeIf { it.isNotBlank() }?.let { StatusPill(it, PillTone.Accent) }
+                                inq.engagementModelLabel?.takeIf { it.isNotBlank() }?.let { StatusPill(it, PillTone.Neutral) }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
                         Text(
                             "${inq.name} (${inq.email})${inq.company?.let { " · $it" } ?: ""}",
                             style = MaterialTheme.typography.labelSmall,
@@ -655,10 +656,10 @@ fun WorkspaceScreen(
             }
         }
 
-        // ADMIN LIVE AI & TELEGRAM INBOX
-        if (section == "admin_inbox" && user.isAdmin) {
+        // LIVE SUPPORT INBOX
+        if (section == "inbox" && user.isAdmin) {
             if (state.adminConversations.isEmpty()) {
-                item { DevFolioCard { Text("No active AI/Telegram conversations yet.", color = p.textSecondary) } }
+                item { DevFolioCard { Text("No active support conversations yet.", color = p.textSecondary) } }
             } else {
                 items(state.adminConversations.take(12), key = { "conv_${it.publicId}" }) { conv ->
                     val draft = replyDrafts[conv.publicId].orEmpty()
@@ -668,10 +669,25 @@ fun WorkspaceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("${conv.visitorName ?: "Visitor"} (${conv.shortRef})", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                            Text(
+                                "${conv.visitorName ?: "Visitor"} (${conv.shortRef})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = p.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
                             StatusPill(
                                 conv.status,
                                 if (conv.status == "human_handoff") PillTone.Amber else PillTone.Neutral,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (conv.isAuthenticatedMember) {
+                                StatusPill("Verified Member", PillTone.Accent)
+                            }
+                            StatusPill(
+                                if (conv.visitorIsOnline) "In Chat" else "Away",
+                                if (conv.visitorIsOnline) PillTone.Accent else PillTone.Neutral,
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -680,7 +696,7 @@ fun WorkspaceScreen(
                                 m.isVisitor -> "VISITOR"
                                 m.isHumanAdmin -> "SHAMIM"
                                 m.isSystem -> "SYSTEM"
-                                else -> "AI BRAIN"
+                                else -> "AI"
                             }
                             Text(
                                 "$who: ${m.body}",
@@ -694,7 +710,7 @@ fun WorkspaceScreen(
                             OutlinedTextField(
                                 value = draft,
                                 onValueChange = { replyDrafts[conv.publicId] = it },
-                                placeholder = { Text("Reply live to visitor & Telegram...", fontSize = 12.sp) },
+                                placeholder = { Text("Write a reply...", fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -714,10 +730,10 @@ fun WorkspaceScreen(
             }
         }
 
-        // ADMIN 7 PAYMENT GATEWAYS MONITOR (INCLUDING BINANCE PAY & CRYPTO)
-        if (section == "admin_payments" && user.isAdmin) {
+        // PAYMENT GATEWAYS
+        if (section == "gateways" && user.isAdmin) {
             items(state.adminGateways, key = { "adm_gw_${it.driver}" }) { gw ->
-                DevFolioCard(accentBorder = gw.driver == "binance" || gw.driver == "crypto") {
+                DevFolioCard(accentBorder = gw.isEnabled && gw.isReady) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -732,7 +748,7 @@ fun WorkspaceScreen(
                             )
                         }
                         StatusPill(
-                            if (gw.isEnabled && gw.isReady) "Live Ready" else "Disabled",
+                            if (gw.isEnabled && gw.isReady) "Active" else "Inactive",
                             if (gw.isEnabled && gw.isReady) PillTone.Accent else PillTone.Neutral,
                         )
                     }
@@ -742,19 +758,19 @@ fun WorkspaceScreen(
                     }
                     if (gw.readinessErrors.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
-                        Text("Needs setup: ${gw.readinessErrors.first()}", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
+                        Text("Setup required: ${gw.readinessErrors.first()}", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
                     }
                 }
             }
         }
 
-        // ADMIN ALL PLATFORM ORDERS
-        if (section == "admin_orders" && user.isAdmin) {
+        // ALL ORDERS
+        if (section == "all_orders" && user.isAdmin) {
             if (state.adminOrders.isEmpty()) {
                 item {
                     DevFolioCard {
-                        Text("No platform orders recorded yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                        Text("Customer purchases across all 7 payment gateways appear here.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                        Text("No orders yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                        Text("Completed and pending orders appear here.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                     }
                 }
             } else {
@@ -774,8 +790,9 @@ fun WorkspaceScreen(
                             Button(
                                 onClick = { vm.adminVerifyManualPayment(ord.orderNumber) },
                                 colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             ) {
-                                Text("Verify Manual Payment & Issue License", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Verify Transfer & Issue License", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -784,7 +801,7 @@ fun WorkspaceScreen(
         }
 
         // ============================================================
-        // 4. SHARED: MY ORDERS & LICENSES (CLIENT & SELLER)
+        // 4. MY ORDERS & LICENSE KEYS
         // ============================================================
         if (section == "orders") {
             if (state.buyerOrders.isEmpty()) {
@@ -792,13 +809,17 @@ fun WorkspaceScreen(
                     DevFolioCard {
                         Text("No orders yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
                         Spacer(Modifier.height(4.dp))
-                        Text("Packages you claim or purchase appear here with instant license keys and invoices.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                        Text(
+                            "Explore Store to claim free kits or purchase packages.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textSecondary,
+                        )
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = { vm.selectTab(AppTab.Marketplace) },
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                         ) {
-                            Text("Explore Marketplace", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Explore Store", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -827,7 +848,7 @@ fun WorkspaceScreen(
                                 }
                                 TextButton(onClick = {
                                     copyTextToClipboard(context, "License Key", ent.licenseKey)
-                                    vm.showToast("License key copied!")
+                                    vm.showToast("License key copied.")
                                 }) {
                                     Text("Copy Key", fontSize = 11.sp)
                                 }
@@ -850,7 +871,7 @@ fun WorkspaceScreen(
                                         containerColor = p.accentSoft,
                                         contentColor = p.accentInk,
                                     ),
-                                ) { Text("Rate Purchase", fontSize = 12.sp) }
+                                ) { Text("Write Review", fontSize = 12.sp) }
                             }
                             if (ord.invoiceUrl.isNotBlank()) {
                                 OutlinedButton(onClick = { openSecureCustomTab(context, ord.invoiceUrl) }) {
@@ -864,7 +885,7 @@ fun WorkspaceScreen(
         }
 
         // ============================================================
-        // 5. SHARED: MY WRITING / ARTICLES (CLIENT DRAFTS & SELLER PUBLISH)
+        // 5. WRITING / DRAFTS
         // ============================================================
         if (section == "my_posts") {
             item {
@@ -874,18 +895,19 @@ fun WorkspaceScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (user.isSeller) "SELLER ARTICLES & CHANGELOGS" else "MY WRITING & DRAFTS",
+                        if (user.hasPermission("post:publish")) "ARTICLES (${state.myPosts.size})" else "DRAFTS (${state.myPosts.size})",
                         style = MaterialTheme.typography.labelMedium,
                         color = p.accentInk,
                     )
                     Button(
                         onClick = { showCreatePostSheet = true },
+                        shape = RoundedCornerShape(11.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (user.isSeller) "Write Article" else "New Draft", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(if (user.hasPermission("post:publish")) "Write Article" else "New Draft", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -894,8 +916,7 @@ fun WorkspaceScreen(
                     DevFolioCard {
                         Text("No articles yet", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
                         Text(
-                            if (user.isSeller) "Publish release notes and technical guides to promote your marketplace packages."
-                            else "Draft technical notes or articles directly from your Client Hub.",
+                            "Write technical guides, release notes, or save drafts right from the app.",
                             style = MaterialTheme.typography.bodySmall,
                             color = p.textSecondary,
                         )
@@ -921,7 +942,7 @@ fun WorkspaceScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             ) {
-                                Text("Publish Live", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Publish", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -930,41 +951,68 @@ fun WorkspaceScreen(
         }
 
         // ============================================================
-        // 6. SHARED: PROFILE & CONNECTED MOBILE DEVICES
+        // 6. PROFILE & CONNECTED DEVICES
         // ============================================================
         if (section == "profile") {
             item {
                 DevFolioCard {
-                    Text("ACCOUNT PROFILE", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = profileName, onValueChange = { profileName = it }, label = { Text("Display Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = profileEmail, onValueChange = { profileEmail = it }, label = { Text("Email Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("ACCOUNT DETAILS", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
                     Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = { profileName = it },
+                        label = { Text("Full Name") },
+                        leadingIcon = { Icon(Icons.Rounded.PersonOutline, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = profileEmail,
+                        onValueChange = { profileEmail = it },
+                        label = { Text("Email Address") },
+                        leadingIcon = { Icon(Icons.Rounded.MailOutline, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = { vm.updateAccountProfile(profileName, profileEmail) },
                         enabled = !state.busyAction && profileName.length >= 2 && profileEmail.contains("@"),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
                     ) {
-                        Text("Save Profile", fontWeight = FontWeight.Bold)
+                        Text("Save Changes", fontWeight = FontWeight.Bold)
                     }
                 }
             }
             item {
                 DevFolioCard {
-                    Text("REGISTERED MOBILE DEVICES (${state.myDevices.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
-                    Spacer(Modifier.height(8.dp))
+                    Text("CONNECTED DEVICES (${state.myDevices.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                    Spacer(Modifier.height(10.dp))
                     if (state.myDevices.isEmpty()) {
-                        Text("Current Android device authenticated via Sanctum hardware vault.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                        Text("This device is currently signed in.", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                     } else {
                         state.myDevices.forEach { dev ->
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column {
-                                    Text(dev.deviceName.ifBlank { "Android Device" }, style = MaterialTheme.typography.bodySmall, color = p.textPrimary)
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(p.subtle)
+                                        .border(1.dp, p.borderHairline, RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Smartphone, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(18.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(dev.deviceName.ifBlank { "Android Device" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                                     Text("${dev.platform.uppercase()} · v${dev.appVersion}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
                                 }
                                 StatusPill("Active", PillTone.Accent)
@@ -1029,7 +1077,7 @@ fun WorkspaceScreen(
     }
 
     if (showCreatePackageSheet) {
-        SellerCreatePackageSheet(
+        CreatePackageSheet(
             categories = state.sellerCategories,
             busy = state.busyAction,
             onDismiss = { showCreatePackageSheet = false },
@@ -1057,7 +1105,7 @@ fun WorkspaceScreen(
             onDismissRequest = { deletePackageTarget = null },
             containerColor = p.surface,
             title = { Text("Delete Package?", color = p.textPrimary) },
-            text = { Text("Remove “${pkg.name}” from your Seller Studio? Existing buyer licenses remain preserved.", color = p.textSecondary) },
+            text = { Text("Remove “${pkg.name}” from Store? Existing buyer licenses remain preserved.", color = p.textSecondary) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1081,7 +1129,7 @@ fun WorkspaceScreen(
             title = { Text("Request Revisions", color = p.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Return “${pkg.name}” to seller draft with review feedback:", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                    Text("Return “${pkg.name}” to draft with feedback:", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                     OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Review Notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
             },
@@ -1102,9 +1150,9 @@ fun WorkspaceScreen(
 }
 
 @Composable
-private fun SellerPackageCard(
+private fun PackageListingCard(
     pkg: SellerProductDto,
-    isAdminQueue: Boolean,
+    isReviewQueue: Boolean,
     onApprove: (() -> Unit)? = null,
     onReject: (() -> Unit)? = null,
     onArchive: (() -> Unit)? = null,
@@ -1142,11 +1190,11 @@ private fun SellerPackageCard(
         )
         pkg.reviewNotes?.takeIf { it.isNotBlank() }?.let { note ->
             Spacer(Modifier.height(6.dp))
-            Text("Reviewer Note: $note", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
+            Text("Note: $note", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (isAdminQueue) {
+            if (isReviewQueue) {
                 onApprove?.let {
                     Button(
                         onClick = it,
@@ -1179,7 +1227,7 @@ private fun SellerPackageCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SellerCreatePackageSheet(
+private fun CreatePackageSheet(
     categories: List<ProductCategoryDto>,
     busy: Boolean,
     onDismiss: () -> Unit,
@@ -1202,21 +1250,21 @@ private fun SellerCreatePackageSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Text("SELLER STUDIO · NEW PACKAGE", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
-                Text("Publish to Marketplace", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+                Text("NEW PACKAGE", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
+                Text("Publish to Store", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
             }
             item {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Package Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(value = tagline, onValueChange = { tagline = it }, label = { Text("Short Tagline *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Technical Description (Markdown) *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (Markdown) *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
             }
             item {
                 Text("PRICING & LICENSE", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("one_time" to "Commercial Paid", "free" to "Free ($0)").forEach { (key, label) ->
+                    listOf("one_time" to "Paid", "free" to "Free ($0)").forEach { (key, label) ->
                         FilterChip(
                             selected = pricingModel == key,
                             onClick = { pricingModel = key },
@@ -1228,7 +1276,14 @@ private fun SellerCreatePackageSheet(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (pricingModel == "one_time") {
-                        OutlinedTextField(value = priceUsdText, onValueChange = { priceUsdText = it }, label = { Text("Price (USD)") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(
+                            value = priceUsdText,
+                            onValueChange = { priceUsdText = it },
+                            label = { Text("Price (USD)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     OutlinedTextField(value = version, onValueChange = { version = it }, label = { Text("Version") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
@@ -1274,7 +1329,7 @@ private fun SellerCreatePackageSheet(
                         enabled = valid,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                    ) { Text(if (busy) "Submitting..." else "Submit for Review", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (busy) "Submitting..." else "Submit", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -1299,10 +1354,10 @@ private fun CreatePostSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(if (canPublish) "WRITE & PUBLISH ARTICLE" else "NEW CLIENT DRAFT", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Article Title *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = excerpt, onValueChange = { excerpt = it }, label = { Text("Summary Excerpt") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Markdown Content *") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            Text(if (canPublish) "New Article" else "New Draft", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = excerpt, onValueChange = { excerpt = it }, label = { Text("Summary") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Content (Markdown) *") }, minLines = 4, modifier = Modifier.fillMaxWidth())
             val valid = !busy && title.trim().length >= 3 && body.trim().length >= 10
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -1316,7 +1371,7 @@ private fun CreatePostSheet(
                         enabled = valid,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
-                    ) { Text("Publish Live", fontWeight = FontWeight.Bold) }
+                    ) { Text("Publish", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -1326,169 +1381,208 @@ private fun CreatePostSheet(
 @Composable
 private fun AuthCardScreen(state: DevFolioUiState, vm: AppViewModel) {
     val p = LocalDevFolioPalette.current
-    var isRegister by remember { mutableStateOf(false) }
-    var accountType by remember { mutableStateOf("user") }
+    val isRegister = state.authRegisterMode
+    var publishEnabled by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var serverUrlDraft by remember(state.apiBaseUrl) { mutableStateOf(state.apiBaseUrl) }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    val canSubmit = !state.authBusy
+        && email.trim().contains("@")
+        && password.length >= 6
+        && (!isRegister || name.trim().length >= 2)
+
+    fun submit() {
+        if (!canSubmit) return
+        if (isRegister) {
+            vm.registerAccount(
+                name = name,
+                email = email,
+                password = password,
+                accountType = if (publishEnabled) "seller" else "user",
+            )
+        } else {
+            vm.signIn(email, password)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            DevFolioCard(accentBorder = true) {
-                Text("SANCTUM ZERO-TRUST RBAC AUTH", style = MaterialTheme.typography.labelMedium, color = p.accentInk)
-                Text(
-                    if (isRegister) "Create Your Account" else "Sign In to Workspace",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = p.textPrimary,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Role-adaptive workspace for Admin, Seller, and Customer / Client accounts backed by hardware-encrypted Sanctum tokens.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.textSecondary,
-                )
-                Spacer(Modifier.height(12.dp))
-
-                state.authError?.let {
-                    ErrorBanner(it)
-                    Spacer(Modifier.height(10.dp))
-                }
-
-                if (isRegister) {
-                    Text("CHOOSE ACCOUNT ROLE", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            Triple("user", "Customer / Client", "Orders, Licenses & Reviews"),
-                            Triple("seller", "Seller Studio", "Publish & Sell Packages"),
-                        ).forEach { (key, title, subtitle) ->
-                            val selected = accountType == key
-                            Surface(
-                                onClick = { accountType = key },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) p.accentSoft else p.subtle,
-                                border = BorderStroke(1.dp, if (selected) p.accentBorder else p.borderHairline),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) p.accentInk else p.textPrimary,
-                                    )
-                                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                } else if (BuildConfig.DEBUG) {
-                    Text("QUICK ROLE LOGIN (LOCAL QA)", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            Triple("Admin", "test@example.com", "password"),
-                            Triple("Seller", "seller@example.com", "password"),
-                            Triple("Client", "user@example.com", "password"),
-                        ).forEach { (label, demoEmail, demoPass) ->
-                            AssistChip(
-                                onClick = {
-                                    email = demoEmail
-                                    password = demoPass
-                                },
-                                label = { Text(label, fontSize = 11.sp) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email Address *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password *") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = {
-                        if (isRegister) vm.registerAccount(name, email, password, accountType)
-                        else vm.signIn(email, password)
-                    },
-                    enabled = !state.authBusy && email.contains("@") && password.length >= 6 && (!isRegister || name.length >= 2),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(p.accentSoft)
+                        .border(1.dp, p.accentBorder, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (state.authBusy) "Authenticating..."
-                        else if (isRegister) (if (accountType == "seller") "Create Seller Account" else "Create Client Account")
-                        else "Sign In",
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = { isRegister = !isRegister }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(
-                        if (isRegister) "Already have an account? Sign In" else "New here? Register as Client or Seller",
+                        text = ">_",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
                         color = p.accentInk,
                     )
                 }
+                Text(
+                    text = if (isRegister) "Create account" else "Welcome back",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                Text(
+                    text = if (isRegister) {
+                        "Access orders, license downloads, reviews, and storefront publishing."
+                    } else {
+                        "Sign in to manage your orders, licenses, and account."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.textSecondary,
+                )
             }
         }
 
-        // Developer Server Endpoint Config Card
         item {
-            DevFolioCard {
-                Text("API SERVER ENDPOINT", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = serverUrlDraft,
-                    onValueChange = { serverUrlDraft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                if (BuildConfig.DEBUG) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val presets = buildList {
-                            add("USB (127.0.0.1)" to "http://127.0.0.1:8000/api/v1")
-                            add("Emulator (10.0.2.2)" to "http://10.0.2.2:8000/api/v1")
-                            if (BuildConfig.LAN_API_BASE_URL.isNotBlank()) {
-                                add("Wi-Fi LAN" to BuildConfig.LAN_API_BASE_URL)
+            DevFolioCard(accentBorder = true) {
+                // Clean Segmented Switcher
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.subtle)
+                        .border(1.dp, p.borderHairline, RoundedCornerShape(12.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(false to "Sign In", true to "Create Account").forEach { (reg, label) ->
+                        val active = isRegister == reg
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { vm.setAuthRegisterMode(reg) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (active) p.surface else Color.Transparent,
+                            border = if (active) BorderStroke(1.dp, p.borderStrong) else null,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) p.textPrimary else p.textMuted,
+                                )
                             }
                         }
-                        presets.forEach { (label, url) ->
-                            AssistChip(
-                                onClick = {
-                                    serverUrlDraft = url
-                                    vm.updateApiBaseUrl(url)
-                                },
-                                label = { Text(label, fontSize = 11.sp) },
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                state.authError?.let {
+                    ErrorBanner(it)
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (isRegister) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Full Name") },
+                        leadingIcon = { Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = p.textMuted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(13.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    leadingIcon = { Icon(Icons.Rounded.MailOutline, contentDescription = null, tint = p.textMuted) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(13.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.textMuted) },
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                tint = p.textMuted,
                             )
                         }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(13.dp),
+                )
+
+                if (isRegister) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(13.dp),
+                        color = p.subtle,
+                        border = BorderStroke(1.dp, p.borderHairline),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Publish packages on Store", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                                Text("Enable storefront listing & payouts", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                            }
+                            Switch(checked = publishEnabled, onCheckedChange = { publishEnabled = it })
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { vm.updateApiBaseUrl(serverUrlDraft) }) {
-                        Text("Save & Reconnect", fontSize = 12.sp, color = p.textPrimary)
-                    }
-                    StatusPill("v${state.serverVersion}", PillTone.Neutral)
+
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = { submit() },
+                    enabled = canSubmit,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                ) {
+                    Text(
+                        text = when {
+                            state.authBusy -> "Please wait..."
+                            isRegister -> "Create Account"
+                            else -> "Sign In"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
                 }
             }
         }
@@ -1513,7 +1607,7 @@ private fun AdminModerateReviewSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Moderate & Reply as Founder", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+            Text("Moderate Review", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
             Text("“${review.headline}” — ${review.reviewerName}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("approved", "pending", "hidden", "rejected").forEach { st ->
@@ -1533,7 +1627,7 @@ private fun AdminModerateReviewSheet(
             OutlinedTextField(
                 value = reply,
                 onValueChange = { reply = it },
-                label = { Text("Public Founder Reply") },
+                label = { Text("Public Reply") },
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1542,7 +1636,7 @@ private fun AdminModerateReviewSheet(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
             ) {
-                Text("Save Moderation & Publish", fontWeight = FontWeight.Bold)
+                Text("Save Changes", fontWeight = FontWeight.Bold)
             }
         }
     }

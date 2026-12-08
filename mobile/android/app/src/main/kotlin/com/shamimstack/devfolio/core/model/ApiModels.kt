@@ -15,7 +15,7 @@ data class MobileAppMeta(
     val name: String = "DevFolio",
     @SerialName("brand_mark") val brandMark: String = "shamim",
     @SerialName("api_version") val apiVersion: String = "v1",
-    @SerialName("server_version") val serverVersion: String = "4.0.0",
+    @SerialName("server_version") val serverVersion: String = "4.1.0",
     val currency: String = "USD",
 )
 
@@ -175,6 +175,24 @@ data class CustomerReviewDto(
 )
 
 @Serializable
+data class HiringRoleDto(
+    val value: String = "",
+    val label: String = "",
+    @SerialName("label_bn") val labelBn: String = "",
+    val track: String = "",
+    val summary: String = "",
+    val skills: List<String> = emptyList(),
+    @SerialName("default_subject") val defaultSubject: String = "",
+)
+
+@Serializable
+data class EngagementModelDto(
+    val value: String = "",
+    val label: String = "",
+    @SerialName("label_bn") val labelBn: String = "",
+)
+
+@Serializable
 data class PortfolioResponseDto(
     val author: AuthorDto = AuthorDto(),
     val stats: List<StatItemDto> = emptyList(),
@@ -185,6 +203,8 @@ data class PortfolioResponseDto(
     @SerialName("featured_reviews") val featuredReviews: List<CustomerReviewDto> = emptyList(),
     @SerialName("featured_products") val featuredProducts: List<ProductDto> = emptyList(),
     @SerialName("featured_posts") val featuredPosts: List<PostDto> = emptyList(),
+    @SerialName("hiring_roles") val hiringRoles: List<HiringRoleDto> = emptyList(),
+    @SerialName("engagement_models") val engagementModels: List<EngagementModelDto> = emptyList(),
 )
 
 @Serializable
@@ -401,11 +421,32 @@ data class AiConversationDto(
     val locale: String = "en",
     @SerialName("visitor_name") val visitorName: String? = null,
     @SerialName("visitor_email") val visitorEmail: String? = null,
+    @SerialName("visitor_company") val visitorCompany: String? = null,
+    @SerialName("client_phone") val clientPhone: String? = null,
+    @SerialName("customer_info_completed") val customerInfoCompleted: Boolean = false,
+    @SerialName("is_authenticated_member") val isAuthenticatedMember: Boolean = false,
+    @SerialName("user_id") val userId: Int? = null,
+    @SerialName("visitor_is_online") val visitorIsOnline: Boolean = false,
+    @SerialName("visitor_last_seen_at") val visitorLastSeenAt: String? = null,
+    @SerialName("project_type") val projectType: String? = null,
     @SerialName("pricing_estimate") val pricingEstimate: AiPricingEstimateDto? = null,
     @SerialName("intake_progress") val intakeProgress: AiIntakeProgressDto? = null,
     val attachments: List<AiAttachmentDto> = emptyList(),
     @SerialName("messages_count") val messagesCount: Int = 0,
     val messages: List<AiMessageDto> = emptyList(),
+)
+
+@Serializable
+data class AssistantPresenceResponseDto(
+    @SerialName("visitor_is_online") val visitorIsOnline: Boolean = false,
+    @SerialName("visitor_last_seen_at") val visitorLastSeenAt: String? = null,
+    @SerialName("telegram_notified") val telegramNotified: Boolean = false,
+)
+
+@Serializable
+data class AssistantIntakeResponseDto(
+    val conversation: AiConversationDto = AiConversationDto(),
+    @SerialName("system_message") val systemMessage: AiMessageDto? = null,
 )
 
 @Serializable
@@ -559,6 +600,10 @@ data class AdminInquiryDto(
     val company: String? = null,
     val type: String = "consulting",
     @SerialName("type_label") val typeLabel: String = "Consulting",
+    @SerialName("hiring_role") val hiringRole: String? = null,
+    @SerialName("hiring_role_label") val hiringRoleLabel: String? = null,
+    @SerialName("engagement_model") val engagementModel: String? = null,
+    @SerialName("engagement_model_label") val engagementModelLabel: String? = null,
     val subject: String = "",
     val message: String = "",
     val status: String = "new",
@@ -582,7 +627,7 @@ data class MobileDeviceDto(
 
 @Serializable
 data class MobileDevicesResponseDto(
-    val data: List<MobileDeviceDto> = emptyList(),
+    @SerialName("devices") val devices: List<MobileDeviceDto> = emptyList(),
 )
 
 @Serializable

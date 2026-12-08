@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   BrainCircuit,
+  Building2,
   Calculator,
   CheckCircle2,
   ChevronDown,
@@ -11,15 +14,19 @@ import {
   Headphones,
   LifeBuoy,
   Loader2,
+  Mail,
   MessageSquare,
   Package,
   Paperclip,
+  Pencil,
+  Phone,
   RotateCcw,
   Send,
   ShieldCheck,
   Star,
   ThumbsDown,
   ThumbsUp,
+  User,
   UserCheck,
   Wrench,
   X,
@@ -31,10 +38,68 @@ import { BrandIcon, resolveTechBrandKey } from '@/components/icon/Icons';
 import type { AiConversationItem, AiMessageItem } from '@/types/api';
 
 const STORAGE_KEY = 'devfolio_assistant_session_v2';
+const CUSTOMER_PROFILE_KEY = 'devfolio_assistant_customer_v1';
 
 interface StoredSession {
   publicId: string;
   token: string;
+}
+
+type TopicValue = 'consulting' | 'support' | 'hiring' | 'general';
+
+interface SavedCustomerProfile {
+  name: string;
+  email: string;
+  phone: string;
+  company: string;
+  topic: TopicValue;
+}
+
+const PRECHAT_TOPICS: Array<{
+  value: TopicValue;
+  mode: string;
+  labelEn: string;
+  labelBn: string;
+}> = [
+  { value: 'consulting', mode: 'discovery', labelEn: 'Plan Project', labelBn: 'প্রজেক্ট প্ল্যান' },
+  { value: 'support', mode: 'support', labelEn: 'Client Support', labelBn: 'কাস্টমার সাপোর্ট' },
+  { value: 'hiring', mode: 'hiring', labelEn: 'Hiring / Role', labelBn: 'হায়ারিং / রোল' },
+  { value: 'general', mode: 'general', labelEn: 'General Chat', labelBn: 'সাধারণ প্রশ্ন' },
+];
+
+function readSavedCustomerProfile(): SavedCustomerProfile | null {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedCustomerProfile>;
+    if (typeof parsed.name === 'string' && typeof parsed.email === 'string') {
+      const topic: TopicValue =
+        parsed.topic === 'consulting' ||
+        parsed.topic === 'support' ||
+        parsed.topic === 'hiring' ||
+        parsed.topic === 'general'
+          ? parsed.topic
+          : 'consulting';
+      return {
+        name: parsed.name,
+        email: parsed.email,
+        phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+        company: typeof parsed.company === 'string' ? parsed.company : '',
+        topic,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedCustomerProfile(profile: SavedCustomerProfile): void {
+  try {
+    localStorage.setItem(CUSTOMER_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
 }
 
 type UiLocale = 'en' | 'bn';
@@ -54,11 +119,11 @@ const QUICK_MODES: QuickModeCard[] = [
   {
     id: 'discover',
     titleEn: 'Plan My Project',
-    titleBn: 'কি প্রজেক্ট লাগবে?',
-    subEn: 'Guided requirements & estimate',
-    subBn: 'স্টেপ-বাই-স্টেপ রিকোয়ারমেন্ট ও প্ল্যান',
-    promptEn: 'What project do I need? Help me plan my project step by step.',
-    promptBn: 'আমার ব্যবসার জন্য কি প্রজেক্ট লাগবে? আমাকে গাইড করুন',
+    titleBn: 'প্রজেক্ট আইডিয়া ও প্ল্যান',
+    subEn: 'Step-by-step guidance & estimate',
+    subBn: 'ধাপে ধাপে রিকোয়ারমেন্ট ও বাজেট গাইড',
+    promptEn: 'I want to plan a project for my business — could you guide me step by step?',
+    promptBn: 'আমার ব্যবসার জন্য কোন প্রজেক্টটা সবচেয়ে ভালো হবে? একটু গাইড করবেন প্লিজ?',
     icon: 'compass',
   },
   {
@@ -67,28 +132,28 @@ const QUICK_MODES: QuickModeCard[] = [
     titleBn: 'কাস্টমার সাপোর্ট',
     subEn: 'Orders, licenses & payments',
     subBn: 'অর্ডার, লাইসেন্স ও পেমেন্ট হেল্প',
-    promptEn: 'I need customer support for orders, licenses, or payments.',
-    promptBn: 'আমার অর্ডার, লাইসেন্স বা পেমেন্ট নিয়ে কাস্টমার সাপোর্ট দরকার',
+    promptEn: 'I need a little help with my order, license, or payment.',
+    promptBn: 'আমার অর্ডার, লাইসেন্স বা পেমেন্ট নিয়ে একটু সাহায্য দরকার।',
     icon: 'support',
   },
   {
     id: 'packages',
-    titleEn: 'Packages & Process',
+    titleEn: 'Packages & Budget',
     titleBn: 'প্যাকেজ ও বাজেট',
-    subEn: 'Ready kits & pricing guide',
-    subBn: 'মার্কেটপ্লেস প্যাকেজ ও প্রসেস',
-    promptEn: 'Which marketplace packages are available and how does pricing work?',
-    promptBn: 'মার্কেটপ্লেসে কোন কোন প্যাকেজ আছে এবং প্রজেক্টের বাজেট কেমন হয়?',
+    subEn: 'Ready kits & transparent pricing',
+    subBn: 'রেডিমেড প্যাকেজ ও খরচের ধারণা',
+    promptEn: 'I’d like to see which marketplace packages are available and how pricing works.',
+    promptBn: 'আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই আর প্রজেক্টের বাজেট কেমন হয় জানতে চাই।',
     icon: 'package',
   },
   {
     id: 'telegram',
     titleEn: 'Talk to Shamim',
     titleBn: 'লাইভ টেলিগ্রাম',
-    subEn: 'Direct live human support',
+    subEn: 'Direct live human chat',
     subBn: 'সরাসরি শামীমের সাথে কথা',
-    promptEn: 'I would like to connect directly with Shamim on Telegram.',
-    promptBn: 'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই',
+    promptEn: 'I’d love to speak directly with Shamim on Telegram.',
+    promptBn: 'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই।',
     icon: 'telegram',
   },
 ];
@@ -184,6 +249,16 @@ export function AiAssistantWidget() {
   const [feedbackBusyId, setFeedbackBusyId] = useState<number | null>(null);
   const [showBriefCard, setShowBriefCard] = useState(false);
 
+  // First-time Pre-Chat Customer Info Onboarding & inline Edit Info state
+  const [customerName, setCustomerName] = useState(() => readSavedCustomerProfile()?.name ?? user?.name ?? '');
+  const [customerEmail, setCustomerEmail] = useState(() => readSavedCustomerProfile()?.email ?? user?.email ?? '');
+  const [customerPhone, setCustomerPhone] = useState(() => readSavedCustomerProfile()?.phone ?? '');
+  const [customerCompany, setCustomerCompany] = useState(() => readSavedCustomerProfile()?.company ?? '');
+  const [customerTopic, setCustomerTopic] = useState<TopicValue>(() => readSavedCustomerProfile()?.topic ?? 'consulting');
+  const [editingCustomerInfo, setEditingCustomerInfo] = useState(false);
+  const [savingCustomerInfo, setSavingCustomerInfo] = useState(false);
+  const [pendingLaunch, setPendingLaunch] = useState<{ prompt: string; mode?: string; locale?: UiLocale } | null>(null);
+
   // Inline quick brief confirmation state (for 1-click submit from the live brief card)
   const [briefName, setBriefName] = useState(user?.name ?? '');
   const [briefEmail, setBriefEmail] = useState(user?.email ?? '');
@@ -217,20 +292,24 @@ export function AiAssistantWidget() {
   const lastMessageIdRef = useRef<number>(0);
   const lastLaunchNonceRef = useRef<number>(0);
 
-  // Keep user & extracted conversation details synced into brief & handoff forms (zero double-typing)
+  // Keep user & extracted conversation details synced into pre-chat, brief & handoff forms (zero double-typing)
   useEffect(() => {
     const nextName = conversation?.visitor_name || user?.name || '';
     const nextEmail = conversation?.visitor_email || user?.email || '';
+    const nextPhone = conversation?.client_phone || conversation?.intake_data?.client_phone || '';
     if (nextName) {
+      setCustomerName((prev) => prev || nextName);
       setHandoffName((prev) => prev || nextName);
       setBriefName((prev) => prev || nextName);
       setCsatName((prev) => prev || nextName);
     }
     if (nextEmail) {
+      setCustomerEmail((prev) => prev || nextEmail);
       setHandoffEmail((prev) => prev || nextEmail);
       setBriefEmail((prev) => prev || nextEmail);
     }
     if (conversation?.visitor_company) {
+      setCustomerCompany((prev) => prev || conversation.visitor_company || '');
       setHandoffCompany((prev) => prev || conversation.visitor_company || '');
     }
     if (conversation?.budget_range) {
@@ -239,8 +318,9 @@ export function AiAssistantWidget() {
     if (conversation?.timeline) {
       setHandoffTimeline(conversation.timeline);
     }
-    if (conversation?.intake_data?.client_phone) {
-      setBriefPhone((prev) => prev || conversation.intake_data?.client_phone || '');
+    if (nextPhone) {
+      setCustomerPhone((prev) => prev || nextPhone);
+      setBriefPhone((prev) => prev || nextPhone);
     }
     if (conversation?.locale === 'bn') {
       setUiLocale('bn');
@@ -256,19 +336,34 @@ export function AiAssistantWidget() {
   }, [messages, open, showHandoffForm, showBriefCard]);
 
   const startConversation = useCallback(
-    async (opts?: { locale?: UiLocale; mode?: string }): Promise<StoredSession | null> => {
+    async (opts?: {
+      locale?: UiLocale;
+      mode?: string;
+      projectType?: TopicValue;
+      visitorName?: string;
+      visitorEmail?: string;
+      visitorCompany?: string;
+      clientPhone?: string;
+      requireCustomerInfo?: boolean;
+    }): Promise<StoredSession | null> => {
       setBooting(true);
       setErrorBanner(null);
       try {
+        const selectedTopic = opts?.projectType ?? customerTopic;
+        const matchedTopic = PRECHAT_TOPICS.find((t) => t.value === selectedTopic);
         const res = await api.post<{
           session_token: string;
           conversation: AiConversationItem;
           messages: AiMessageItem[];
         }>('/assistant/conversations', {
-          visitor_name: user?.name ?? null,
-          visitor_email: user?.email ?? null,
+          visitor_name: (opts?.visitorName ?? customerName).trim() || user?.name || null,
+          visitor_email: (opts?.visitorEmail ?? customerEmail).trim() || user?.email || null,
+          visitor_company: (opts?.visitorCompany ?? customerCompany).trim() || null,
+          client_phone: (opts?.clientPhone ?? customerPhone).trim() || null,
+          project_type: selectedTopic,
           locale: opts?.locale ?? uiLocale,
-          mode: opts?.mode ?? 'general',
+          mode: opts?.mode ?? matchedTopic?.mode ?? 'general',
+          require_customer_info: opts?.requireCustomerInfo ?? true,
         });
 
         const next: StoredSession = { publicId: res.conversation.public_id, token: res.session_token };
@@ -284,10 +379,10 @@ export function AiAssistantWidget() {
         setBooting(false);
       }
     },
-    [user, uiLocale],
+    [user, uiLocale, customerName, customerEmail, customerCompany, customerPhone, customerTopic],
   );
 
-  // Restore stored session on first open
+  // Restore existing stored session on open; if user is LOGGED IN, auto-start chat immediately without pre-chat form!
   useEffect(() => {
     if (!open || conversation) return;
     if (session) {
@@ -308,13 +403,48 @@ export function AiAssistantWidget() {
         .catch(() => {
           sessionStorage.removeItem(STORAGE_KEY);
           setSession(null);
-          void startConversation();
+          if (user) {
+            void startConversation({ requireCustomerInfo: false });
+          }
         })
         .finally(() => setBooting(false));
-    } else {
-      void startConversation();
+    } else if (user) {
+      // Signed-in user skips customer info onboarding completely — uses verified account details!
+      void startConversation({
+        visitorName: user.name,
+        visitorEmail: user.email,
+        requireCustomerInfo: false,
+      });
     }
-  }, [open, conversation, session, startConversation]);
+  }, [open, conversation, session, user, startConversation]);
+
+  // Sync live presence (`online` / `left`) so Admin Live Inbox & Telegram know if member is active in chat
+  useEffect(() => {
+    if (!session || !conversation) return;
+    const notifyPresence = (state: 'online' | 'left') => {
+      void api
+        .post(
+          `/assistant/conversations/${session.publicId}/presence`,
+          { state },
+          { 'X-Assistant-Token': session.token },
+        )
+        .catch(() => {
+          // Non-blocking presence update
+        });
+    };
+
+    if (open) {
+      notifyPresence('online');
+      const onPageHide = () => notifyPresence('left');
+      window.addEventListener('pagehide', onPageHide);
+      return () => {
+        window.removeEventListener('pagehide', onPageHide);
+      };
+    }
+
+    notifyPresence('left');
+    return undefined;
+  }, [open, session, conversation?.public_id]);
 
   const sendMessage = useCallback(
     async (textOverride?: string, explicitSession?: StoredSession | null) => {
@@ -383,25 +513,128 @@ export function AiAssistantWidget() {
     if (assistantLaunch.locale) {
       setUiLocale(assistantLaunch.locale);
     }
+    if (assistantLaunch.mode === 'hiring') {
+      setCustomerTopic('hiring');
+    } else if (assistantLaunch.mode === 'support') {
+      setCustomerTopic('support');
+    } else if (assistantLaunch.mode === 'discovery' || assistantLaunch.mode === 'intake') {
+      setCustomerTopic('consulting');
+    }
     setOpen(true);
 
     if (assistantLaunch.prompt) {
-      const promptToSend = assistantLaunch.prompt;
-      const run = async () => {
-        let activeSession = session;
-        if (!activeSession) {
-          activeSession = await startConversation({
-            locale: assistantLaunch.locale ?? uiLocale,
-            mode: assistantLaunch.mode ?? 'discovery',
+      const promptText = assistantLaunch.prompt;
+      const launchMode = assistantLaunch.mode;
+      const launchLocale = assistantLaunch.locale;
+      if (session && (conversation?.customer_info_completed || Boolean(user))) {
+        void sendMessage(promptText, session);
+      } else if (user) {
+        void (async () => {
+          const created = await startConversation({
+            locale: launchLocale ?? uiLocale,
+            mode: launchMode ?? 'discovery',
+            visitorName: user.name,
+            visitorEmail: user.email,
+            requireCustomerInfo: false,
           });
-        }
-        if (activeSession) {
-          await sendMessage(promptToSend, activeSession);
-        }
-      };
-      void run();
+          if (created) {
+            await sendMessage(promptText, created);
+          }
+        })();
+      } else {
+        setPendingLaunch({
+          prompt: promptText,
+          mode: launchMode,
+          locale: launchLocale,
+        });
+      }
     }
-  }, [assistantLaunch, session, startConversation, sendMessage, uiLocale]);
+  }, [assistantLaunch, session, conversation?.customer_info_completed, user, startConversation, sendMessage, uiLocale]);
+
+  const submitCustomerInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = customerName.trim();
+    const cleanEmail = customerEmail.trim();
+    const cleanPhone = customerPhone.trim();
+    const cleanCompany = customerCompany.trim();
+
+    if (cleanName.length < 2 || !cleanEmail.includes('@')) {
+      setErrorBanner(
+        uiLocale === 'bn'
+          ? 'চ্যাট শুরু করতে অনুগ্রহ করে আপনার নাম ও সঠিক ইমেইল দিন।'
+          : 'Please enter your name and a valid email address to start chatting.',
+      );
+      return;
+    }
+
+    setSavingCustomerInfo(true);
+    setErrorBanner(null);
+
+    writeSavedCustomerProfile({
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      company: cleanCompany,
+      topic: customerTopic,
+    });
+
+    try {
+      // Updating customer info on an existing active session
+      if (session && conversation) {
+        const res = await api.post<{ conversation: AiConversationItem }>(
+          `/assistant/conversations/${session.publicId}/intake`,
+          {
+            visitor_name: cleanName,
+            visitor_email: cleanEmail,
+            visitor_company: cleanCompany || null,
+            client_phone: cleanPhone || null,
+            project_type: customerTopic,
+            locale: uiLocale,
+          },
+          { 'X-Assistant-Token': session.token },
+        );
+        setConversation(res.conversation);
+        setEditingCustomerInfo(false);
+        notify(
+          uiLocale === 'bn' ? 'আপনার তথ্য আপডেট করা হয়েছে!' : 'Your customer info has been updated.',
+          'success',
+        );
+
+        if (pendingLaunch) {
+          const queued = pendingLaunch;
+          setPendingLaunch(null);
+          await sendMessage(queued.prompt, session);
+        }
+        return;
+      }
+
+      // First-time start: create conversation with verified customer info upfront
+      const matchedTopic = PRECHAT_TOPICS.find((t) => t.value === customerTopic);
+      const created = await startConversation({
+        locale: pendingLaunch?.locale ?? uiLocale,
+        mode: pendingLaunch?.mode ?? matchedTopic?.mode ?? 'general',
+        projectType: customerTopic,
+        visitorName: cleanName,
+        visitorEmail: cleanEmail,
+        visitorCompany: cleanCompany,
+        clientPhone: cleanPhone,
+        requireCustomerInfo: true,
+      });
+
+      if (created) {
+        setEditingCustomerInfo(false);
+        if (pendingLaunch) {
+          const queued = pendingLaunch;
+          setPendingLaunch(null);
+          await sendMessage(queued.prompt, created);
+        }
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.firstError() : 'Could not save your details.');
+    } finally {
+      setSavingCustomerInfo(false);
+    }
+  };
 
   // Poll for live human replies from Telegram / Admin Inbox / Mini App (fast 3s in handoff, gentle 7s in active chat)
   useEffect(() => {
@@ -522,7 +755,9 @@ export function AiAssistantWidget() {
   };
 
   const resetThread = (nextLocale?: UiLocale) => {
-    const targetLocale = nextLocale ?? uiLocale;
+    if (nextLocale) {
+      setUiLocale(nextLocale);
+    }
     sessionStorage.removeItem(STORAGE_KEY);
     setSession(null);
     setConversation(null);
@@ -530,18 +765,25 @@ export function AiAssistantWidget() {
     setSuggestedActions([]);
     setShowHandoffForm(false);
     setShowBriefCard(false);
+    setEditingCustomerInfo(false);
+    setPendingLaunch(null);
     setHandoffConsent(false);
     setCsatOpen(false);
     setCsatDismissed(false);
     setCsatSubmitted(false);
     setCsatComment('');
-    void startConversation({ locale: targetLocale });
+    setErrorBanner(null);
   };
 
   const handleLocaleSwitch = (nextLocale: UiLocale) => {
     setUiLocale(nextLocale);
-    if (messages.length <= 1) {
-      resetThread(nextLocale);
+    if (!conversation) return;
+    if (messages.length <= 1 && conversation.customer_info_completed) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      setSession(null);
+      setConversation(null);
+      setMessages([]);
+      void startConversation({ locale: nextLocale });
     } else if (session) {
       void api
         .post<{ conversation: AiConversationItem }>(
@@ -686,11 +928,26 @@ export function AiAssistantWidget() {
   const pricing = conversation?.pricing_estimate;
   const attachments = conversation?.attachments ?? [];
   const attachmentsLimit = conversation?.attachments_limit ?? 5;
+  const hasCustomerInfo = Boolean(
+    user ||
+      conversation?.is_authenticated_member ||
+      conversation?.customer_info_completed ||
+      (conversation?.visitor_name && conversation?.visitor_email),
+  );
+  const showCustomerOnboarding = !booting && (editingCustomerInfo || (!user && (!conversation || !hasCustomerInfo)));
+  const hasProjectSignals = Boolean(
+    intakeData?.project_category ||
+      (intakeData?.features && intakeData.features.length > 0) ||
+      intakeData?.platform ||
+      conversation?.budget_range ||
+      conversation?.timeline,
+  );
   const showProgressRibbon = Boolean(
-    !isHumanLive &&
+    !showCustomerOnboarding &&
+      !isHumanLive &&
       (conversation?.mode === 'discovery' ||
         conversation?.mode === 'intake' ||
-        (progress && progress.completed_steps > 0) ||
+        hasProjectSignals ||
         pricing?.ready ||
         attachments.length > 0),
   );
@@ -786,6 +1043,40 @@ export function AiAssistantWidget() {
             </div>
           </div>
 
+          {/* Active Customer Identity Strip (with 1-click Edit Info) */}
+          {!showCustomerOnboarding && conversation && hasCustomerInfo && (
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-1.5 text-[11px]">
+              <div className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
+                <User className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                <span className="truncate font-medium text-[var(--text-primary)]">{conversation.visitor_name ?? user?.name}</span>
+                {(conversation.is_authenticated_member || user) && (
+                  <span className="shrink-0 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[var(--accent-ink)]">
+                    Member
+                  </span>
+                )}
+                {(conversation.visitor_email ?? user?.email) && (
+                  <span className="hidden truncate font-mono text-[10px] text-[var(--text-muted)] sm:inline">
+                    · {conversation.visitor_email ?? user?.email}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerName(conversation.visitor_name ?? customerName);
+                  setCustomerEmail(conversation.visitor_email ?? customerEmail);
+                  setCustomerCompany(conversation.visitor_company ?? customerCompany);
+                  setCustomerPhone(conversation.client_phone ?? conversation.intake_data?.client_phone ?? customerPhone);
+                  setEditingCustomerInfo(true);
+                }}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--accent)]"
+              >
+                <Pencil className="h-2.5 w-2.5" />
+                {uiLocale === 'bn' ? 'তথ্য এডিট' : 'Edit Info'}
+              </button>
+            </div>
+          )}
+
           {/* Live 5-Step Project Intake Progress Ribbon */}
           {showProgressRibbon && progress && (
             <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
@@ -828,7 +1119,7 @@ export function AiAssistantWidget() {
           )}
 
           {/* Expandable Live Project Brief & Blueprint Card */}
-          {showBriefCard && conversation && (
+          {!showCustomerOnboarding && showBriefCard && conversation && (
             <div className="max-h-64 space-y-2.5 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75 px-4 py-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
@@ -1028,9 +1319,247 @@ export function AiAssistantWidget() {
             </div>
           )}
 
-          {/* Messages Stream */}
-          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5 text-sm">
-            {errorBanner && <Alert tone="danger">{errorBanner}</Alert>}
+          {/* First-Time Pre-Chat Customer Information Gate (or Edit Customer Info) */}
+          {showCustomerOnboarding ? (
+            <div className="flex-1 overflow-y-auto px-4 py-4">
+              {errorBanner && (
+                <div className="mb-3">
+                  <Alert tone="danger">{errorBanner}</Alert>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-3.5">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+                    <UserCheck className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3
+                      className={`text-sm font-bold text-[var(--text-primary)] ${uiLocale === 'bn' ? 'bn-text' : ''}`}
+                    >
+                      {editingCustomerInfo && conversation
+                        ? uiLocale === 'bn'
+                          ? 'আপনার তথ্য আপডেট করুন'
+                          : 'Update Your Details'
+                        : uiLocale === 'bn'
+                          ? 'শুরু করার আগে আপনার তথ্য দিন'
+                          : 'Tell us a bit about you first'}
+                    </h3>
+                    <p
+                      className={`mt-0.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)] ${
+                        uiLocale === 'bn' ? 'bn-text' : ''
+                      }`}
+                    >
+                      {uiLocale === 'bn'
+                        ? 'আপনার নাম ও যোগাযোগের তথ্য দিন যাতে AI Brain ও শামীম আপনাকে সঠিকভাবে গাইড ও ফলো-আপ করতে পারেন।'
+                        : 'Share your contact info once so our AI Brain & Shamim can personalize your guidance and follow up cleanly.'}
+                    </p>
+                  </div>
+                </div>
+
+                {pendingLaunch && (
+                  <div className="mt-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-2 text-[11px] text-[var(--accent-ink)]">
+                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wider">
+                      {uiLocale === 'bn' ? 'পরবর্তী প্রশ্ন প্রস্তুত · ' : 'Ready to ask · '}
+                    </span>
+                    <span className={containsBengali(pendingLaunch.prompt) ? 'bn-text' : ''}>
+                      {pendingLaunch.prompt}
+                    </span>
+                  </div>
+                )}
+
+                <form onSubmit={(e) => void submitCustomerInfo(e)} className="mt-3.5 space-y-2.5 text-xs">
+                  <div>
+                    <label
+                      htmlFor="chatbot-customer-name"
+                      className={`mb-1 flex items-center gap-1 text-[11px] font-semibold text-[var(--text-primary)] ${
+                        uiLocale === 'bn' ? 'bn-text' : ''
+                      }`}
+                    >
+                      <User className="h-3 w-3 text-[var(--accent)]" />
+                      {uiLocale === 'bn' ? 'আপনার নাম *' : 'Full Name *'}
+                    </label>
+                    <input
+                      id="chatbot-customer-name"
+                      required
+                      minLength={2}
+                      maxLength={120}
+                      autoComplete="name"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder={uiLocale === 'bn' ? 'যেমন: রাহাত হোসেন' : 'e.g. Rahat Hossain'}
+                      className={`df-input py-2 text-xs ${uiLocale === 'bn' ? 'bn-text' : ''}`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="chatbot-customer-email"
+                      className={`mb-1 flex items-center gap-1 text-[11px] font-semibold text-[var(--text-primary)] ${
+                        uiLocale === 'bn' ? 'bn-text' : ''
+                      }`}
+                    >
+                      <Mail className="h-3 w-3 text-[var(--accent)]" />
+                      {uiLocale === 'bn' ? 'ইমেইল ঠিকানা *' : 'Email Address *'}
+                    </label>
+                    <input
+                      id="chatbot-customer-email"
+                      required
+                      type="email"
+                      maxLength={160}
+                      autoComplete="email"
+                      value={customerEmail}
+                      onChange={(e) => setCustomerEmail(e.target.value)}
+                      placeholder="name@company.com"
+                      className="df-input py-2 text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="chatbot-customer-phone"
+                        className={`mb-1 flex items-center gap-1 text-[11px] font-semibold text-[var(--text-primary)] ${
+                          uiLocale === 'bn' ? 'bn-text' : ''
+                        }`}
+                      >
+                        <Phone className="h-3 w-3 text-[var(--text-muted)]" />
+                        {uiLocale === 'bn' ? 'ফোন / হোয়াটসঅ্যাপ' : 'Phone / WhatsApp'}
+                      </label>
+                      <input
+                        id="chatbot-customer-phone"
+                        type="tel"
+                        maxLength={40}
+                        autoComplete="tel"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="+880 17XX-XXXXXX"
+                        className="df-input py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="chatbot-customer-company"
+                        className={`mb-1 flex items-center gap-1 text-[11px] font-semibold text-[var(--text-primary)] ${
+                          uiLocale === 'bn' ? 'bn-text' : ''
+                        }`}
+                      >
+                        <Building2 className="h-3 w-3 text-[var(--text-muted)]" />
+                        {uiLocale === 'bn' ? 'কোম্পানি (ঐচ্ছিক)' : 'Company (Optional)'}
+                      </label>
+                      <input
+                        id="chatbot-customer-company"
+                        maxLength={140}
+                        autoComplete="organization"
+                        value={customerCompany}
+                        onChange={(e) => setCustomerCompany(e.target.value)}
+                        placeholder={uiLocale === 'bn' ? 'প্রতিষ্ঠানের নাম' : 'Company or startup'}
+                        className={`df-input py-2 text-xs ${uiLocale === 'bn' ? 'bn-text' : ''}`}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <p
+                      className={`mb-1.5 text-[11px] font-semibold text-[var(--text-primary)] ${
+                        uiLocale === 'bn' ? 'bn-text' : ''
+                      }`}
+                    >
+                      {uiLocale === 'bn' ? 'কী বিষয়ে সাহায্য দরকার?' : 'How can we help today?'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {PRECHAT_TOPICS.map((item) => {
+                        const active = customerTopic === item.value;
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setCustomerTopic(item.value)}
+                            className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors ${
+                              uiLocale === 'bn' ? 'bn-text' : ''
+                            } ${
+                              active
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-ink)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {uiLocale === 'bn' ? item.labelBn : item.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    {editingCustomerInfo && conversation && hasCustomerInfo && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setEditingCustomerInfo(false);
+                          setErrorBanner(null);
+                        }}
+                      >
+                        {uiLocale === 'bn' ? 'বাতিল' : 'Cancel'}
+                      </Button>
+                    )}
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="primary"
+                      loading={savingCustomerInfo || booting}
+                      className="flex-1"
+                    >
+                      <span className={uiLocale === 'bn' ? 'bn-text' : ''}>
+                        {editingCustomerInfo && conversation
+                          ? uiLocale === 'bn'
+                            ? 'তথ্য সেভ করুন'
+                            : 'Save Details'
+                          : uiLocale === 'bn'
+                            ? 'চ্যাট শুরু করুন'
+                            : 'Start Chat'}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+
+                  <p
+                    className={`flex items-center justify-center gap-1 pt-0.5 text-center text-[10px] text-[var(--text-muted)] ${
+                      uiLocale === 'bn' ? 'bn-text' : ''
+                    }`}
+                  >
+                    <ShieldCheck className="h-3 w-3 text-[var(--accent)]" />
+                    {uiLocale === 'bn'
+                      ? 'আপনার তথ্য সম্পূর্ণ নিরাপদ এবং শুধুমাত্র আপনার সাপোর্টের জন্য ব্যবহৃত হয়।'
+                      : 'Private & encrypted — used only to personalize your consultation.'}
+                  </p>
+
+                  {!user && !editingCustomerInfo && (
+                    <p
+                      className={`text-center text-[11px] text-[var(--text-secondary)] ${
+                        uiLocale === 'bn' ? 'bn-text' : ''
+                      }`}
+                    >
+                      {uiLocale === 'bn' ? 'আগে থেকেই অ্যাকাউন্ট আছে? ' : 'Already have an account? '}
+                      <Link
+                        to="/login"
+                        onClick={() => setOpen(false)}
+                        className="font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        {uiLocale === 'bn' ? 'সাইন ইন করুন' : 'Sign in to skip'}
+                      </Link>
+                    </p>
+                  )}
+                </form>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Messages Stream */}
+              <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5 text-sm">
+                {errorBanner && <Alert tone="danger">{errorBanner}</Alert>}
 
             {booting && messages.length === 0 ? (
               <p className="py-8 text-center font-mono text-xs text-[var(--text-muted)]">
@@ -1449,10 +1978,12 @@ export function AiAssistantWidget() {
               aria-label="Message AI Brain assistant"
               className={`df-input flex-1 py-2 text-xs ${uiLocale === 'bn' ? 'bn-text' : ''}`}
             />
-            <Button type="submit" size="sm" variant="primary" loading={sending} aria-label="Send message">
-              <Send className="h-3.5 w-3.5" />
-            </Button>
-          </form>
+                <Button type="submit" size="sm" variant="primary" loading={sending} aria-label="Send message">
+                  <Send className="h-3.5 w-3.5" />
+                </Button>
+              </form>
+            </>
+          )}
         </div>
       ) : (
         <button

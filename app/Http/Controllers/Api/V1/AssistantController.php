@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AiAttachment;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\AiBrain\AiBrainBriefCompiler;
 use App\Services\AiBrain\AiBrainPricingEngine;
@@ -46,11 +47,24 @@ class AssistantController extends Controller
         ]);
     }
 
-    public function createConversation(Request $request, PortfolioContentService $portfolio): JsonResponse
-    {
+    public function createConversation(
+        Request $request,
+        PortfolioContentService $portfolio,
+        TelegramBotService $telegram,
+    ): JsonResponse {
+        /** @var User|null $authUser */
+        $authUser = $request->user('sanctum') ?? $request->user();
+        $requireCustomerInfo = $authUser === null && $request->boolean('require_customer_info', false);
+
         $validated = $request->validate([
-            'visitor_name' => ['nullable', 'string', 'max:120'],
-            'visitor_email' => ['nullable', 'email', 'max:160'],
+            'visitor_name' => $requireCustomerInfo
+                ? ['required', 'string', 'min:2', 'max:120']
+                : ['nullable', 'string', 'min:2', 'max:120'],
+            'visitor_email' => $requireCustomerInfo
+                ? ['required', 'email', 'max:160']
+                : ['nullable', 'email', 'max:160'],
+            'visitor_company' => ['nullable', 'string', 'max:140'],
+            'client_phone' => ['nullable', 'string', 'max:40'],
             'project_type' => ['nullable', 'string', 'in:hiring,consulting,support,general'],
             'locale' => ['nullable', 'string', Rule::in([
                 AiConversation::LOCALE_EN,
@@ -58,37 +72,83 @@ class AssistantController extends Controller
                 AiConversation::LOCALE_BANGLISH,
             ])],
             'mode' => ['nullable', 'string', Rule::in(AiConversation::MODES)],
+            'require_customer_info' => ['sometimes', 'boolean'],
         ]);
 
-        /** @var User|null $authUser */
-        $authUser = $request->user('sanctum') ?? $request->user();
         $plainToken = Str::random(48);
         $locale = (string) ($validated['locale'] ?? AiConversation::LOCALE_EN);
-        $mode = (string) ($validated['mode'] ?? AiConversation::MODE_GENERAL);
+        $projectType = (string) ($validated['project_type'] ?? 'general');
+        $mode = (string) ($validated['mode'] ?? match ($projectType) {
+            'consulting' => AiConversation::MODE_DISCOVERY,
+            'support' => AiConversation::MODE_SUPPORT,
+            'hiring' => AiConversation::MODE_HIRING,
+            default => AiConversation::MODE_GENERAL,
+        });
         $initialStage = in_array($mode, [AiConversation::MODE_DISCOVERY, AiConversation::MODE_INTAKE], true)
             ? AiConversation::STAGE_PROJECT_DISCOVERY
             : AiConversation::STAGE_IDLE;
+
+        $visitorName = filled($validated['visitor_name'] ?? null)
+            ? trim((string) $validated['visitor_name'])
+            : ($authUser?->name !== null ? trim($authUser->name) : null);
+        $visitorEmail = filled($validated['visitor_email'] ?? null)
+            ? strtolower(trim((string) $validated['visitor_email']))
+            : ($authUser?->email !== null ? strtolower(trim($authUser->email)) : null);
+        $visitorCompany = filled($validated['visitor_company'] ?? null)
+            ? trim((string) $validated['visitor_company'])
+            : null;
+        $clientPhone = filled($validated['client_phone'] ?? null)
+            ? trim((string) $validated['client_phone'])
+            : null;
+
+        $hasCustomerInfo = $authUser !== null
+            || (
+                filled($visitorName)
+                && filled($visitorEmail)
+                && filter_var($visitorEmail, FILTER_VALIDATE_EMAIL) !== false
+            );
+
+        $initialIntake = [];
+        if ($clientPhone !== null) {
+            $initialIntake['client_phone'] = $clientPhone;
+        }
+        if ($hasCustomerInfo) {
+            $initialIntake['customer_info_collected'] = true;
+        }
+        if ($authUser !== null) {
+            $initialIntake['authenticated_member'] = true;
+        }
 
         $conversation = new AiConversation;
         $conversation->forceFill([
             'session_token_hash' => hash('sha256', $plainToken),
             'user_id' => $authUser?->id,
-            'visitor_name' => $validated['visitor_name'] ?? $authUser?->name,
-            'visitor_email' => $validated['visitor_email'] ?? $authUser?->email,
-            'project_type' => $validated['project_type'] ?? 'general',
+            'visitor_name' => $visitorName,
+            'visitor_email' => $visitorEmail,
+            'visitor_company' => $visitorCompany,
+            'project_type' => $projectType,
             'mode' => $mode,
             'locale' => $locale,
             'intake_stage' => $initialStage,
-            'intake_data' => [],
-            'lead_score' => 10,
+            'intake_data' => $initialIntake,
+            'lead_score' => $authUser !== null ? 40 : ($hasCustomerInfo ? 30 : 10),
             'status' => AiConversation::STATUS_AI_ACTIVE,
             'last_message_at' => now(),
+            'visitor_is_online' => true,
+            'visitor_last_seen_at' => now(),
         ])->save();
 
+        // Notify Admin on Telegram automatically when a logged-in member starts a chat session
+        if ($authUser !== null) {
+            $notified = $telegram->notifyMemberChatActivity($conversation, 'joined');
+            if ($notified['ok']) {
+                $conversation->forceFill(['admin_notified_at' => now()])->save();
+            }
+        }
+
         $profile = $portfolio->profile();
-        $welcomeBody = $locale === AiConversation::LOCALE_BN
-            ? "স্বাগতম! আমি {$profile->name}-এর অটোনোমাস **AI Brain & Client Support Assistant**। আপনার কি ধরনের প্রজেক্ট লাগবে তা ঠিক করা থেকে শুরু করে স্টেপ-বাই-স্টেপ রিকোয়ারমেন্ট, বাজেট-রোডম্যাপ এবং ২৪/৭ কাস্টমার সাপোর্ট — সবকিছু এখানেই অটোমেটিক পাবেন।"
-            : "Hi! I'm the autonomous **AI Brain** for {$profile->name} ({$profile->role}, {$profile->years_of_experience}+ years). Ask me what project you need, walk through automated requirements & architecture scoping, get 24/7 customer support, or connect live on Telegram anytime.";
+        $firstName = $visitorName !== null ? trim(explode(' ', $visitorName)[0]) : '';
+        $welcomeBody = $this->buildWelcomeMessage($profile->name, $profile->role, (int) $profile->years_of_experience, $locale, $firstName, $projectType);
 
         $welcome = AiMessage::query()->create([
             'conversation_id' => $conversation->id,
@@ -141,6 +201,11 @@ class AssistantController extends Controller
             'body' => ['required', 'string', 'min:1', 'max:2000'],
         ]);
 
+        $conversation->forceFill([
+            'visitor_is_online' => true,
+            'visitor_last_seen_at' => now(),
+        ])->save();
+
         $result = $action->handle($conversation, (string) $validated['body']);
         $conversation->refresh();
 
@@ -170,6 +235,7 @@ class AssistantController extends Controller
                 AiConversation::LOCALE_BANGLISH,
             ])],
             'mode' => ['sometimes', 'string', Rule::in(AiConversation::MODES)],
+            'project_type' => ['sometimes', 'nullable', 'string', 'in:hiring,consulting,support,general'],
             'project_category' => ['nullable', 'string', Rule::in([
                 'ecommerce', 'saas', 'erp_portal', 'api_backend', 'ai_automation', 'rescue_audit', 'portfolio_cms',
             ])],
@@ -190,9 +256,17 @@ class AssistantController extends Controller
         /** @var array<string, mixed> $intake */
         $intake = is_array($conversation->intake_data) ? $conversation->intake_data : [];
 
-        foreach (['project_category', 'project_title', 'business_goal', 'platform', 'timeline', 'budget_range', 'client_phone'] as $key) {
+        foreach (['project_category', 'project_title', 'business_goal', 'platform', 'timeline', 'budget_range'] as $key) {
             if (array_key_exists($key, $validated) && filled($validated[$key])) {
                 $intake[$key] = trim((string) $validated[$key]);
+            }
+        }
+        if (array_key_exists('client_phone', $validated)) {
+            $phone = trim((string) ($validated['client_phone'] ?? ''));
+            if ($phone !== '') {
+                $intake['client_phone'] = $phone;
+            } else {
+                unset($intake['client_phone']);
             }
         }
 
@@ -220,8 +294,12 @@ class AssistantController extends Controller
         if (filled($validated['visitor_email'] ?? null)) {
             $convUpdates['visitor_email'] = strtolower(trim((string) $validated['visitor_email']));
         }
-        if (filled($validated['visitor_company'] ?? null)) {
-            $convUpdates['visitor_company'] = trim((string) $validated['visitor_company']);
+        if (array_key_exists('visitor_company', $validated)) {
+            $company = trim((string) ($validated['visitor_company'] ?? ''));
+            $convUpdates['visitor_company'] = $company !== '' ? $company : null;
+        }
+        if (filled($validated['project_type'] ?? null)) {
+            $convUpdates['project_type'] = (string) $validated['project_type'];
         }
         if (filled($validated['timeline'] ?? null)) {
             $convUpdates['timeline'] = trim((string) $validated['timeline']);
@@ -232,6 +310,15 @@ class AssistantController extends Controller
 
         $conversation->forceFill($convUpdates)->save();
         $conversation->refresh();
+
+        if ($conversation->hasCustomerInfo() && empty($intake['customer_info_collected'])) {
+            $intake['customer_info_collected'] = true;
+            $conversation->forceFill([
+                'intake_data' => $intake,
+                'lead_score' => max(30, (int) $conversation->lead_score),
+            ])->save();
+            $conversation->refresh();
+        }
 
         $systemMessage = null;
         if (! empty($validated['submit_brief'])) {
@@ -435,6 +522,57 @@ class AssistantController extends Controller
         ]);
     }
 
+    /**
+     * Track whether the visitor / signed-in member is actively in chat or has left,
+     * notifying Admin/Telegram cleanly without spamming on quick reconnects.
+     */
+    public function updatePresence(
+        Request $request,
+        string $publicId,
+        TelegramBotService $telegram,
+    ): JsonResponse {
+        $conversation = $this->resolveAuthorizedConversation($request, $publicId);
+
+        $validated = $request->validate([
+            'state' => ['required', 'string', Rule::in(['online', 'left'])],
+        ]);
+
+        $wasOnline = $conversation->visitor_is_online;
+        $isOnline = $validated['state'] === 'online';
+
+        $conversation->forceFill([
+            'visitor_is_online' => $isOnline,
+            'visitor_last_seen_at' => now(),
+        ])->save();
+
+        $recentlyNotified = $conversation->admin_notified_at !== null
+            && $conversation->admin_notified_at->greaterThan(now()->subMinutes(2));
+
+        $telegramNotified = false;
+        if (! $isOnline && $wasOnline && $conversation->user_id !== null && ! $recentlyNotified) {
+            $hasVisitorMessages = $conversation->messages()
+                ->where('sender_type', AiMessage::SENDER_VISITOR)
+                ->exists();
+
+            if ($hasVisitorMessages) {
+                $notified = $telegram->notifyMemberChatActivity($conversation, 'left');
+                if ($notified['ok']) {
+                    $telegramNotified = true;
+                    $conversation->forceFill(['admin_notified_at' => now()])->save();
+                }
+            }
+        }
+
+        $conversation->refresh();
+
+        return response()->json([
+            'visitor_is_online' => $conversation->isVisitorCurrentlyOnline(),
+            'visitor_last_seen_at' => $conversation->visitor_last_seen_at?->toIso8601String(),
+            'telegram_notified' => $telegramNotified,
+            'conversation' => $this->presentConversation($conversation),
+        ]);
+    }
+
     private function resolveAuthorizedConversation(Request $request, string $publicId): AiConversation
     {
         $conversation = AiConversation::query()->where('public_id', $publicId)->firstOrFail();
@@ -472,6 +610,15 @@ class AssistantController extends Controller
             'visitor_name' => $conversation->visitor_name,
             'visitor_email' => $conversation->visitor_email,
             'visitor_company' => $conversation->visitor_company,
+            'client_phone' => $conversation->clientPhone(),
+            'customer_info_completed' => $conversation->hasCustomerInfo(),
+            'is_authenticated_member' => $conversation->isAuthenticatedMember(),
+            'user_id' => $conversation->user_id,
+            'visitor_is_online' => $conversation->isVisitorCurrentlyOnline(),
+            'visitor_last_seen_at' => $conversation->visitor_last_seen_at?->toIso8601String(),
+            'member_orders_count' => $conversation->user_id !== null
+                ? Order::query()->where('user_id', $conversation->user_id)->count()
+                : 0,
             'project_type' => $conversation->project_type,
             'budget_range' => $conversation->budget_range,
             'timeline' => $conversation->timeline,
@@ -497,5 +644,44 @@ class AssistantController extends Controller
             'feedback' => $message->feedback,
             'created_at' => $message->created_at?->toIso8601String(),
         ];
+    }
+
+    private function buildWelcomeMessage(
+        string $engineerName,
+        string $engineerRole,
+        int $years,
+        string $locale,
+        string $firstName,
+        string $projectType,
+    ): string {
+        $hasName = $firstName !== '';
+
+        if ($locale === AiConversation::LOCALE_BN) {
+            $greeting = $hasName
+                ? "আসসালামু আলাইকুম ও স্বাগতম, **{$firstName}**! আপনার তথ্যগুলো নিরাপদে সংরক্ষণ করে রেখেছি — পরিচিত হয়ে সত্যিই ভালো লাগলো।"
+                : 'আসসালামু আলাইকুম ও স্বাগতম!';
+
+            $topicHint = match ($projectType) {
+                'consulting' => 'আপনার মাথায় যে প্রজেক্ট আইডিয়াটা ঘুরছে, মন খুলে এক লাইনে বলুন (বা কোনো ডকুমেন্ট থাকলে শেয়ার করুন) — আমি গল্পের মতো করে ধাপে ধাপে আপনার রিকোয়ারমেন্ট আর আনুমানিক USD/BDT বাজেটটা গুছিয়ে দেব।',
+                'support' => 'কোনো অর্ডার, লাইসেন্স, ডাউনলোড বা পেমেন্ট নিয়ে টেনশন করবেন না — সমস্যাটা আমাকে বলুন, আমি এখনই সাথে সাথে দেখে দিচ্ছি।',
+                'hiring' => "আপনার টিম, রোল বা টেকনিক্যাল চ্যালেঞ্জের কথা বলুন — {$engineerName}-এর {$years}+ বছরের কাজের অভিজ্ঞতা, অ্যাভেইলেবিলিটি আর প্রজেক্ট নিয়ে আমি সব পরিষ্কারভাবে জানিয়ে দিচ্ছি।",
+                default => 'নতুন কোনো প্রজেক্টের আইডিয়া গোছানো হোক, বাজেট-রোডম্যাপ জানা হোক, কিংবা ২৪/৭ কাস্টমার সাপোর্ট — একদম নিশ্চিন্তে আপনার মনের কথাটা লিখুন, আমি পাশে আছি।',
+            };
+
+            return "{$greeting} আমি {$engineerName}-এর **AI Brain & Client Partner**। {$topicHint}";
+        }
+
+        $greeting = $hasName
+            ? "Warm welcome, **{$firstName}**! Really glad to meet you — I’ve saved your details safely so you won’t have to repeat them."
+            : 'Hello and warm welcome!';
+
+        $topicHint = match ($projectType) {
+            'consulting' => 'Tell me what you’re excited to build (even a rough 1-line idea or a PDF/DOCX spec works!) and I’ll walk with you step by step toward a tailored architecture and transparent USD/BDT estimate.',
+            'support' => 'No stress at all — tell me what’s going on with your order, license, or payment and I’ll help sort it out right away or bring Shamim in live on Telegram.',
+            'hiring' => "Tell me a bit about your team, role, or engineering challenge — I’d be glad to walk through {$engineerName}’s experience, availability, and flagship architecture work.",
+            default => 'Whether you’re figuring out what to build, scoping requirements & budget, or need 24/7 client support — just talk to me naturally, I’m right here to help.',
+        };
+
+        return "{$greeting} I’m the **AI Brain & Client Partner** for {$engineerName} ({$engineerRole}, {$years}+ years). {$topicHint}";
     }
 }

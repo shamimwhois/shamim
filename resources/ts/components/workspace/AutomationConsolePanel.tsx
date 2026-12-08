@@ -624,9 +624,32 @@ export function AdminAutomationPage() {
                           {conv.contact_inquiry_id && <Badge tone="emerald">BRIEF-#{conv.contact_inquiry_id}</Badge>}
                         </div>
                         <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {conv.is_authenticated_member && (
+                            <span className="mr-1.5 inline-flex items-center rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--accent-ink)]">
+                              Verified Member #{conv.user_id}
+                            </span>
+                          )}
+                          <span
+                            className={`mr-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${
+                              conv.visitor_is_online
+                                ? 'bg-emerald-500/15 text-emerald-500'
+                                : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                conv.visitor_is_online ? 'bg-emerald-500' : 'bg-[var(--text-muted)]'
+                              }`}
+                            />
+                            {conv.visitor_is_online ? 'In Chat' : 'Away'}
+                          </span>
                           {conv.visitor_name ?? 'Anonymous Visitor'}
                           {conv.visitor_email ? ` <${conv.visitor_email}>` : ''}
-                          {conv.visitor_company ? ` · ${conv.visitor_company}` : ''} · Updated {formatDate(conv.last_message_at)}
+                          {conv.visitor_company ? ` · ${conv.visitor_company}` : ''}
+                          {(conv.client_phone || conv.intake_data?.client_phone)
+                            ? ` · ${conv.client_phone ?? conv.intake_data?.client_phone}`
+                            : ''}{' '}
+                          · Updated {formatDate(conv.last_message_at)}
                         </p>
                         {conv.handoff_reason && (
                           <p className="mt-1 font-mono text-[11px] text-[var(--amber-ink)]">Handoff: {conv.handoff_reason}</p>

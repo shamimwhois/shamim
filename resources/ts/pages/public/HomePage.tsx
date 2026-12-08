@@ -16,6 +16,7 @@ import {
   HiringFaqSection,
   ImpactBlueprintSection,
   LatestArticlesStrip,
+  MobileAppPromoSection,
   WhyHireMeSection,
 } from '@/components/portfolio/PortfolioSections';
 import { ArchitecturePatchBay } from '@/components/visuals/ArchitecturePatchBay';
@@ -113,7 +114,14 @@ export function HomePage() {
   const faqBlock = sections.show_faq ? (
     <HiringFaqSection faqs={data.hiring_faq ?? data.faqs ?? []} />
   ) : null;
-  const hireBlock = sections.show_hire_form ? <HireMeFormSection author={data.author} /> : null;
+  const mobileAppBlock = <MobileAppPromoSection />;
+  const hireBlock = sections.show_hire_form ? (
+    <HireMeFormSection
+      author={data.author}
+      hiringRoles={data.hiring_roles}
+      engagementModels={data.engagement_models}
+    />
+  ) : null;
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -184,6 +192,7 @@ export function HomePage() {
           {articlesBlock}
           {reviewsBlock}
           {faqBlock}
+          {mobileAppBlock}
           {hireBlock}
         </>
       )}
@@ -208,6 +217,7 @@ export function HomePage() {
           {articlesBlock}
           {reviewsBlock}
           {faqBlock}
+          {mobileAppBlock}
           {hireBlock}
         </>
       )}
@@ -227,6 +237,7 @@ export function HomePage() {
           {articlesBlock}
           {reviewsBlock}
           {faqBlock}
+          {mobileAppBlock}
           {hireBlock}
         </>
       )}
@@ -251,6 +262,7 @@ export function HomePage() {
           {articlesBlock}
           {reviewsBlock}
           {faqBlock}
+          {mobileAppBlock}
           {hireBlock}
         </>
       )}

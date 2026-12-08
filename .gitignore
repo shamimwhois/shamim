@@ -49,5 +49,12 @@ yarn-error.log
 codeshield.key
 .codeshield-private-sourcemaps/
 *.shieldvault
-/resources/ts/sri-manifest.json
+sri-manifest.json
 /resources/ts/ts/
+
+# Android release signing keys & local build/dist artifacts (NEVER commit)
+mobile/android/keystore/
+mobile/android/keystore.properties
+mobile/android/dist/
+*.jks
+*.keystore

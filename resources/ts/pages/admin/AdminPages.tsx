@@ -1251,6 +1251,8 @@ export function AdminInquiriesPage() {
                       <span className="text-sm font-bold text-[var(--text-primary)]">{inq.subject}</span>
                       <Badge tone={statusTone(inq.status)}>{inq.status_label}</Badge>
                       <Badge>{inq.type_label}</Badge>
+                      {inq.hiring_role_label && <Badge tone="emerald">{inq.hiring_role_label}</Badge>}
+                      {inq.engagement_model_label && <Badge tone="neutral">{inq.engagement_model_label}</Badge>}
                     </div>
                     <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
                       {inq.name} &lt;{inq.email}&gt; {inq.company ? `· ${inq.company}` : ''} · {formatDate(inq.created_at)}

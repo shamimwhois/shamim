@@ -10,6 +10,7 @@ use App\Models\ReviewInvite;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\CustomerReviewService;
+use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -49,15 +50,11 @@ class ReviewController extends Controller
         }
 
         if (isset($validated['q']) && trim((string) $validated['q']) !== '') {
-            $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], trim((string) $validated['q'])).'%';
-            $query->where(static function ($q) use ($term): void {
-                $q->where('reviewer_name', 'like', $term)
-                    ->orWhere('reviewer_email', 'like', $term)
-                    ->orWhere('reviewer_company', 'like', $term)
-                    ->orWhere('project_title', 'like', $term)
-                    ->orWhere('headline', 'like', $term)
-                    ->orWhere('body', 'like', $term);
-            });
+            SqlLike::whereContains(
+                $query,
+                ['reviewer_name', 'reviewer_email', 'reviewer_company', 'project_title', 'headline', 'body'],
+                trim((string) $validated['q']),
+            );
         }
 
         $paginated = $query

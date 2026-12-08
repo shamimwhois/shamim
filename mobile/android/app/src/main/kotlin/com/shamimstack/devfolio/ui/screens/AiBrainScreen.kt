@@ -6,14 +6,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -26,6 +28,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,6 +89,44 @@ fun AiBrainScreen(
     val conv = state.aiConversation
     val isBn = state.aiLocale == "bn"
     val isLiveHuman = conv?.status == "human_handoff"
+    val isSignedIn = state.user != null
+    val hasCustomerInfo = conv != null && (
+        conv.isAuthenticatedMember || conv.customerInfoCompleted || (!conv.visitorName.isNullOrBlank() && !conv.visitorEmail.isNullOrBlank())
+    )
+    // Signed-in users skip the pre-chat form automatically and chat straight away
+    val showCustomerOnboarding = !state.aiLoading && (
+        state.aiEditingCustomerInfo || (!isSignedIn && (conv == null || !hasCustomerInfo))
+    )
+
+    LaunchedEffect(isSignedIn, conv?.publicId) {
+        if (isSignedIn && (conv == null || !conv.isAuthenticatedMember) && !state.aiLoading) {
+            vm.restoreAssistantSessionIfAny()
+        }
+    }
+
+    var custName by remember(state.aiCustomerInfo.name, state.user?.name, conv?.visitorName) {
+        mutableStateOf(
+            conv?.visitorName?.takeIf { it.isNotBlank() }
+                ?: state.aiCustomerInfo.name.takeIf { it.isNotBlank() }
+                ?: state.user?.name.orEmpty(),
+        )
+    }
+    var custEmail by remember(state.aiCustomerInfo.email, state.user?.email, conv?.visitorEmail) {
+        mutableStateOf(
+            conv?.visitorEmail?.takeIf { it.isNotBlank() }
+                ?: state.aiCustomerInfo.email.takeIf { it.isNotBlank() }
+                ?: state.user?.email.orEmpty(),
+        )
+    }
+    var custPhone by remember(state.aiCustomerInfo.phone, conv?.clientPhone) {
+        mutableStateOf(conv?.clientPhone?.takeIf { it.isNotBlank() } ?: state.aiCustomerInfo.phone)
+    }
+    var custCompany by remember(state.aiCustomerInfo.company, conv?.visitorCompany) {
+        mutableStateOf(conv?.visitorCompany?.takeIf { it.isNotBlank() } ?: state.aiCustomerInfo.company)
+    }
+    var custTopic by remember(state.aiCustomerInfo.topic, conv?.projectType) {
+        mutableStateOf(conv?.projectType?.takeIf { it.isNotBlank() } ?: state.aiCustomerInfo.topic.ifBlank { "consulting" })
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // AI Brain Header Strip
@@ -102,12 +144,20 @@ fun AiBrainScreen(
                         Icon(Icons.Rounded.Psychology, contentDescription = null, tint = p.accent, modifier = Modifier.size(22.dp))
                         Column {
                             Text(
-                                text = if (isLiveHuman) "Live Telegram Support" else "Self-Learning AI Brain",
+                                text = if (isLiveHuman) "Live Telegram Support" else "AI Brain & Support",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = p.textPrimary,
                             )
                             Text(
-                                text = if (conv != null) "Ref ${conv.shortRef} · ${conv.attachments.size}/5 docs" else "Autonomous Project Consultant",
+                                text = if (conv != null && hasCustomerInfo) {
+                                    "Ref ${conv.shortRef} · ${conv.attachments.size}/5 docs"
+                                } else if (isSignedIn) {
+                                    if (isBn) "লগইন অ্যাকাউন্ট দিয়ে যুক্ত হচ্ছে..." else "Connecting verified account..."
+                                } else if (isBn) {
+                                    "শুরু করার আগে আপনার তথ্য দিন"
+                                } else {
+                                    "Quick customer intro before chat"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = p.textMuted,
                             )
@@ -116,7 +166,7 @@ fun AiBrainScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(
                             selected = !isBn,
-                            onClick = { vm.bootAssistant(forceNew = true, locale = "en") },
+                            onClick = { vm.setAiLocale("en") },
                             label = { Text("EN", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = p.accentSoft,
@@ -132,7 +182,7 @@ fun AiBrainScreen(
                         )
                         FilterChip(
                             selected = isBn,
-                            onClick = { vm.bootAssistant(forceNew = true, locale = "bn") },
+                            onClick = { vm.setAiLocale("bn") },
                             label = { Text("বাংলা", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = p.accentSoft,
@@ -146,15 +196,66 @@ fun AiBrainScreen(
                                 selectedBorderColor = p.accentBorder,
                             ),
                         )
-                        IconButton(onClick = { vm.bootAssistant(forceNew = true) }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "New Chat", tint = p.textSecondary, modifier = Modifier.size(18.dp))
+                        if (conv != null) {
+                            IconButton(onClick = { vm.resetAssistantThread() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "New Chat", tint = p.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Active Customer Identity Strip (with 1-tap Edit Info)
+                if (!showCustomerOnboarding && conv != null && hasCustomerInfo) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(p.subtle)
+                            .border(1.dp, p.borderHairline, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = p.accent, modifier = Modifier.size(14.dp))
+                            if (conv.isAuthenticatedMember || isSignedIn) {
+                                StatusPill(if (isBn) "মেম্বার" else "Member", PillTone.Accent)
+                            }
+                            Text(
+                                text = listOfNotNull(
+                                    conv.visitorName?.takeIf { it.isNotBlank() } ?: state.user?.name,
+                                    conv.visitorEmail?.takeIf { it.isNotBlank() } ?: state.user?.email,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(
+                            onClick = { vm.setAiEditingCustomerInfo(true) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(26.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isBn) "এডিট" else "Edit",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.accentInk,
+                            )
                         }
                     }
                 }
 
                 // Live Dynamic USD/BDT Pricing Pill if Ready
                 val pricing = conv?.pricingEstimate
-                if (pricing?.ready == true && !pricing.formattedUsd.isNullOrBlank()) {
+                if (!showCustomerOnboarding && pricing?.ready == true && !pricing.formattedUsd.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
@@ -180,10 +281,260 @@ fun AiBrainScreen(
             }
         }
 
-        // Chat Stream
-        if (state.aiLoading && state.aiMessages.isEmpty()) {
+        // First-Time Customer Information Gate (or Edit Customer Info)
+        if (showCustomerOnboarding) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!state.aiError.isNullOrBlank()) {
+                    ErrorBanner(message = state.aiError, onRetry = {})
+                }
+
+                DevFolioCard(accentBorder = true, accentWash = true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(p.accentSoft)
+                                .border(1.dp, p.accentBorder, RoundedCornerShape(13.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Badge, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(22.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (state.aiEditingCustomerInfo && conv != null) {
+                                    if (isBn) "আপনার তথ্য আপডেট করুন" else "Update Your Details"
+                                } else {
+                                    if (isBn) "শুরু করার আগে আপনার তথ্য দিন" else "Tell us about you first"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
+                            )
+                            Text(
+                                text = if (isBn) {
+                                    "নাম ও যোগাযোগের তথ্য দিলে AI Brain ও শামীম আপনাকে সঠিকভাবে গাইড ও ফলো-আপ করতে পারবেন।"
+                                } else {
+                                    "Share your details once so AI Brain & Shamim can personalize your guidance and follow-up."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textSecondary,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = custName,
+                        onValueChange = { custName = it },
+                        label = { Text(if (isBn) "আপনার নাম *" else "Full Name *") },
+                        placeholder = { Text(if (isBn) "যেমন: রাহাত হোসেন" else "e.g. Rahat Hossain") },
+                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = custEmail,
+                        onValueChange = { custEmail = it },
+                        label = { Text(if (isBn) "ইমেইল ঠিকানা *" else "Email Address *") },
+                        placeholder = { Text("name@company.com") },
+                        leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = custPhone,
+                            onValueChange = { custPhone = it },
+                            label = {
+                                Text(
+                                    text = if (isBn) "ফোন" else "Phone",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            placeholder = { Text("+88017...", maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        OutlinedTextField(
+                            value = custCompany,
+                            onValueChange = { custCompany = it },
+                            label = {
+                                Text(
+                                    text = if (isBn) "কোম্পানি" else "Company",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            placeholder = { Text(if (isBn) "ঐচ্ছিক" else "Optional", maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Rounded.Business, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = if (isBn) "কী বিষয়ে সাহায্য দরকার?" else "HOW CAN WE HELP TODAY?",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.textMuted,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val topics = listOf(
+                        Triple("consulting", "Plan Project", "প্রজেক্ট প্ল্যান"),
+                        Triple("support", "Client Support", "কাস্টমার সাপোর্ট"),
+                        Triple("hiring", "Hiring / Role", "হায়ারিং / রোল"),
+                        Triple("general", "General Chat", "সাধারণ প্রশ্ন"),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        topics.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                pair.forEach { (key, enLabel, bnLabel) ->
+                                    val selected = custTopic == key
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { custTopic = key },
+                                        modifier = Modifier.weight(1f),
+                                        label = {
+                                            Text(
+                                                text = if (isBn) bnLabel else enLabel,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = p.accentSoft,
+                                            selectedLabelColor = p.accentInk,
+                                            labelColor = p.textSecondary,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = p.borderHairline,
+                                            selectedBorderColor = p.accentBorder,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+                    val canSubmitInfo = !state.aiLoading && custName.trim().length >= 2 && custEmail.trim().contains("@")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (state.aiEditingCustomerInfo && conv != null && hasCustomerInfo) {
+                            OutlinedButton(
+                                onClick = { vm.setAiEditingCustomerInfo(false) },
+                                modifier = Modifier.height(48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, p.borderStrong),
+                            ) {
+                                Text(if (isBn) "বাতিল" else "Cancel", color = p.textPrimary)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                vm.startOrUpdateAssistantWithCustomerInfo(
+                                    name = custName,
+                                    email = custEmail,
+                                    phone = custPhone,
+                                    company = custCompany,
+                                    topic = custTopic,
+                                    locale = state.aiLocale,
+                                )
+                            },
+                            enabled = canSubmitInfo,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
+                        ) {
+                            if (state.aiLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accentFg)
+                            } else {
+                                Text(
+                                    text = if (state.aiEditingCustomerInfo && conv != null) {
+                                        if (isBn) "তথ্য সেভ করুন" else "Save Details"
+                                    } else {
+                                        if (isBn) "চ্যাট শুরু করুন" else "Start Chat"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    if (!isSignedIn && !state.aiEditingCustomerInfo) {
+                        TextButton(
+                            onClick = { vm.openAuthScreen(false) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.Login, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isBn) "অ্যাকাউন্ট আছে? লগইন করে সরাসরি চ্যাট করুন" else "Already have an account? Sign in to skip",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = p.accentInk,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = p.accent, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isBn) {
+                                "আপনার তথ্য নিরাপদ এবং শুধুমাত্র সাপোর্টের জন্য ব্যবহৃত হয়।"
+                            } else {
+                                "Private & encrypted — used only for your consultation."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = p.textMuted,
+                        )
+                    }
+                }
+            }
+        } else {
+            // Chat Stream
+            if ((state.aiLoading || (isSignedIn && conv == null)) && state.aiMessages.isEmpty()) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                LoadingBlock("Booting AI Brain session...")
+                LoadingBlock(if (isSignedIn) "Starting verified member chat..." else "Booting AI Brain session...")
             }
         } else if (state.aiError != null && state.aiMessages.isEmpty()) {
             Box(modifier = Modifier.weight(1f).padding(16.dp), contentAlignment = Alignment.Center) {
@@ -211,20 +562,20 @@ fun AiBrainScreen(
                     item {
                         val prompts = if (isBn) {
                             listOf(
-                                "আমার ব্যবসার জন্য কি প্রজেক্ট লাগবে? আমাকে গাইড করুন",
-                                "মার্কেটপ্লেসে কোন কোন প্যাকেজ আছে এবং বাজেট কেমন?",
-                                "আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই",
+                                "আমার ব্যবসার জন্য কোন প্রজেক্টটা সবচেয়ে ভালো হবে? একটু গাইড করবেন প্লিজ?",
+                                "আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই আর প্রজেক্টের বাজেট কেমন হয় জানতে চাই।",
+                                "আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই।",
                             )
                         } else {
                             listOf(
-                                "Help me plan my next SaaS project & estimate USD/BDT budget",
-                                "Which marketplace packages and crypto/Stripe gateways are supported?",
-                                "Connect me live with Shamim on Telegram",
+                                "I want to plan a project for my business — could you guide me step by step?",
+                                "I’d like to see available marketplace packages and supported payment gateways.",
+                                "I’d love to speak directly with Shamim on Telegram.",
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = if (isBn) "দ্রুত শুরু করুন" else "QUICK LAUNCHERS",
+                                text = if (isBn) "কীভাবে শুরু করতে চান?" else "HOW WOULD YOU LIKE TO START?",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = p.textMuted,
                             )
@@ -242,18 +593,34 @@ fun AiBrainScreen(
                     }
                 }
 
-                // Follow-up Suggested Chips
+                // Follow-up Suggested Customer Reply Chips (full-width readable pills, zero clipping)
                 if (state.aiSuggestions.isNotEmpty() && !isLiveHuman) {
                     item {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (isBn) "দ্রুত উত্তর বেছে নিন" else "SUGGESTED REPLIES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.textMuted,
+                            )
                             state.aiSuggestions.forEach { sug ->
-                                AssistChip(
+                                OutlinedButton(
                                     onClick = { vm.sendAssistantMessage(sug) },
-                                    label = { Text(sug, fontSize = 12.sp) },
-                                )
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, p.accentBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = p.accentSoft,
+                                        contentColor = p.accentInk,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                                ) {
+                                    Text(
+                                        text = sug,
+                                        fontSize = 12.sp,
+                                        color = p.textPrimary,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                     }
@@ -303,7 +670,11 @@ fun AiBrainScreen(
                             TextButton(onClick = { csatExpanded = false }) { Text("Cancel") }
                             Button(
                                 onClick = {
-                                    vm.submitChatCsat(csatRating, state.user?.name ?: "Android Client", csatComment)
+                                    vm.submitChatCsat(
+                                        csatRating,
+                                        conv?.visitorName ?: state.user?.name ?: "Android Client",
+                                        csatComment,
+                                    )
                                     csatExpanded = false
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentFg),
@@ -405,12 +776,13 @@ fun AiBrainScreen(
                 }
             }
         }
+        }
     }
 
     if (showHandoffSheet) {
-        var hName by remember { mutableStateOf(state.user?.name.orEmpty()) }
-        var hEmail by remember { mutableStateOf(state.user?.email.orEmpty()) }
-        var hCompany by remember { mutableStateOf("") }
+        var hName by remember { mutableStateOf(conv?.visitorName ?: state.user?.name.orEmpty()) }
+        var hEmail by remember { mutableStateOf(conv?.visitorEmail ?: state.user?.email.orEmpty()) }
+        var hCompany by remember { mutableStateOf(conv?.visitorCompany.orEmpty()) }
         var hReason by remember { mutableStateOf("") }
 
         ModalBottomSheet(onDismissRequest = { showHandoffSheet = false }, containerColor = p.surface) {

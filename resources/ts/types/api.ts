@@ -374,6 +374,48 @@ export interface PortfolioHighlightItem {
   is_published?: boolean;
 }
 
+export interface HiringRoleItem {
+  value: string;
+  label: string;
+  label_bn: string;
+  track: string;
+  summary: string;
+  skills: string[];
+  default_subject: string;
+}
+
+export interface EngagementModelItem {
+  value: string;
+  label: string;
+  label_bn: string;
+}
+
+export interface MobileReleaseItem {
+  tag: string;
+  version: string;
+  title: string;
+  apk_name: string;
+  apk_download_url: string;
+  direct_download_url: string;
+  github_release_url: string;
+  size_bytes: number;
+  size_label: string;
+  sha256: string | null;
+  min_android: string;
+  published_at: string | null;
+  release_notes: string;
+  github_download_count: number;
+  has_apk: boolean;
+}
+
+export interface MobileReleaseCatalog {
+  repo: string;
+  github_releases_url: string;
+  site_download_count: number;
+  latest: MobileReleaseItem;
+  versions: MobileReleaseItem[];
+}
+
 export interface PortfolioPayload {
   author: {
     name: string;
@@ -436,6 +478,8 @@ export interface PortfolioPayload {
   featured_products: Product[];
   reviews_summary?: CustomerReviewSummary;
   featured_reviews?: CustomerReviewItem[];
+  hiring_roles?: HiringRoleItem[];
+  engagement_models?: EngagementModelItem[];
 }
 
 export interface PortfolioProfileRecord {
@@ -533,6 +577,10 @@ export interface ContactInquiryRecord {
   company: string | null;
   type: string;
   type_label: string;
+  hiring_role?: string | null;
+  hiring_role_label?: string | null;
+  engagement_model?: string | null;
+  engagement_model_label?: string | null;
   subject: string;
   message: string;
   status: 'new' | 'read' | 'replied' | 'archived';
@@ -952,6 +1000,13 @@ export interface AiConversationItem {
   visitor_name: string | null;
   visitor_email: string | null;
   visitor_company: string | null;
+  client_phone?: string | null;
+  customer_info_completed?: boolean;
+  is_authenticated_member?: boolean;
+  user_id?: number | null;
+  visitor_is_online?: boolean;
+  visitor_last_seen_at?: string | null;
+  member_orders_count?: number;
   project_type: string | null;
   budget_range?: string | null;
   timeline?: string | null;

@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\AiBrain;
 
+use App\Enums\HiringRole;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\Order;
 use App\Models\PaymentGateway;
-use App\Models\PortfolioHighlight;
 use App\Models\Post;
 use App\Models\Product;
 use App\Services\AutomationSettings;
@@ -33,6 +33,7 @@ final readonly class AiBrainAutonomousEngine
         private AiBrainBriefCompiler $compiler,
         private AiBrainPricingEngine $pricing,
         private AiBrainAdaptiveConsultant $consultant,
+        private AiBrainHumanVoice $voice,
     ) {}
 
     /**
@@ -67,24 +68,32 @@ final readonly class AiBrainAutonomousEngine
     ): array {
         $intents = $extracted['intents'];
         $intake = $extracted['intake'];
+        $mood = $this->voice->detectCustomerMood($cleanBody, $intake);
 
-        // Allow restarting a fresh project intake cleanly on request
+        // Allow restarting a fresh project intake cleanly on request (preserve already-collected customer info)
         if ($intents['wants_reset_intake']) {
-            $intake = [];
+            $preserved = [];
+            if ($conversation->clientPhone() !== null) {
+                $preserved['client_phone'] = $conversation->clientPhone();
+            }
+            if ($conversation->hasCustomerInfo()) {
+                $preserved['customer_info_collected'] = true;
+            }
+            $intake = $preserved;
             $conversation->forceFill([
                 'mode' => AiConversation::MODE_DISCOVERY,
                 'intake_stage' => AiConversation::STAGE_PROJECT_DISCOVERY,
-                'intake_data' => [],
-                'lead_score' => 10,
+                'intake_data' => $preserved,
+                'lead_score' => $conversation->hasCustomerInfo() ? 30 : 10,
                 'locale' => $locale,
             ])->save();
 
-            return $this->replyProjectDiscovery($conversation, $visitorMessage, $locale, ['UpdateProjectIntakeTool']);
+            return $this->replyProjectDiscovery($conversation, $visitorMessage, $locale, ['UpdateProjectIntakeTool'], $mood);
         }
 
         // 1. Explicit human / Telegram handoff request
         if ($intents['wants_human_handoff']) {
-            return $this->replyHumanHandoff($conversation, $visitorMessage, $cleanBody, $locale);
+            return $this->replyHumanHandoff($conversation, $visitorMessage, $cleanBody, $locale, $mood);
         }
 
         // 2. Active Project Discovery or Intake Pipeline
@@ -96,31 +105,31 @@ final readonly class AiBrainAutonomousEngine
             || ($inProjectFlow && ! $intents['wants_packages'] && ! $intents['wants_articles'] && ! ($intents['support_topic'] === 'orders_licenses'));
 
         if ($entersProjectFlow) {
-            return $this->advanceProjectIntake($conversation, $visitorMessage, $intake, $intents, $locale);
+            return $this->advanceProjectIntake($conversation, $visitorMessage, $intake, $intents, $locale, $mood);
         }
 
         // 3. Marketplace Packages Support
         if ($intents['wants_packages']) {
-            return $this->replyMarketplacePackages($conversation, $visitorMessage, $locale);
+            return $this->replyMarketplacePackages($conversation, $visitorMessage, $locale, $mood);
         }
 
         // 4. Engineering Articles Support
         if ($intents['wants_articles']) {
-            return $this->replyEngineeringArticles($conversation, $visitorMessage, $locale);
+            return $this->replyEngineeringArticles($conversation, $visitorMessage, $locale, $mood);
         }
 
         // 5. Customer / Client Support (Orders, Licenses, Payments, Technical, Process)
         if ($intents['wants_support']) {
-            return $this->replyCustomerSupport($conversation, $visitorMessage, $intents['support_topic'], $intents['mentions_order_number'], $locale);
+            return $this->replyCustomerSupport($conversation, $visitorMessage, $intents['support_topic'], $intents['mentions_order_number'], $locale, $mood);
         }
 
-        // 6. Hiring / Experience / Portfolio Evaluation
+        // 6. Hiring / Experience / Multi-Role Evaluation
         if ($intents['wants_hiring']) {
-            return $this->replyHiringOverview($conversation, $visitorMessage, $locale);
+            return $this->replyHiringOverview($conversation, $visitorMessage, $locale, $mood, $intake);
         }
 
         // 7. Default Smart Concierge Welcome / Capability Router
-        return $this->replyGeneralAssistant($conversation, $visitorMessage, $locale);
+        return $this->replyGeneralAssistant($conversation, $visitorMessage, $locale, $mood);
     }
 
     /**
@@ -134,8 +143,13 @@ final readonly class AiBrainAutonomousEngine
         array $intake,
         array $intents,
         string $locale,
+        string $mood,
     ): array {
         $tools = ['UpdateProjectIntakeTool'];
+        $empathy = $this->voice->empathyLead($conversation, $mood, $locale);
+        $firstName = $this->voice->firstName($conversation);
+        $nameBn = $firstName !== '' ? " {$firstName}" : '';
+        $nameEn = $firstName !== '' ? ", {$firstName}" : '';
 
         $category = is_string($intake['project_category'] ?? null) && $intake['project_category'] !== ''
             ? $intake['project_category']
@@ -149,7 +163,7 @@ final readonly class AiBrainAutonomousEngine
                 'locale' => $locale,
             ])->save();
 
-            return $this->replyProjectDiscovery($conversation, $visitorMessage, $locale, $tools);
+            return $this->replyProjectDiscovery($conversation, $visitorMessage, $locale, $tools, $mood);
         }
 
         $blueprint = $this->catalog->blueprint($category);
@@ -164,9 +178,7 @@ final readonly class AiBrainAutonomousEngine
             || filled($conversation->budget_range)
             || filled($intake['timeline'] ?? null)
             || filled($intake['budget_range'] ?? null);
-        $hasContact = filled($conversation->visitor_name)
-            && filled($conversation->visitor_email)
-            && filter_var((string) $conversation->visitor_email, FILTER_VALIDATE_EMAIL) !== false;
+        $hasContact = $conversation->hasCustomerInfo();
 
         $pricingEstimate = $this->pricing->estimate($intake);
         $adaptiveStep = $this->consultant->nextQuestion($conversation, $intake, $locale);
@@ -186,18 +198,21 @@ final readonly class AiBrainAutonomousEngine
             $modulesPreview = implode("\n", array_map(static fn (string $m): string => "• {$m}", array_slice($blueprint['core_modules'], 0, 4)));
 
             if ($locale === AiConversation::LOCALE_BN) {
-                $body = "দারুণ পছন্দ! **{$title}** এর জন্য আমি একটার পর একটা প্রশ্ন করে আপনার সম্পূর্ণ রিকোয়ারমেন্ট ও প্রাইস ব্রেকডাউন তৈরি করে দিচ্ছি।\n\n"
-                    ."এই আর্কিটেকচারে সাধারণত যে মডিউলগুলো থাকে:\n{$modulesPreview}\n\n"
-                    ."💡 পরামর্শ: {$adaptiveStep['suggestion_tip_bn']}\n\n"
+                $body = "{$empathy}\n\n"
+                    ."**{$title}** দারুণ একটা সিদ্ধান্ত! আমি কোনো তাড়াহুড়ো ছাড়াই একটার পর একটা সহজ প্রশ্ন করে আপনার রিকোয়ারমেন্ট আর স্বচ্ছ প্রাইস ব্রেকডাউনটা গুছিয়ে দিচ্ছি।\n\n"
+                    ."এই ধরনের প্রজেক্টে সাধারণত যে কোর মডিউলগুলো সবচেয়ে বেশি কাজে লাগে:\n{$modulesPreview}\n\n"
+                    ."ছোট্ট একটা পরামর্শ: {$adaptiveStep['suggestion_tip_bn']}\n\n"
                     ."**ধাপ ২/৫ — রিকোয়ারমেন্ট:** {$adaptiveStep['question_bn']}";
             } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-                $body = "Darun choice! **{$title}** er jonno ami ekter por ekta question kore apnar complete requirements ar price breakdown ready kore dicchi.\n\n"
-                    ."Core modules:\n{$modulesPreview}\n\n"
+                $body = "{$empathy}\n\n"
+                    ."**{$title}** shotti-i khub bhalo choice! Ami kono tarahuro charai ekter por ekta shohoj question kore apnar requirements ar transparent price breakdown ready kore dicchi.\n\n"
+                    ."Core modules je-gulo shobcheye beshi kaje lage:\n{$modulesPreview}\n\n"
                     ."**Step 2/5 — Requirements:** {$adaptiveStep['question_en']}";
             } else {
-                $body = "Great choice — a **{$title}** is a strong fit. I'll guide you one question at a time and calculate an itemized price as we go.\n\n"
+                $body = "{$empathy}\n\n"
+                    ."A **{$title}** is a genuinely strong choice! Let’s walk through this calmly — one thoughtful question at a time — while I build your itemized estimate along the way.\n\n"
                     ."Core modules we typically architect:\n{$modulesPreview}\n\n"
-                    ."Tip: {$adaptiveStep['suggestion_tip_en']}\n\n"
+                    ."Quick tip: {$adaptiveStep['suggestion_tip_en']}\n\n"
                     ."**Step 2/5 — Tailored Requirements:** {$adaptiveStep['question_en']}";
             }
 
@@ -222,14 +237,14 @@ final readonly class AiBrainAutonomousEngine
             $capturedList = $features !== [] ? implode(', ', array_slice($features, 0, 4)) : (string) ($intake['business_goal'] ?? $title);
 
             if ($locale === AiConversation::LOCALE_BN) {
-                $body = "রিকোয়ারমেন্ট নোট করেছি: **{$capturedList}**।\n\n"
-                    .'**ধাপ ৩/৫ — প্ল্যাটফর্ম ও স্কেল:** আপনি কোন প্ল্যাটফর্মে প্রজেক্টটি চান? (যেমন: ওয়েব অ্যাপ Laravel + React, ওয়েব + মোবাইল অ্যাপ API, নাকি শুধু ব্যাকএন্ড API) এবং আনুমানিক কতজন ইউজার ব্যবহার করবেন?';
+                $body = "খুব সুন্দরভাবে বুঝে নিয়েছি{$nameBn}! আপনার মূল চাহিদাগুলো নোট করে রাখলাম: **{$capturedList}**।\n\n"
+                    ."**ধাপ ৩/৫ — প্ল্যাটফর্ম ও স্কেল:** {$adaptiveStep['question_bn']}";
             } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-                $body = "Requirements note korechi: **{$capturedList}**.\n\n"
-                    .'**Step 3/5 — Platform & Scale:** Apni kon platform-e project chan (Web App Laravel + React, Web + Mobile App API, naki shudhu Backend API)? Ar expected user scale kemon hobe?';
+                $body = "Khub shundorbhabe bujhe niyechi{$nameBn}! Apnar core requirements note kore rakhlam: **{$capturedList}**.\n\n"
+                    ."**Step 3/5 — Platform & Scale:** {$adaptiveStep['question_en']}";
             } else {
-                $body = "Got it — captured your core requirements (**{$capturedList}**).\n\n"
-                    .'**Step 3/5 — Platform & Scale:** Which delivery platform fits best (Full-Stack Web App, Web + Mobile REST API, or Backend API only), and are there any specific tech or user-scale targets?';
+                $body = "Love how clear that is{$nameEn} — I’ve captured your core requirements (**{$capturedList}**).\n\n"
+                    ."**Step 3/5 — Platform & Scale:** {$adaptiveStep['question_en']}";
             }
 
             return $this->persistReply(
@@ -259,20 +274,20 @@ final readonly class AiBrainAutonomousEngine
             }
 
             if ($locale === AiConversation::LOCALE_BN) {
-                $body = "চমৎকার! প্ল্যাটফর্ম সেট করেছি: **{$intake['platform']}**।\n\n"
-                    ."আপনার রিকোয়ারমেন্ট অনুযায়ী ডায়নামিক প্রাইস ব্রেকডাউন:{$lineSummary}\n"
-                    ."আনুমানিক রেঞ্জ ও সময়সীমা: {$priceSnippet}\n\n"
-                    .'**ধাপ ৪/৫ — সময়সীমা, বাজেট ও স্পেসিফিক ডকুমেন্ট:** আপনি কত দিনের মধ্যে লঞ্চ করতে চান এবং এই প্রাইস রেঞ্জটি কি আপনার বাজেটের সাথে সামঞ্জস্যপূর্ণ? কোনো স্পেসিফিক ডকুমেন্ট (PDF/DOCX) থাকলে পেপারক্লিপ বাটনে ক্লিক করে আপলোড করতে পারেন!';
+                $body = "দারুণ{$nameBn}! প্ল্যাটফর্মটা লক করে দিলাম: **{$intake['platform']}**।\n\n"
+                    ."আপনার শেয়ার করা ফিচারগুলোর ওপর ভিত্তি করে একটা স্বচ্ছ আনুমানিক হিসাব তৈরি করেছি:{$lineSummary}\n"
+                    ."আনুমানিক বাজেট ও সময়সীমা: {$priceSnippet}\n\n"
+                    .'**ধাপ ৪/৫ — সময়সীমা ও বাজেট:** একদম খোলামেলা বলুন, আপনি কত দিনের মধ্যে এটি লাইভ দেখতে চান এবং উপরের রেঞ্জটি কি আপনার জন্য স্বস্তিদায়ক? বাজেট একটু টাইট হলে বলবেন — আমরা স্মার্ট MVP দিয়ে কম খরচে শুরু করতে পারি। কোনো ডকুমেন্ট (PDF/DOCX) থাকলে পেপারক্লিপ বাটনে দিয়ে দিতে পারেন!';
             } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-                $body = "Chomotkar! Platform set korechi: **{$intake['platform']}**.\n\n"
-                    ."Apnar requirements onujayi calculated estimate:{$lineSummary}\n"
+                $body = "Darun{$nameBn}! Platform lock kore dilam: **{$intake['platform']}**.\n\n"
+                    ."Apnar requirements onujayi ekta transparent estimate ready korechi:{$lineSummary}\n"
                     ."Estimated range & timeline: {$priceSnippet}\n\n"
-                    .'**Step 4/5 — Timeline & Budget:** Apni koto diner moddhe launch korte chan ar budget range koto? Kono spec document (PDF/DOCX) thakle paperclip button diye upload korte paren!';
+                    .'**Step 4/5 — Timeline & Budget:** Ekdom kholamela bolun — apni koto diner moddhe live dekhte chan ar ei range-ta ki comfortable? Budget tight hole smart MVP phase kore shuru kora jabe. Kono PDF/DOCX doc thakle paperclip button-e dite paren!';
             } else {
-                $body = "Platform locked in: **{$intake['platform']}**.\n\n"
-                    ."Based on your requirements so far, here is your dynamic estimate:{$lineSummary}\n"
+                $body = "Awesome{$nameEn} — platform locked in as **{$intake['platform']}**.\n\n"
+                    ."Based on everything you’ve shared so far, here’s a transparent estimate:{$lineSummary}\n"
                     ."Estimated investment & timeline: {$priceSnippet}\n\n"
-                    .'**Step 4/5 — Timeline, Budget & Specifics:** What target launch timeline are you aiming for, and do you have any custom specs or a PDF/DOCX brief to attach using the paperclip button?';
+                    .'**Step 4/5 — Timeline, Budget & Specifics:** Be completely candid — when would you love to launch, and does this range feel comfortable? If you’d prefer a leaner MVP phase first, just say the word! You can also attach a PDF/DOCX brief via the paperclip button.';
             }
 
             return $this->persistReply(
@@ -284,7 +299,7 @@ final readonly class AiBrainAutonomousEngine
             );
         }
 
-        // Step 5: Contact Details
+        // Step 5: Contact Details (only reached if visitor skipped upfront onboarding via raw API)
         if (! $hasContact) {
             $compiledPreview = $this->compiler->compileBlueprint($intake, $locale);
             $conversation->forceFill([
@@ -298,19 +313,19 @@ final readonly class AiBrainAutonomousEngine
             $budgetText = (string) ($conversation->budget_range ?? $compiledPreview['budget_range'] ?? $blueprint['indicative_budget']);
 
             if ($locale === AiConversation::LOCALE_BN) {
-                $body = "প্রায় হয়ে গেছে! আপনার প্রজেক্ট স্কোপ, সময়সীমা (**{$timelineText}**) এবং বাজেট (**{$budgetText}**) রেডি হয়ে গেছে।\n\n"
-                    .'**ধাপ ৫/৫ — আপনার যোগাযোগের তথ্য:** আপনার **নাম** এবং **ইমেইল** (এবং চাইলে কোম্পানি বা হোয়াটসঅ্যাপ নম্বর) দিন — আমি সাথে সাথেই আপনার সম্পূর্ণ **Project Blueprint & Estimate** জেনারেট করে শামীমের CRM-এ অটোমেটিক সাবমিট করে দেব।';
+                $body = "আমরা একদম শেষ ধাপে চলে এসেছি! আপনার প্রজেক্টের স্কোপ, সময়সীমা (**{$timelineText}**) এবং বাজেট (**{$budgetText}**) খুব সুন্দরভাবে গুছিয়ে নিয়েছি।\n\n"
+                    .'**ধাপ ৫/৫ — আপনার যোগাযোগের তথ্য:** আপনার **নাম** এবং **ইমেইল** (চাইলে কোম্পানি বা হোয়াটসঅ্যাপ নম্বর) দিলেই আমি সাথে সাথে সম্পূর্ণ **Project Blueprint & Estimate** তৈরি করে শামীমের কাছে পাঠিয়ে দেব।';
             } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-                $body = "Prai hoye geche! Apnar project scope, timeline (**{$timelineText}**) ar budget (**{$budgetText}**) ready.\n\n"
-                    .'**Step 5/5 — Contact Details:** Apnar **Name** ar **Email** (chaile Company ba WhatsApp number) din — ami sathe sathe apnar complete **Project Blueprint & Estimate** generate kore Shamim-er CRM-e auto-submit kore debo.';
+                $body = "Amra ekdom shesh dhape chole eshechi! Apnar project scope, timeline (**{$timelineText}**) ar budget (**{$budgetText}**) shundorbhabe ready.\n\n"
+                    .'**Step 5/5 — Contact Details:** Apnar **Name** ar **Email** (chaile Company ba WhatsApp number) dilei ami sathe sathe complete **Project Blueprint & Estimate** ready kore Shamim-er CRM-e pathiye debo.';
             } else {
-                $body = "Almost done! I have your scope, timeline (**{$timelineText}**), and budget (**{$budgetText}**) ready.\n\n"
-                    .'**Step 5/5 — Client Details:** Share your **full name** and **work email** (plus optional company or WhatsApp/phone) so I can generate your complete **Project Blueprint & Estimate** and log your brief automatically in Shamim’s CRM.';
+                $body = "We’re right at the finish line! Your scope, timeline (**{$timelineText}**), and budget (**{$budgetText}**) look great.\n\n"
+                    .'**Step 5/5 — Your Contact Details:** Share your **full name** and **email** (plus optional company or WhatsApp/phone) so I can compile your full **Project Blueprint & Estimate** and send it straight to Shamim.';
             }
 
             $suggested = $locale === AiConversation::LOCALE_BN
-                ? ['আমার নাম রহিম, rahim@company.com', 'সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলবো']
-                : ['My name is Alex Rivera, alex@company.com', 'Connect directly with Shamim on Telegram'];
+                ? ['আমি এখনই আমার নাম ও ইমেইল দিচ্ছি', 'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই']
+                : ['I’ll share my name and email right now', 'I’d like to speak directly with Shamim on Telegram'];
 
             return $this->persistReply($conversation, $visitorMessage, $body, $tools, $suggested);
         }
@@ -342,32 +357,44 @@ final readonly class AiBrainAutonomousEngine
         $profile = $this->portfolio->profile();
 
         if ($locale === AiConversation::LOCALE_BN) {
-            $body = "ধন্যবাদ, {$conversation->visitor_name}! আপনার **অটোমেটেড প্রজেক্ট ব্রিফ এবং আর্কিটেকচার প্ল্যান** তৈরি হয়ে CRM-এ সেভ হয়ে গেছে (**Ref: {$briefRef}**)।\n\n"
+            $body = "মন থেকে ধন্যবাদ, **{$conversation->visitor_name}**! আপনার সাথে কথা বলে খুব ভালো লাগলো — আপনার **সম্পূর্ণ প্রজেক্ট ব্রিফ ও আর্কিটেকচার প্ল্যান** তৈরি করে শামীমের CRM-এ সেভ করে দিয়েছি (**Ref: {$briefRef}**)।\n\n"
                 ."• প্রজেক্ট: {$compiled['project_title']}\n"
                 ."• প্ল্যাটফর্ম: {$compiled['platform']}\n"
                 .'• প্রস্তাবিত স্ট্যাক: '.implode(', ', array_slice($stack, 0, 6))."\n"
                 ."• সময়সীমা: {$compiled['estimated_timeline']} · আনুমানিক রেঞ্জ: {$compiled['estimated_range']}\n\n"
                 ."ডেলিভারি রোডম্যাপ:\n{$phaseLines}\n\n"
-                ."{$profile->name} ({$profile->response_sla}) আপনার ইমেইল ({$conversation->visitor_email})-এ বিস্তারিত ফলো-আপ করবেন। চাইলে নিচ থেকে এখনই লাইভ টেলিগ্রামে কথা শুরু করতে পারেন!";
-            $suggested = ['টেলিগ্রামে শামীমের সাথে লাইভ কথা বলুন', 'নতুন করে আরেকটি প্রজেক্ট প্ল্যান করুন', 'মার্কেটপ্লেস প্যাকেজ দেখুন'];
+                ."{$profile->name} নিজে ({$profile->response_sla}) আপনার ইমেইল ({$conversation->visitor_email})-এ যোগাযোগ করবেন। আর এখনই সরাসরি কথা বলতে চাইলে নিচের টেলিগ্রাম অপশনে ক্লিক করতে পারেন!";
+            $suggested = [
+                'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই',
+                'আমি আরেকটি নতুন প্রজেক্ট প্ল্যান করতে চাই',
+                'আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই',
+            ];
         } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-            $body = "Dhonnobad, {$conversation->visitor_name}! Apnar **Automated Project Brief & Architecture Plan** ready hoye CRM-e save hoye geche (**Ref: {$briefRef}**).\n\n"
+            $body = "Onek dhonnobad, **{$conversation->visitor_name}**! Apnar shathe kotha bole khub bhalo laglo — apnar **Automated Project Brief & Architecture Plan** ready hoye Shamim-er CRM-e save hoye geche (**Ref: {$briefRef}**).\n\n"
                 ."• Project: {$compiled['project_title']}\n"
                 ."• Platform: {$compiled['platform']}\n"
                 .'• Recommended Stack: '.implode(', ', array_slice($stack, 0, 6))."\n"
                 ."• Timeline: {$compiled['estimated_timeline']} · Indicative Range: {$compiled['estimated_range']}\n\n"
                 ."Delivery Roadmap:\n{$phaseLines}\n\n"
-                ."{$profile->name} ({$profile->response_sla}) apnar email ({$conversation->visitor_email})-e reply korben. Chaile ekhon-i live Telegram-e kotha shuru korte paren!";
-            $suggested = ['Connect with Shamim on Telegram', 'Start a new project brief', 'Browse marketplace packages'];
+                ."{$profile->name} ({$profile->response_sla}) apnar email ({$conversation->visitor_email})-e personally follow up korben. Chaile ekhon-i live Telegram-e kotha shuru korte paren!";
+            $suggested = [
+                'Ami direct Telegram-e Shamim-er sathe kotha bolte chai',
+                'Ami arekta notun project plan korte chai',
+                'Ami marketplace packages dekhte chai',
+            ];
         } else {
-            $body = "Thank you, {$conversation->visitor_name}! Your **Automated Project Blueprint & Brief** has been compiled and saved to Shamim’s CRM (**Ref: {$briefRef}**).\n\n"
+            $body = "Thank you so much, **{$conversation->visitor_name}**! It’s been a pleasure shaping this with you — your **Project Blueprint & Brief** is compiled and saved straight to Shamim’s CRM (**Ref: {$briefRef}**).\n\n"
                 ."• Project: {$compiled['project_title']}\n"
                 ."• Platform: {$compiled['platform']}\n"
                 .'• Recommended Stack: '.implode(', ', array_slice($stack, 0, 6))."\n"
                 ."• Timeline: {$compiled['estimated_timeline']} · Indicative Range: {$compiled['estimated_range']}\n\n"
                 ."Delivery Roadmap:\n{$phaseLines}\n\n"
-                ."{$profile->name} will review your scope and follow up at {$conversation->visitor_email} ({$profile->response_sla}). You can also open live Telegram chat right now if you want an immediate kickoff!";
-            $suggested = ['Connect directly with Shamim on Telegram', 'Start a new project brief', 'Show marketplace packages'];
+                ."{$profile->name} will personally review your brief and follow up at {$conversation->visitor_email} ({$profile->response_sla}). Or if you’re excited to talk right now, feel free to jump onto live Telegram chat!";
+            $suggested = [
+                'I’d like to speak with Shamim live on Telegram',
+                'I want to plan another project brief',
+                'I’d like to browse marketplace packages',
+            ];
         }
 
         return $this->persistReply($conversation, $visitorMessage, $body, $tools, $suggested);
@@ -382,34 +409,37 @@ final readonly class AiBrainAutonomousEngine
         AiMessage $visitorMessage,
         string $locale,
         array $tools,
+        string $mood = AiBrainHumanVoice::MOOD_UNSURE,
     ): array {
+        $empathy = $this->voice->empathyLead($conversation, $mood, $locale);
+
         if ($locale === AiConversation::LOCALE_BN) {
-            $body = "অবশ্যই! আমি আপনার ব্যবসার ধরন অনুযায়ী সঠিক প্রজেক্ট বাছাই থেকে শুরু করে সম্পূর্ণ রিকোয়ারমেন্ট, আর্কিটেকচার ও বাজেট প্ল্যান অটোমেটিক তৈরি করে দেব।\n\n"
-                ."আমরা সাধারণত যে প্রজেক্টগুলো তৈরি করি:\n"
-                ."• **ই-কমার্স ও পেমেন্ট ওয়েবসাইট** — অনলাইন শপ, মাল্টি-ভেন্ডর, bKash/Nagad/SSLCommerz/Stripe ও ইনভয়েস\n"
+            $body = "{$empathy}\n\n"
+                ."আমরা যে ধরনের প্রজেক্টগুলোতে সাধারণত ফাউন্ডার ও ব্যবসায়ীদের সবচেয়ে বেশি সাহায্য করি:\n"
+                ."• **ই-কমার্স ও পেমেন্ট ওয়েবসাইট** — অনলাইন শপ, মাল্টি-ভেন্ডর, bKash/Nagad/SSLCommerz/Stripe ও অটো ইনভয়েস\n"
                 ."• **মাল্টি-টেন্যান্ট SaaS অ্যাপ** — সাবস্ক্রিপশন সফটওয়্যার, টিম ওয়ার্কস্পেস ও রোল পারমিশন (RBAC)\n"
                 ."• **বিজনেস ERP / CRM পোর্টাল** — ইনভেন্টরি, POS, স্কুল/হাসপাতাল বা অফিস ম্যানেজমেন্ট\n"
-                ."• **AI এজেন্ট ও অটোমেশন** — ২৪/৭ অটো কাস্টমার সাপোর্ট, ক্লায়েন্ট ইনটেক ও টেলিগ্রাম বট\n"
+                ."• **AI এজেন্ট ও অটোমেশন** — ২৪/৭ কাস্টমার সাপোর্ট, ক্লায়েন্ট ইনটেক ও টেলিগ্রাম বট\n"
                 ."• **REST API / মোবাইল ব্যাকএন্ড** অথবা **পুরোনো প্রজেক্ট স্পিড ও সিকিউরিটি আপগ্রেড**\n\n"
-                .'**ধাপ ১/৫ — প্রজেক্ট বাছাই:** আপনার ব্যবসা বা আইডিয়াটা কী নিয়ে, অথবা নিচের কোন ধরনের প্রজেক্ট আপনার দরকার?';
+                .'**ধাপ ১/৫ — প্রজেক্ট বাছাই:** মন খুলে বলুন, আপনার ব্যবসা বা আইডিয়াটা ঠিক কী নিয়ে — অথবা নিচের যেকোনো একটায় ট্যাপ করুন, বাকিটা আমিই গুছিয়ে নেব!';
         } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-            $body = "Obosshoi! Ami apnar business onujayi thik kon project lagbe sheta ber kore complete requirements, tech stack, timeline ar estimate step-by-step ready kore debo.\n\n"
+            $body = "{$empathy}\n\n"
                 ."Amra je flagship project-gulo build kori:\n"
                 ."• **E-Commerce & Payment Storefront** — Online shop, multi-vendor, bKash/Nagad/SSLCommerz/Stripe & invoices\n"
                 ."• **Multi-Tenant SaaS App** — Subscription software, workspaces, RBAC & analytics\n"
                 ."• **Business ERP / CRM Portal** — Inventory, POS, accounting, agency/clinic/school management\n"
                 ."• **AI Agent & Support Automation** — 24/7 customer support bot, project intake & Telegram handoff\n"
                 ."• **REST API / Mobile Backend** or **Legacy Laravel Speed & Security Rescue**\n\n"
-                .'**Step 1/5 — Discovery:** Apnar business ba idea ki niye, ba nicher kon category-r project apnar dorkar?';
+                .'**Step 1/5 — Discovery:** Mon khule bolun, apnar business ba idea-ta ki niye — ba nicher ekta option pick korun!';
         } else {
-            $body = "I'd love to help you figure out the exact project architecture you need — and guide you automatically from idea to a complete requirements brief and estimate.\n\n"
+            $body = "{$empathy}\n\n"
                 ."Here are the core systems Shamim builds end-to-end:\n"
                 ."• **E-Commerce & Payments** — Online stores, multi-vendor marketplaces, Stripe/SSLCommerz/bKash/Nagad & invoices\n"
                 ."• **Multi-Tenant SaaS App** — Subscription software, workspaces, live RBAC & dashboards\n"
                 ."• **Business ERP / CRM Portal** — Inventory, accounting ledgers, booking or internal operations\n"
                 ."• **AI Agent & Automation** — 24/7 customer support, automated client intake, RAG & Telegram bots\n"
                 ."• **REST API / Mobile Backend** or **Legacy Laravel Speed & Security Rescue**\n\n"
-                .'**Step 1/5 — Project Discovery:** Tell me a bit about your business goal, or pick the project type below to start!';
+                .'**Step 1/5 — Project Discovery:** Tell me a little about what you’re hoping to build — or tap whichever feels closest below and we’ll shape it together!';
         }
 
         return $this->persistReply(
@@ -430,6 +460,7 @@ final readonly class AiBrainAutonomousEngine
         ?string $topic,
         ?string $orderNumber,
         string $locale,
+        string $mood = AiBrainHumanVoice::MOOD_CALM,
     ): array {
         $conversation->forceFill([
             'mode' => AiConversation::MODE_SUPPORT,
@@ -439,23 +470,24 @@ final readonly class AiBrainAutonomousEngine
 
         $tools = ['LookupCustomerSupportTool'];
         $profile = $this->portfolio->profile();
+        $empathy = $this->voice->empathyLead($conversation, $mood === AiBrainHumanVoice::MOOD_CALM ? AiBrainHumanVoice::MOOD_STRESSED : $mood, $locale);
 
         if ($topic === 'orders_licenses') {
             $orderDetails = $this->lookupAuthenticatedUserOrder($conversation, $orderNumber);
 
             if ($orderDetails !== null) {
                 $body = $locale === AiConversation::LOCALE_BN
-                    ? "আপনার অ্যাকাউন্টের অর্ডার তথ্য পাওয়া গেছে:\n{$orderDetails}\n\nআপনার লাইসেন্স কী এবং ডাউনলোড লিংক **Workspace → My Orders & Licenses** (`/dashboard/orders`) থেকে সবসময় অ্যাক্সেস করতে পারবেন। আরও কোনো সহায়তা লাগলে জানান!"
-                    : "Here is the live status from your account:\n{$orderDetails}\n\nYour licenses, invoices, and artifact downloads are always available under **Workspace → My Orders & Licenses** (`/dashboard/orders`). Let me know if you need help with a specific license or invoice!";
+                    ? "{$empathy}\n\nআপনার অ্যাকাউন্টের লাইভ অর্ডার তথ্য খুঁজে পেয়েছি:\n{$orderDetails}\n\nআপনার লাইসেন্স কী এবং ডাউনলোড লিংক **Workspace → My Orders & Licenses** (`/dashboard/orders`) থেকে সবসময় পাবেন। এর বাইরে আর কোনো সাহায্য লাগলে নির্দ্বিধায় আমাকে জানান!"
+                    : "{$empathy}\n\nHere is the live status from your account:\n{$orderDetails}\n\nYour licenses, invoices, and artifact downloads are always ready under **Workspace → My Orders & Licenses** (`/dashboard/orders`). Let me know if anything else still looks off — I’m happy to help!";
             } else {
                 $body = $locale === AiConversation::LOCALE_BN
-                    ? "অর্ডার, ইনভয়েস ও লাইসেন্স সাপোর্ট:\n• **লগইন করা ইউজার:** `/dashboard/orders` পেজে আপনার প্রতিটি পেইড অর্ডারের **License Key**, **PDF Invoice** এবং **Download** বাটন পাবেন।\n• **Manual Verification (ব্যাংক/বিকাশ রেফারেন্স):** অ্যাডমিন ভেরিফাই করলেই অর্ডারটি সাথে সাথে `Paid` হয়ে লাইসেন্স অ্যাক্টিভ হয়ে যায়।\n• নিরাপত্তা ও প্রাইভেসির জন্য আমি শুধু লগইন করা অ্যাকাউন্টের নিজস্ব অর্ডারই দেখতে পারি। কোনো নির্দিষ্ট অর্ডারে সমস্যা থাকলে অর্ডার নম্বরসহ সাপোর্ট বা টেলিগ্রামে কানেক্ট করতে পারেন!"
-                    : "Orders, Invoices & Licenses Support:\n• **Instant Access:** Sign in and open `/dashboard/orders` to view live order status, download PDF invoices, copy license keys, and download package artifacts.\n• **Manual Payment Verification:** Orders paid via manual bank/MFS transfer unlock automatically as soon as verification completes.\n• For privacy & security, I only look up orders belonging to a signed-in account. Need direct help with a specific order? Ask me to connect you with Shamim on Telegram.";
+                    ? "{$empathy}\n\nঅর্ডার, ইনভয়েস ও লাইসেন্স সাপোর্ট:\n• **লগইন করা অ্যাকাউন্টে:** `/dashboard/orders` পেজে আপনার প্রতিটি পেইড অর্ডারের **License Key**, **PDF Invoice** এবং **Download** বাটন পাবেন।\n• **Manual Verification (ব্যাংক/বিকাশ রেফারেন্স):** অ্যাডমিন ভেরিফাই করলেই অর্ডারটি সাথে সাথে `Paid` হয়ে লাইসেন্স অ্যাক্টিভ হয়ে যায়।\n• আপনার প্রাইভেসি ও নিরাপত্তার জন্য আমি শুধু লগইন করা অ্যাকাউন্টের নিজস্ব অর্ডারই দেখি। কোনো নির্দিষ্ট অর্ডারে সমস্যা থাকলে অর্ডার নম্বরসহ জানান অথবা সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলুন!"
+                    : "{$empathy}\n\nOrders, Invoices & Licenses Support:\n• **Instant Access:** Sign in and open `/dashboard/orders` to view live order status, download PDF invoices, copy license keys, and download package artifacts.\n• **Manual Payment Verification:** Orders paid via manual bank/MFS transfer unlock automatically as soon as verification completes.\n• For your privacy & security, I only look up orders tied to a signed-in account. If a specific order is stuck, tell me and I can bring Shamim in directly on Telegram.";
             }
 
             $suggested = $locale === AiConversation::LOCALE_BN
-                ? ['পেমেন্ট গেটওয়ে সম্পর্কে জানতে চাই', 'নতুন প্রজেক্ট প্ল্যান করতে চাই', 'টেলিগ্রামে সাপোর্ট চাই']
-                : ['Payment methods & refund info', 'Start a new project brief', 'Request live Telegram support'];
+                ? ['আমি পেমেন্ট গেটওয়ে সম্পর্কে জানতে চাই', 'আমি নতুন একটা প্রজেক্ট প্ল্যান করতে চাই', 'আমি সরাসরি টেলিগ্রামে সাপোর্ট চাই']
+                : ['I have a question about payment methods', 'I want to start a new project brief', 'I’d like live Telegram support'];
 
             return $this->persistReply($conversation, $visitorMessage, $body, $tools, $suggested);
         }
@@ -467,7 +499,7 @@ final readonly class AiBrainAutonomousEngine
                 ->get(['display_name', 'mode', 'supported_currencies']);
 
             $gatewayList = $gateways->isEmpty()
-                ? 'Stripe, SSLCommerz, bKash, Nagad, and Manual Bank/MFS Verification (configurable live in Admin)'
+                ? 'Stripe, Binance Pay, Crypto Multi-Chain, SSLCommerz, bKash, Nagad, and Manual Bank/MFS Verification (configurable live in Admin)'
                 : $gateways->map(static fn (PaymentGateway $g): string => sprintf(
                     '• %s (%s · %s)',
                     $g->display_name,
@@ -476,36 +508,37 @@ final readonly class AiBrainAutonomousEngine
                 ))->implode("\n");
 
             $body = $locale === AiConversation::LOCALE_BN
-                ? "পেমেন্ট ও চেকআউট সাপোর্ট:\nসক্রিয় পেমেন্ট গেটওয়েসমূহ:\n{$gatewayList}\n\n• প্রতিটি পেমেন্ট ক্রিপ্টোগ্রাফিক ওয়েবহুক ভেরিফিকেশনের মাধ্যমে প্রসেস হয় — কোনো ডাবল-চার্জ হয় না।\n• পেমেন্ট পেন্ডিং বা ফেইল হলে `/dashboard/orders` থেকে পুনরায় চেষ্টা করুন অথবা ট্রানজেকশন রেফারেন্স দিয়ে সরাসরি সাপোর্ট নিন।"
-                : "Payments & Checkout Support:\nActive payment gateways:\n{$gatewayList}\n\n• All transactions use cryptographic out-of-band verification (HMAC/RSA) and idempotent settlement so you are never double-charged.\n• If a payment stays pending or failed, retry cleanly from `/dashboard/orders` or share your reference via live support for manual reconciliation.";
+                ? "{$empathy}\n\nসক্রিয় পেমেন্ট গেটওয়েসমূহ:\n{$gatewayList}\n\n• প্রতিটি পেমেন্ট ক্রিপ্টোগ্রাফিক ওয়েবহুক ভেরিফিকেশনের মাধ্যমে প্রসেস হয় — তাই ডাবল-চার্জ হওয়ার কোনো ভয় নেই।\n• কোনো পেমেন্ট পেন্ডিং বা ফেইল হলে `/dashboard/orders` থেকে নিশ্চিন্তে পুনরায় চেষ্টা করতে পারেন অথবা ট্রানজেকশন রেফারেন্স দিয়ে সরাসরি আমার সাথে কথা বলুন।"
+                : "{$empathy}\n\nActive payment gateways:\n{$gatewayList}\n\n• Every payment is verified cryptographically (HMAC/RSA) with idempotent settlement so you are never double-charged.\n• If a payment stays pending or fails, you can retry cleanly from `/dashboard/orders` or share your reference with me for immediate live reconciliation.";
 
             $suggested = $locale === AiConversation::LOCALE_BN
-                ? ['অর্ডার ও লাইসেন্স সাপোর্ট', 'নতুন প্রজেক্ট প্ল্যান করতে চাই', 'টেলিগ্রামে সাপোর্ট চাই']
-                : ['Check my orders & licenses', 'Plan a custom project', 'Request live Telegram support'];
+                ? ['আমার অর্ডার ও লাইসেন্স নিয়ে সাহায্য দরকার', 'আমি নতুন একটা প্রজেক্ট প্ল্যান করতে চাই', 'আমি টেলিগ্রামে সরাসরি সাপোর্ট চাই']
+                : ['I need help checking my orders & licenses', 'I want to plan a custom project', 'I’d like live Telegram support'];
 
             return $this->persistReply($conversation, $visitorMessage, $body, $tools, $suggested);
         }
 
         if ($topic === 'pricing_process') {
+            $budgetLead = $this->voice->empathyLead($conversation, $mood, $locale);
             $body = $locale === AiConversation::LOCALE_BN
-                ? "প্রজেক্ট প্রসেস ও বাজেট গাইড:\n১. **অটোমেটেড ডিসকভারি (এখানেই):** আমি আপনার রিকোয়ারমেন্ট, ফিচার ও প্ল্যাটফর্ম শুনে সাথে সাথে ব্লুপ্রিন্ট ও আনুমানিক রেঞ্জ তৈরি করে দেব।\n২. **আর্কিটেকচার ও রোডম্যাপ:** স্বচ্ছ ফেজ-ভিত্তিক ডেলিভারি (সাপ্তাহিক ডেমো, PHPStan/Pest টেস্ট এবং সিকিউরিটি চেকসহ)।\n৩. **রেসপন্স SLA:** {$profile->response_sla} ({$profile->timezone})।\n\nএখনই কি আপনার প্রজেক্টের জন্য আনুমানিক বাজেট ও রোডম্যাপ বের করে দেব?"
-                : "How Engagement & Pricing Works:\n1. **Automated Scoping (Right Here):** Tell me what you want to build and I'll gather requirements, recommend the architecture stack, and generate an indicative phased estimate.\n2. **Transparent Milestones:** Fixed-scope or sprint retainers with weekly production demos, strict static analysis, automated tests, and security hardening.\n3. **Response SLA:** {$profile->response_sla} ({$profile->timezone}).\n\nWant me to scope your project requirements now for an instant estimate?";
+                ? "{$budgetLead}\n\nআমাদের কাজের ধরন ও বাজেট প্রসেসটা খুব সহজ আর স্বচ্ছ:\n১. **বিনামূল্যে ডিসকভারি (এখানেই):** আপনার আইডিয়া, ফিচার ও প্ল্যাটফর্ম শুনে আমি সাথে সাথেই ব্লুপ্রিন্ট ও আনুমানিক বাজেট বের করে দেব।\n২. **স্বচ্ছ রোডম্যাপ ও সাপ্তাহিক ডেমো:** ধাপে ধাপে ডেলিভারি — যাতে প্রতিটি পর্যায়ে আপনি কাজ চোখে দেখে এগোতে পারেন।\n৩. **রেসপন্স SLA:** {$profile->response_sla} ({$profile->timezone})।\n\nচলুন কি এখনই আপনার প্রজেক্টের জন্য আনুমানিক বাজেট ও প্ল্যানটা দেখে নিই?"
+                : "{$budgetLead}\n\nHere’s how we keep pricing and delivery completely transparent:\n1. **Free Instant Scoping (Right Here):** Tell me what you want to build and I’ll map requirements, architecture, and an itemized USD/BDT range on the spot.\n2. **Clear Milestones & Weekly Demos:** Fixed-scope or sprint delivery with automated tests and security hardening baked in.\n3. **Response SLA:** {$profile->response_sla} ({$profile->timezone}).\n\nWould you like me to map out an estimate for your project right now?";
 
             $suggested = $locale === AiConversation::LOCALE_BN
-                ? ['হ্যাঁ, আমার প্রজেক্ট প্ল্যান করুন', 'মার্কেটপ্লেস প্যাকেজ দেখুন', 'টেলিগ্রামে শামীমের সাথে কথা বলুন']
-                : ['Yes, plan my project now', 'Show marketplace packages', 'Connect with Shamim on Telegram'];
+                ? ['হ্যাঁ, চলুন আমার প্রজেক্টটা প্ল্যান করি', 'আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই', 'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই']
+                : ['Yes, let’s plan my project together', 'I’d like to browse marketplace packages', 'I’d like to speak with Shamim on Telegram'];
 
             return $this->persistReply($conversation, $visitorMessage, $body, $tools, $suggested);
         }
 
         // General / Technical Support triage
         $body = $locale === AiConversation::LOCALE_BN
-            ? "আমি ২৪/৭ অটোমেটেড কাস্টমার ও ক্লায়েন্ট সাপোর্টের জন্য প্রস্তুত! আমি আপনাকে নিচের সব বিষয়ে তাৎক্ষণিক সহায়তা দিতে পারি:\n• **নতুন প্রজেক্ট প্ল্যান ও রিকোয়ারমেন্ট ইনটেক** (কি প্রজেক্ট লাগবে, ফিচার, টাইমলাইন, বাজেট)\n• **অর্ডার, ইনভয়েস, লাইসেন্স কী ও ডাউনলোড সাপোর্ট**\n• **পেমেন্ট গেটওয়ে (Stripe, SSLCommerz, bKash, Nagad) ও টেকনিক্যাল ট্রাবলশুটিং**\n• **সরাসরি শামীমের সাথে লাইভ টেলিগ্রাম সাপোর্ট**\n\nআপনার ঠিক কোন বিষয়ে সাহায্য দরকার বিস্তারিত বলুন!"
-            : "I provide 24/7 automated client & customer support across the platform! I can immediately help with:\n• **Custom Project Discovery & Scoping** (what project you need, requirements, stack, timeline & estimate)\n• **Orders, Invoices, License Keys & Package Downloads**\n• **Payment Gateways (Stripe, SSLCommerz, bKash, Nagad) & Technical Troubleshooting**\n• **Direct Escalation to {$profile->name} on Telegram** when live human intervention is needed\n\nTell me what issue you're facing or pick a quick topic below!";
+            ? "{$empathy}\n\nআমি ২৪/৭ আপনার পাশে আছি! নিচের যেকোনো বিষয়ে এখনই সাহায্য করতে পারি:\n• **নতুন প্রজেক্ট প্ল্যান ও রিকোয়ারমেন্ট ইনটেক** (কোন প্রজেক্ট ভালো হবে, ফিচার, টাইমলাইন, বাজেট)\n• **অর্ডার, ইনভয়েস, লাইসেন্স কী ও ডাউনলোড সাপোর্ট**\n• **পেমেন্ট গেটওয়ে (Stripe, Binance, Crypto, SSLCommerz, bKash, Nagad) ও টেকনিক্যাল সমাধান**\n• **সরাসরি শামীমের সাথে লাইভ টেলিগ্রাম সাপোর্ট**\n\nআপনার ঠিক কোথায় সমস্যা হচ্ছে, মন খুলে বলুন!"
+            : "{$empathy}\n\nI’m here 24/7 to look after you! I can immediately help with:\n• **Custom Project Discovery & Scoping** (choosing the right build, features, stack & transparent estimate)\n• **Orders, Invoices, License Keys & Package Downloads**\n• **Payment Gateways (Stripe, Binance, Crypto, SSLCommerz, bKash, Nagad) & Troubleshooting**\n• **Direct Escalation to {$profile->name} on Telegram** anytime you want a live human engineer\n\nTell me what’s going on and we’ll tackle it together!";
 
         $suggested = $locale === AiConversation::LOCALE_BN
-            ? ['আমার একটা প্রজেক্ট লাগবে', 'অর্ডার ও লাইসেন্স সাপোর্ট', 'পেমেন্ট সমস্যা সমাধান', 'টেলিগ্রামে সরাসরি কথা বলবো']
-            : ['Help me plan a new project', 'Order & license support', 'Payment & checkout help', 'Connect with Shamim on Telegram'];
+            ? ['আমার একটা নতুন প্রজেক্ট লাগবে', 'আমার অর্ডার ও লাইসেন্স নিয়ে সাহায্য দরকার', 'আমার পেমেন্ট নিয়ে সমস্যা হচ্ছে']
+            : ['I want help planning a new project', 'I need help with my order or license', 'I’m having a payment or checkout issue'];
 
         return $this->persistReply($conversation, $visitorMessage, $body, $tools, array_slice($suggested, 0, 3));
     }
@@ -518,8 +551,12 @@ final readonly class AiBrainAutonomousEngine
         AiMessage $visitorMessage,
         string $cleanBody,
         string $locale,
+        string $mood = AiBrainHumanVoice::MOOD_CALM,
     ): array {
         $profile = $this->portfolio->profile();
+        $firstName = $this->voice->firstName($conversation);
+        $nameBn = $firstName !== '' ? " {$firstName}" : '';
+        $nameEn = $firstName !== '' ? ", {$firstName}" : '';
         $conversation->forceFill([
             'mode' => AiConversation::MODE_HANDOFF,
             'status' => AiConversation::STATUS_AWAITING_PERMISSION,
@@ -532,16 +569,16 @@ final readonly class AiBrainAutonomousEngine
 
         if ($locale === AiConversation::LOCALE_BN) {
             $channelNote = $tgReady
-                ? 'নিচের কনসেন্ট কার্ডে আপনার অনুমতি দিলেই এই চ্যাট ও সংগৃহীত প্রজেক্ট ব্রিফ সরাসরি শামীমের টেলিগ্রামে চলে যাবে এবং তিনি এখান থেকেই লাইভ রিপ্লাই দেবেন।'
-                : 'নিচের ফর্মে আপনার তথ্য কনফার্ম করলে আপনার প্রজেক্ট ব্রিফ অগ্রাধিকার ভিত্তিতে শামীমের CRM-এ রেকর্ড হবে এবং তিনি দ্রুত রিপ্লাই দেবেন।';
-            $body = "অবশ্যই! আমি আপনাকে সরাসরি **{$profile->name}** ({$profile->role}) এর সাথে যুক্ত করে দিচ্ছি। {$channelNote}";
-            $suggested = ['আগে আমার প্রজেক্ট রিকোয়ারমেন্ট তৈরি করুন', 'মার্কেটপ্লেস প্যাকেজ দেখুন'];
+                ? 'নিচের কার্ডে আপনার অনুমতি দিলেই আমাদের এই পুরো কথোপকথন ও প্রজেক্ট ব্রিফ সরাসরি শামীমের টেলিগ্রামে চলে যাবে, আর তিনি এখান থেকেই লাইভ রিপ্লাই দেবেন — আপনাকে নতুন করে কিছুই বোঝাতে হবে না!'
+                : 'নিচের ফর্মে আপনার তথ্য কনফার্ম করলে আপনার বার্তাটি সর্বোচ্চ অগ্রাধিকার দিয়ে শামীমের কাছে পৌঁছে যাবে এবং তিনি খুব দ্রুত রিপ্লাই দেবেন।';
+            $body = "অবশ্যই{$nameBn}! মাঝে মাঝে সরাসরি মানুষের সাথে কথা বললেই সবচেয়ে বেশি স্বস্তি লাগে। আমি এখনই আপনাকে **{$profile->name}** ({$profile->role})-এর সাথে যুক্ত করে দিচ্ছি। {$channelNote}";
+            $suggested = ['আগে আমার প্রজেক্টের রিকোয়ারমেন্ট গুছিয়ে নিতে চাই', 'আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই'];
         } else {
             $channelNote = $tgReady
-                ? 'With your permission on the card below, your requirements brief and chat summary will go straight to Shamim on Telegram so he can reply live right here.'
-                : 'Confirm your details below to log a priority brief directly in the CRM (and notify Shamim immediately once Telegram Bot is connected).';
-            $body = "I'd be glad to connect you directly with **{$profile->name}** ({$profile->role}, {$profile->years_of_experience}+ years experience). {$channelNote}";
-            $suggested = ['Plan my project requirements first', 'Browse marketplace packages'];
+                ? 'Once you tap approve on the card below, your brief and our conversation go straight to Shamim on Telegram so he can reply live right here — no repeating yourself!'
+                : 'Confirm your details below and I’ll log a priority brief directly for Shamim so he responds personally right away.';
+            $body = "Of course{$nameEn} — sometimes talking directly with a real engineer is the fastest way forward! I’d be glad to connect you straight with **{$profile->name}** ({$profile->role}, {$profile->years_of_experience}+ years). {$channelNote}";
+            $suggested = ['I want to finish scoping my project first', 'I’d like to browse marketplace packages'];
         }
 
         return $this->persistReply(
@@ -561,18 +598,22 @@ final readonly class AiBrainAutonomousEngine
         AiConversation $conversation,
         AiMessage $visitorMessage,
         string $locale,
+        string $mood = AiBrainHumanVoice::MOOD_CALM,
     ): array {
+        $firstName = $this->voice->firstName($conversation);
+        $nameBn = $firstName !== '' ? " {$firstName}" : '';
+        $nameEn = $firstName !== '' ? ", {$firstName}" : '';
         $products = Product::query()->published()->cardColumns()->orderByDesc('is_featured')->limit(4)->get();
         $lines = [
             $locale === AiConversation::LOCALE_BN
-                ? 'মার্কেটপ্লেসের প্রোডাকশন-রেডি প্যাকেজসমূহ:'
-                : 'Here are featured production packages from the marketplace:',
+                ? "অবশ্যই{$nameBn}! মার্কেটপ্লেসে আমাদের প্রোডাকশন-রেডি প্যাকেজগুলো দেখে নিন — এগুলো আপনার কয়েক সপ্তাহের ডেভেলপমেন্ট সময় বাঁচিয়ে দেবে:"
+                : "Glad you asked{$nameEn}! Here are our production-ready marketplace packages designed to save you weeks of engineering:",
         ];
 
         if ($products->isEmpty()) {
             $lines[] = $locale === AiConversation::LOCALE_BN
-                ? '• বর্তমানে কাস্টম আর্কিটেকচার ও প্যাকেজ রিলিজ চলমান আছে — আপনি কাস্টম প্রজেক্ট স্কোপ করতে পারেন!'
-                : '• Custom Laravel kits and enterprise packages are available on demand — start a project brief anytime!';
+                ? '• বর্তমানে নতুন প্যাকেজ রিলিজ চলমান আছে — চাইলে আমরা একসাথে আপনার জন্য কাস্টম সলিউশন প্ল্যান করতে পারি!'
+                : '• New kits are being rolled out right now — and we can happily scope a tailored build for your needs anytime!';
         } else {
             foreach ($products as $p) {
                 $lines[] = "• {$p->name} ({$p->formattedPrice()}, v{$p->version}) — {$p->tagline} (/marketplace/{$p->slug})";
@@ -580,12 +621,12 @@ final readonly class AiBrainAutonomousEngine
         }
 
         $lines[] = $locale === AiConversation::LOCALE_BN
-            ? 'কাস্টম ডেভেলপমেন্ট বা এন্টারপ্রাইজ লাইসেন্সের জন্য বলুন "আমার একটা প্রজেক্ট লাগবে"!'
-            : 'Need a custom build or enterprise license? Tell me what you want to build and I will scope it automatically.';
+            ? 'এর মধ্যে কোনোটা আপনার প্রজেক্টের সাথে মিলে যাচ্ছে, নাকি একদম কাস্টম কিছু বানাতে চান?'
+            : 'Do any of these fit what you’re building, or would you like me to scope a custom solution for you?';
 
         $suggested = $locale === AiConversation::LOCALE_BN
-            ? ['আমার একটা কাস্টম প্রজেক্ট লাগবে', 'অর্ডার ও লাইসেন্স সাপোর্ট', 'টেলিগ্রামে কথা বলুন']
-            : ['Plan a custom project', 'Order & license support', 'Connect with Shamim on Telegram'];
+            ? ['আমার একটা কাস্টম প্রজেক্ট লাগবে', 'আমার অর্ডার ও লাইসেন্স নিয়ে প্রশ্ন আছে', 'আমি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই']
+            : ['I want to plan a custom project', 'I have a question about orders & licenses', 'I’d like to speak with Shamim on Telegram'];
 
         return $this->persistReply($conversation, $visitorMessage, implode("\n", $lines), ['SearchMarketplacePackagesTool'], $suggested);
     }
@@ -597,12 +638,13 @@ final readonly class AiBrainAutonomousEngine
         AiConversation $conversation,
         AiMessage $visitorMessage,
         string $locale,
+        string $mood = AiBrainHumanVoice::MOOD_CALM,
     ): array {
         $posts = Post::query()->published()->cardColumns()->recent()->limit(3)->get();
         $lines = [
             $locale === AiConversation::LOCALE_BN
-                ? 'সাম্প্রতিক টেকনিক্যাল আর্কিটেকচার আর্টিকেলসমূহ:'
-                : 'Recent architecture articles you may find useful:',
+                ? 'সাম্প্রতিক টেকনিক্যাল আর্কিটেকচার লেখাগুলো আপনার কাজে লাগতে পারে:'
+                : 'Here are some recent deep-dive architecture articles you might enjoy:',
         ];
 
         foreach ($posts as $post) {
@@ -610,19 +652,22 @@ final readonly class AiBrainAutonomousEngine
         }
 
         $suggested = $locale === AiConversation::LOCALE_BN
-            ? ['আমার একটা প্রজেক্ট লাগবে', 'মার্কেটপ্লেস প্যাকেজ দেখুন', 'কাস্টমার সাপোর্ট']
-            : ['Plan a new project', 'Show marketplace packages', 'Customer support'];
+            ? ['আমার একটা প্রজেক্ট প্ল্যান করতে চাই', 'আমি মার্কেটপ্লেসের প্যাকেজগুলো দেখতে চাই', 'আমার কাস্টমার সাপোর্ট দরকার']
+            : ['I want to plan a new project', 'I’d like to browse marketplace packages', 'I need customer support'];
 
         return $this->persistReply($conversation, $visitorMessage, implode("\n", $lines), ['SearchEngineeringArticlesTool'], $suggested);
     }
 
     /**
+     * @param  array<string, mixed>  $intake
      * @return array{visitor_message: AiMessage, reply_message: AiMessage, suggested_actions: list<string>, telegram_forwarded: bool}
      */
     private function replyHiringOverview(
         AiConversation $conversation,
         AiMessage $visitorMessage,
         string $locale,
+        string $mood = AiBrainHumanVoice::MOOD_CALM,
+        array $intake = [],
     ): array {
         $conversation->forceFill([
             'mode' => AiConversation::MODE_HIRING,
@@ -630,29 +675,62 @@ final readonly class AiBrainAutonomousEngine
         ])->save();
 
         $profile = $this->portfolio->profile();
-        $pillars = $this->portfolio->highlights(PortfolioHighlight::KIND_WHY_HIRE)->take(3);
+        $firstName = $this->voice->firstName($conversation);
+        $nameBn = $firstName !== '' ? " {$firstName}" : '';
+        $nameEn = $firstName !== '' ? ", {$firstName}" : '';
+        $selectedRole = is_string($intake['hiring_role'] ?? null)
+            ? HiringRole::tryFrom($intake['hiring_role'])
+            : null;
+
+        if ($selectedRole !== null) {
+            $skillsList = implode(', ', $selectedRole->skills());
+            $lines = $locale === AiConversation::LOCALE_BN
+                ? [
+                    "দারুণ খবর{$nameBn}! আপনি **{$profile->name}**-কে **{$selectedRole->labelBn()} ({$selectedRole->label()})** রোলে ফুল-টাইম, পার্ট-টাইম, কন্ট্রাক্ট বা অ্যাডভাইজরি হিসেবে হায়ার করতে পারবেন।",
+                    "• ফোকাস ও দক্ষতা: {$selectedRole->summary()}",
+                    "• মূল টেক স্ট্যাক: {$skillsList}",
+                    "• অ্যাভেইলেবিলিটি: {$profile->work_preference} · {$profile->timezone} · রিপ্লাই {$profile->response_sla}",
+                    'আপনার টিম, কাজের ধরন বা ইন্টারভিউ টাইমটা জানালে আমি এখনই শামীমের কাছে পাঠিয়ে দেব — অথবা নিচের `/#hire-me` ফর্ম থেকে সরাসরি রোল সিলেক্ট করে পাঠাতে পারেন!',
+                ]
+                : [
+                    "Great news{$nameEn}! You can hire **{$profile->name}** as a **{$selectedRole->label()}** (Full-Time, Part-Time, Contract, or Advisory).",
+                    "• Focus: {$selectedRole->summary()}",
+                    "• Core Stack: {$skillsList}",
+                    "• Availability: {$profile->work_preference} · {$profile->timezone} · replies {$profile->response_sla}",
+                    'Tell me a bit about your team, timeline, or interview process right here — or select this role directly in `/#hire-me`!',
+                ];
+
+            $suggested = $locale === AiConversation::LOCALE_BN
+                ? ['আমি ফুল-টাইম রোলের জন্য কথা বলতে চাই', 'আমি কন্ট্রাক্ট / প্রজেক্ট ভিত্তিতে হায়ার করতে চাই', 'আমি সরাসরি টেলিগ্রামে শামীমের সাথে কথা বলতে চাই']
+                : ['I want to discuss a Full-Time role', 'I want to hire on Contract / Freelance basis', 'I’d like to speak with Shamim live on Telegram'];
+
+            return $this->persistReply($conversation, $visitorMessage, implode("\n", $lines), ['SearchPortfolioKnowledgeTool'], $suggested);
+        }
+
+        $roleLines = array_map(
+            static fn (HiringRole $r): string => $locale === AiConversation::LOCALE_BN
+                ? "• **{$r->labelBn()} ({$r->label()})** — ".implode(', ', array_slice($r->skills(), 0, 4))
+                : "• **{$r->label()}** — ".implode(', ', array_slice($r->skills(), 0, 4)),
+            HiringRole::cases(),
+        );
 
         $lines = $locale === AiConversation::LOCALE_BN
             ? [
-                "**{$profile->name}** — {$profile->role} ({$profile->years_of_experience}+ বছরের প্রোডাকশন অভিজ্ঞতা)।",
-                "অ্যাভেইলেবিলিটি: {$profile->availability_text} ({$profile->work_preference} · {$profile->timezone} · রিপ্লাই {$profile->response_sla})।",
+                "আগ্রহ দেখানোর জন্য অনেক ধন্যবাদ{$nameBn}! আপনি **{$profile->name}** ({$profile->years_of_experience}+ বছরের অভিজ্ঞতা)-কে আপনার টিমের প্রয়োজন অনুযায়ী নিচের যেকোনো রোলে ফুল-টাইম, পার্ট-টাইম, কন্ট্রাক্ট বা অ্যাডভাইজরি হিসেবে হায়ার করতে পারবেন:",
+                ...$roleLines,
+                "অ্যাভেইলেবিলিটি: {$profile->work_preference} · {$profile->timezone} · রিপ্লাই {$profile->response_sla}।",
+                'আপনার টিমের জন্য ঠিক কোন রোলটা লাগবে বলুন, অথবা `/#hire-me` সেকশন থেকে সরাসরি রোল সিলেক্ট করে ইনকোয়ারি পাঠান!',
             ]
             : [
-                "**{$profile->name}** is a {$profile->role} with {$profile->years_of_experience}+ years architecting Laravel 13, PHP 8.5, MySQL/PostgreSQL, real payment pipelines, AI/MCP automation, and React/TypeScript platforms.",
-                "Availability: {$profile->availability_text} ({$profile->work_preference} · {$profile->timezone} · replies {$profile->response_sla}).",
+                "Really appreciate you reaching out{$nameEn}! You can hire **{$profile->name}** ({$profile->years_of_experience}+ years of experience) flexibly across any of these 6 roles (Full-Time, Part-Time, Contract, or Advisory):",
+                ...$roleLines,
+                "Availability: {$profile->work_preference} · {$profile->timezone} · replies {$profile->response_sla}.",
+                'Which role are you hiring for right now? Tell me here or pick your role directly at `/#hire-me`!',
             ];
 
-        foreach ($pillars as $pillar) {
-            $lines[] = "• {$pillar->title}: {$pillar->metric}";
-        }
-
-        $lines[] = $locale === AiConversation::LOCALE_BN
-            ? 'রিজিউম দেখতে `/resume` ভিজিট করুন অথবা এখনই আপনার প্রজেক্টের রিকোয়ারমেন্ট শেয়ার করুন!'
-            : 'View the ATS Resume at `/resume`, start an automated project brief here, or request live Telegram handoff for interview scheduling.';
-
         $suggested = $locale === AiConversation::LOCALE_BN
-            ? ['আমার একটা প্রজেক্ট লাগবে', 'টেলিগ্রামে শামীমের সাথে কথা বলুন', 'মার্কেটপ্লেস প্যাকেজ দেখুন']
-            : ['Start a project brief', 'Connect with Shamim on Telegram', 'Show marketplace packages'];
+            ? ['আমি ব্যাকএন্ড বা সিনিয়র ডেভেলপার হিসেবে হায়ার করতে চাই', 'আমি ফ্রন্টএন্ড বা মিড-লেভেল ডেভেলপার হিসেবে হায়ার করতে চাই', 'আমার সিস্টেম ডিজাইন ও আর্কিটেকচার সাপোর্ট দরকার']
+            : ['I want to hire for a Backend or Senior role', 'I want to hire for a Frontend or Mid-Level role', 'I need System Design & Architecture help'];
 
         return $this->persistReply($conversation, $visitorMessage, implode("\n", $lines), ['SearchPortfolioKnowledgeTool'], $suggested);
     }
@@ -664,33 +742,47 @@ final readonly class AiBrainAutonomousEngine
         AiConversation $conversation,
         AiMessage $visitorMessage,
         string $locale,
+        string $mood = AiBrainHumanVoice::MOOD_CALM,
     ): array {
         $profile = $this->portfolio->profile();
+        $empathy = $this->voice->empathyLead($conversation, $mood, $locale);
 
         if ($locale === AiConversation::LOCALE_BN) {
-            $body = "স্বাগতম! আমি **{$profile->name}**-এর অটোনোমাস **AI Brain & Client Support Assistant**।\n\n"
-                ."আমি সম্পূর্ণ অটোমেটিক আপনাকে সাহায্য করতে পারি:\n"
-                ."১. **প্রজেক্ট ডিসকভারি ও রিকোয়ারমেন্ট ইনটেক** — আপনার কোন প্রজেক্ট লাগবে তা ঠিক করা, স্টেপ-বাই-স্টেপ রিকোয়ারমেন্ট নেওয়া ও বাজেট-রোডম্যাপ তৈরি\n"
+            $body = "{$empathy}\n\n"
+                ."আমি **{$profile->name}**-এর **AI Brain & Client Partner** — নিচের যেকোনো বিষয়ে আমি আপনাকে মন দিয়ে সাহায্য করতে পারি:\n"
+                ."১. **প্রজেক্ট ডিসকভারি ও প্ল্যানিং** — আপনার ব্যবসার জন্য কোন প্রজেক্টটা সবচেয়ে ভালো হবে তা ঠিক করা, ধাপে ধাপে রিকোয়ারমেন্ট গোছানো ও স্বচ্ছ বাজেট-রোডম্যাপ তৈরি\n"
                 ."২. **২৪/৭ কাস্টমার ও ক্লায়েন্ট সাপোর্ট** — অর্ডার, লাইসেন্স, পেমেন্ট গেটওয়ে ও টেকনিক্যাল সমাধান\n"
-                ."৩. **মার্কেটপ্লেস ও হায়ারিং তথ্য** — প্যাকেজ, অভিজ্ঞতা ও লাইভ টেলিগ্রাম সাপোর্ট\n\n"
-                .'নিচের যেকোনো একটি অপশন ক্লিক করুন অথবা সরাসরি লিখুন আপনি কী করতে চান!';
-            $suggested = ['কি প্রজেক্ট লাগবে? আমাকে গাইড করুন', 'আমার একটা প্রজেক্ট বানাতে হবে', 'কাস্টমার ও অর্ডার সাপোর্ট'];
+                ."৩. **প্যাকেজ, হায়ারিং ও লাইভ টেলিগ্রাম** — রেডিমেড প্যাকেজ, অভিজ্ঞতা ও সরাসরি শামীমের সাথে কথা\n\n"
+                .'নিচের যেকোনো একটায় ট্যাপ করুন অথবা একদম নিজের ভাষায় লিখুন — আমি শুনছি!';
+            $suggested = [
+                'আমার ব্যবসার জন্য কোন প্রজেক্টটা ভালো হবে, একটু গাইড করবেন?',
+                'আমার একটা নতুন প্রজেক্ট বানাতে হবে',
+                'আমার অর্ডার বা কাস্টমার সাপোর্ট দরকার',
+            ];
         } elseif ($locale === AiConversation::LOCALE_BANGLISH) {
-            $body = "Swagotom! Ami **{$profile->name}**-er autonomous **AI Brain & Client Support Assistant**.\n\n"
-                ."Ami completely automatic apnake help korte pari:\n"
-                ."1. **Project Discovery & Requirement Intake** — Kon project lagbe recommend kora, step-by-step requirements newa & estimate ready kora\n"
+            $body = "{$empathy}\n\n"
+                ."Ami **{$profile->name}**-er **AI Brain & Client Partner** — nicher jekono bishoye ami apnake help korte pari:\n"
+                ."1. **Project Discovery & Planning** — Kon project-ta apnar jonno shobcheye bhalo hobe recommend kora, step-by-step requirements & estimate ready kora\n"
                 ."2. **24/7 Customer & Client Support** — Orders, licenses, payment gateways & troubleshooting\n"
-                ."3. **Portfolio, Packages & Live Telegram Handoff**\n\n"
-                .'Nicher button click korun ba direct likhun apnar ki project ba support lagbe!';
-            $suggested = ['Ki project lagbe? Guide me', 'Amar ekta project banate hobe', 'Customer & Order Support'];
+                ."3. **Packages, Hiring & Live Telegram** — Ready kits & direct live chat with Shamim\n\n"
+                .'Nicher ekta option pick korun ba nijer bhashay likhun — ami shunchi!';
+            $suggested = [
+                'Amar business er jonno ki project lagbe? Ektu guide korben?',
+                'Amar ekta notun project banate hobe',
+                'Amar order ba customer support dorkar',
+            ];
         } else {
-            $body = "Welcome! I'm the autonomous **AI Brain & Client Support Assistant** for **{$profile->name}** ({$profile->role}, {$profile->years_of_experience}+ years).\n\n"
-                ."I handle the full client journey automatically:\n"
-                ."1. **Project Discovery & Guided Intake** — Tell me your goal (or ask what project you need) and I'll gather requirements step-by-step, propose the architecture & estimate, and log your brief.\n"
+            $body = "{$empathy}\n\n"
+                ."I’m the **AI Brain & Client Partner** for **{$profile->name}** ({$profile->role}, {$profile->years_of_experience}+ years). Here’s how I can help you right now:\n"
+                ."1. **Project Discovery & Guided Planning** — Share what you’re dreaming of building (or ask what fits best) and we’ll shape the requirements, stack & estimate together.\n"
                 ."2. **24/7 Customer & Client Support** — Orders, licenses, payment gateways, packages, and technical help.\n"
-                ."3. **Direct Human Escalation** — Live two-way Telegram chat with Shamim whenever you request it.\n\n"
-                .'How can I help you today?';
-            $suggested = ['What project do I need? Guide me', 'Start a custom project brief', 'Customer & order support'];
+                ."3. **Direct Live Human Support** — Two-way Telegram chat with Shamim whenever you’d like.\n\n"
+                .'What’s on your mind today?';
+            $suggested = [
+                'I’m not sure what project I need — can you guide me?',
+                'I want to plan a custom project & get an estimate',
+                'I need customer or order support',
+            ];
         }
 
         return $this->persistReply($conversation, $visitorMessage, $body, ['SearchPortfolioKnowledgeTool'], $suggested);
@@ -760,7 +852,7 @@ final readonly class AiBrainAutonomousEngine
         return [
             'visitor_message' => $visitorMessage,
             'reply_message' => $replyMessage,
-            'suggested_actions' => array_slice($suggestedActions, 0, 4),
+            'suggested_actions' => $this->voice->enforceCustomerVoiceSuggestions($suggestedActions, $conversation->locale),
             'telegram_forwarded' => false,
         ];
     }

@@ -9,6 +9,7 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Services\AiBrain\AiBrainAutonomousEngine;
 use App\Services\AiBrain\AiBrainBriefCompiler;
+use App\Services\AiBrain\AiBrainHumanVoice;
 use App\Services\AiBrain\AiBrainIntakeExtractor;
 use App\Services\AiBrain\AiBrainLanguageDetector;
 use App\Services\AiBrain\AiBrainPricingEngine;
@@ -31,6 +32,7 @@ final readonly class ProcessVisitorMessage
         private AiBrainAutonomousEngine $autonomousBrain,
         private AiBrainPricingEngine $pricing,
         private AiPromptSafetyGuard $safety,
+        private AiBrainHumanVoice $voice,
     ) {}
 
     /**
@@ -162,15 +164,16 @@ final readonly class ProcessVisitorMessage
             $handoffReason = trim((string) ($structured['handoff_reason'] ?? ''));
 
             $rawActions = is_array($structured['suggested_actions'] ?? null) ? $structured['suggested_actions'] : [];
-            $suggestedActions = [];
+            $candidateActions = [];
             foreach ($rawActions as $candidate) {
                 if (is_string($candidate) && trim($candidate) !== '') {
-                    $suggestedActions[] = mb_substr(trim($candidate), 0, 80);
+                    $candidateActions[] = trim($candidate);
                 }
-                if (count($suggestedActions) >= 3) {
+                if (count($candidateActions) >= 3) {
                     break;
                 }
             }
+            $suggestedActions = $this->voice->enforceCustomerVoiceSuggestions($candidateActions, $locale);
 
             $toolCalls = [];
             foreach ($response->toolCalls as $call) {

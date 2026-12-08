@@ -9,9 +9,11 @@ use App\Models\MobileDevice;
 use App\Models\User;
 use App\Services\AutomationSettings;
 use App\Services\CustomerReviewService;
+use App\Services\MobileReleaseService;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\SiteSettings;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -25,19 +27,24 @@ class MobileAppController extends Controller
         AutomationSettings $automation,
         PaymentGatewayManager $gateways,
         CustomerReviewService $reviews,
+        MobileReleaseService $releases,
     ): JsonResponse {
         $appearance = $settings->appearanceConfig();
         $reviewSummary = $reviews->summary();
         $enabledGateways = $gateways->availableForCurrency($settings->defaultCurrency());
+        $releaseCatalog = $releases->catalog();
 
         return response()->json([
             'app' => [
                 'name' => $settings->brandName(),
                 'brand_mark' => $settings->brandMark(),
                 'api_version' => 'v1',
-                'server_version' => '4.0.0',
+                'server_version' => '4.1.0',
                 'min_supported_version' => '1.0.0',
-                'latest_version' => '1.0.0',
+                'latest_version' => $releaseCatalog['latest']['version'],
+                'latest_tag' => $releaseCatalog['latest']['tag'],
+                'apk_download_url' => url($releaseCatalog['latest']['direct_download_url']),
+                'github_releases_url' => $releaseCatalog['github_releases_url'],
                 'currency' => $settings->defaultCurrency(),
             ],
             'theme' => [
@@ -54,6 +61,19 @@ class MobileAppController extends Controller
                 'reviews_count' => $reviewSummary['total_reviews'],
             ],
         ]);
+    }
+
+    public function release(MobileReleaseService $releases): JsonResponse
+    {
+        return response()->json($releases->catalog());
+    }
+
+    public function downloadAndroid(Request $request, MobileReleaseService $releases): RedirectResponse
+    {
+        $requestedVersion = is_string($request->query('version')) ? $request->query('version') : null;
+        $target = $releases->resolveVerifiedDownloadTarget($requestedVersion);
+
+        return redirect()->away($target);
     }
 
     public function devices(Request $request): JsonResponse

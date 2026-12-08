@@ -268,7 +268,17 @@ class SiteSettings
     {
         $path = $this->cvFilePath();
 
-        return $path !== null && Storage::disk('local')->exists($path);
+        if (
+            $path === null
+            || ! str_starts_with($path, 'cv/')
+            || str_contains($path, '..')
+            || str_contains($path, '\\')
+            || str_contains($path, "\0")
+        ) {
+            return false;
+        }
+
+        return Storage::disk('local')->exists($path);
     }
 
     public function incrementCvDownloads(): void

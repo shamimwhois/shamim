@@ -41,6 +41,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
     Route::get('/health', [BootstrapController::class, 'health'])->name('api.v1.health');
     Route::get('/bootstrap', [BootstrapController::class, 'bootstrap'])->name('api.v1.bootstrap');
     Route::get('/mobile/config', [MobileAppController::class, 'config'])->name('api.v1.mobile.config');
+    Route::get('/mobile/release', [MobileAppController::class, 'release'])->name('api.v1.mobile.release');
 
     /*
     |--------------------------------------------------------------------------
@@ -95,6 +96,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/conversations/{publicId}/handoff', [AssistantController::class, 'approveHandoff'])
             ->middleware('throttle:public-writes')
             ->name('api.v1.assistant.handoff');
+        Route::post('/conversations/{publicId}/presence', [AssistantController::class, 'updatePresence'])
+            ->middleware('throttle:assistant-read')
+            ->name('api.v1.assistant.presence');
     });
 
     Route::post('/mcp', McpController::class)

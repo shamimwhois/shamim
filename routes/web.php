@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\MediaController as PublicMediaController;
+use App\Http\Controllers\Api\V1\MobileAppController;
 use App\Http\Controllers\Commerce\InvoiceController;
 use App\Http\Controllers\Commerce\ProductDownloadController;
 use App\Http\Controllers\FeedController;
@@ -30,6 +31,9 @@ Route::get('/media/{filename}', [PublicMediaController::class, 'serve'])
     ->where('filename', '[A-Za-z0-9._-]+')
     ->name('media.serve');
 Route::get('/cv/download', CvDownloadController::class)->name('cv.download');
+Route::get('/download/android', [MobileAppController::class, 'downloadAndroid'])
+    ->middleware('throttle:60,1')
+    ->name('mobile.android.download');
 Route::permanentRedirect('/feed', '/social');
 Route::redirect('/orders', '/dashboard/orders', 302);
 
@@ -61,6 +65,7 @@ Route::get('/', SpaController::class)->name('home');
 Route::get('/about', SpaController::class)->name('about');
 Route::get('/resume', SpaController::class)->name('resume');
 Route::get('/reviews', SpaController::class)->name('reviews.index');
+Route::get('/download', SpaController::class)->name('download.index');
 Route::get('/social', SpaController::class)->name('social.index');
 Route::get('/blog', SpaController::class)->name('blog.index');
 Route::get('/blog/{post:slug}', SpaController::class)->name('blog.show');

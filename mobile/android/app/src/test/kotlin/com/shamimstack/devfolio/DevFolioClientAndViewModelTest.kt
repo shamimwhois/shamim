@@ -311,10 +311,83 @@ class DevFolioClientAndViewModelTest {
         assertTrue(ApiUrlPolicy.isAllowed("https://shamimstack.com/api/v1", allowDebugHttp = false))
         assertFalse(ApiUrlPolicy.isAllowed("http://192.168.0.107:8000/api/v1", allowDebugHttp = false))
         assertFalse(ApiUrlPolicy.isAllowed("http://127.0.0.1:8000/api/v1", allowDebugHttp = false))
+        assertFalse(ApiUrlPolicy.isAllowed("https://user:pass@shamimstack.com/api/v1", allowDebugHttp = false))
+        assertFalse(ApiUrlPolicy.isAllowed("https://shamimstack.com/api/v1\r\nX-Injected: 1", allowDebugHttp = false))
+        assertFalse(ApiUrlPolicy.isAllowed("javascript:alert(1)", allowDebugHttp = true))
         assertTrue(ApiUrlPolicy.isAllowed("http://192.168.0.107:8000/api/v1", allowDebugHttp = true))
         assertTrue(ApiUrlPolicy.isAllowed("http://10.0.2.2:8000/api/v1", allowDebugHttp = true))
         assertTrue(ApiUrlPolicy.isAllowed("http://shamim.test/api/v1", allowDebugHttp = true))
         assertFalse(ApiUrlPolicy.isAllowed("http://evil.example.com/api/v1", allowDebugHttp = true))
         assertEquals("http://192.168.0.107:8000/api/v1", ApiUrlPolicy.normalize("http://192.168.0.107:8000/"))
+    }
+
+    @Test
+    fun mobileDevicesResponseDecodesBackendDevicesArrayCleanly() = runTest {
+        vault.setAuthToken("live-user-token")
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "devices": [
+                    {
+                      "id": 7,
+                      "platform": "android",
+                      "device_name": "Pixel 9 Pro",
+                      "app_version": "1.0.0",
+                      "last_seen_at": "2026-12-08T00:00:00Z"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val res = client.getMobileDevices()
+        assertTrue(res is ApiResult.Success)
+        val devices = (res as ApiResult.Success).data.devices
+        assertEquals(1, devices.size)
+        assertEquals("Pixel 9 Pro", devices.first().deviceName)
+        assertEquals("android", devices.first().platform)
+    }
+
+    @Test
+    fun presenceAndMultiRoleHiringInquirySendExpectedPayloads() = runTest {
+        vault.setAuthToken("member-sanctum-token")
+        server.enqueue(
+            MockResponse().setBody(
+                """{"visitor_is_online":true,"visitor_last_seen_at":"2026-12-08T12:00:00Z","telegram_notified":true}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"message":"Inquiry received."}""",
+            ),
+        )
+
+        val presRes = client.updateAssistantPresence("conv-member-1", "tok-abc", "online")
+        assertTrue(presRes is ApiResult.Success)
+        assertTrue((presRes as ApiResult.Success).data.visitorIsOnline)
+        assertTrue(presRes.data.telegramNotified)
+        val presReq = server.takeRequest()
+        assertEquals("/api/v1/assistant/conversations/conv-member-1/presence", presReq.path)
+        assertEquals("tok-abc", presReq.getHeader("X-Assistant-Token"))
+        assertTrue(presReq.body.readUtf8().contains("\"state\":\"online\""))
+
+        val hireRes = client.submitInquiry(
+            name = "Nadia Karim",
+            email = "nadia@fintech.io",
+            company = "FinTech Labs",
+            type = "hiring",
+            subject = "Hiring Inquiry — System Design & Architecture",
+            message = "Need a scalable multi-tenant Laravel architecture blueprint.",
+            hiringRole = "system_design",
+            engagementModel = "contract",
+        )
+        assertTrue(hireRes is ApiResult.Success)
+        val hireReq = server.takeRequest()
+        assertEquals("/api/v1/inquiries", hireReq.path)
+        val hireBody = hireReq.body.readUtf8()
+        assertTrue(hireBody.contains("\"hiring_role\":\"system_design\""))
+        assertTrue(hireBody.contains("\"engagement_model\":\"contract\""))
     }
 }

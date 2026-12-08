@@ -32,14 +32,27 @@ class ProductDownloadController extends Controller
         $path = $product->artifact_path;
 
         abort_unless(
-            str_starts_with($path, 'products/') && ! str_contains($path, '..'),
+            str_starts_with($path, 'products/') && ! str_contains($path, '..') && ! str_contains($path, '\\') && ! str_contains($path, "\0"),
             404,
             __('Release artifact path is invalid.'),
         );
 
-        $disk = Storage::disk($product->artifact_disk ?: 'local');
+        $diskName = $product->artifact_disk ?: 'local';
+        $disk = Storage::disk($diskName);
 
         abort_unless($disk->exists($path), 404, __('Release artifact file could not be located.'));
+
+        if ($diskName === 'local') {
+            $baseDir = realpath($disk->path('products'));
+            $rawTarget = $disk->path($path);
+            $realTarget = $baseDir !== false && ! is_link($rawTarget) ? realpath($rawTarget) : false;
+
+            abort_unless(
+                $baseDir !== false && $realTarget !== false && str_starts_with($realTarget, $baseDir.DIRECTORY_SEPARATOR) && is_file($realTarget),
+                404,
+                __('Release artifact path is invalid.'),
+            );
+        }
 
         $entitlement->forceFill([
             'downloads_count' => $entitlement->downloads_count + 1,

@@ -9,6 +9,7 @@ import {
   Moon,
   Rss,
   ShoppingCart,
+  Smartphone,
   Sun,
   X,
 } from 'lucide-react';
@@ -220,6 +221,18 @@ export function PublicLayout() {
                   {item.label}
                 </NavLink>
               ))}
+              <NavLink
+                to="/download"
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium ${
+                    isActive ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]' : 'text-[var(--accent)]'
+                  }`
+                }
+              >
+                <Smartphone className="h-4 w-4" />
+                Android App (APK)
+              </NavLink>
               {cv?.visible && (
                 cv.mode === 'resume' ? (
                   <Link
@@ -290,6 +303,9 @@ export function PublicLayout() {
             <Link to="/reviews" className="hover:text-[var(--text-primary)]">Client Reviews</Link>
             <Link to="/social" className="hover:text-[var(--text-primary)]">Social Hub</Link>
             <Link to="/marketplace" className="hover:text-[var(--text-primary)]">Marketplace</Link>
+            <Link to="/download" className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline">
+              <Smartphone className="h-3.5 w-3.5" /> Android App
+            </Link>
             <a href="/api/v1/health" target="_blank" rel="noopener noreferrer" className="font-mono hover:text-[var(--accent)]">
               /api/v1/health
             </a>

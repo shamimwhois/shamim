@@ -28,7 +28,16 @@ class CvDownloadController extends Controller
             $path = (string) $settings->cvFilePath();
 
             abort_unless(
-                str_starts_with($path, 'cv/') && ! str_contains($path, '..'),
+                str_starts_with($path, 'cv/') && ! str_contains($path, '..') && ! str_contains($path, '\\') && ! str_contains($path, "\0"),
+                404,
+            );
+
+            $baseDir = realpath(Storage::disk('local')->path('cv'));
+            $rawTarget = Storage::disk('local')->path($path);
+            $realTarget = $baseDir !== false && ! is_link($rawTarget) ? realpath($rawTarget) : false;
+
+            abort_unless(
+                $baseDir !== false && $realTarget !== false && str_starts_with($realTarget, $baseDir.DIRECTORY_SEPARATOR) && is_file($realTarget),
                 404,
             );
 
@@ -50,9 +59,9 @@ class CvDownloadController extends Controller
         }
 
         if ($mode === 'external') {
-            $url = $settings->cvExternalUrl();
+            $url = trim((string) ($settings->cvExternalUrl() ?? ''));
 
-            if ($url !== null && str_starts_with($url, 'https://')) {
+            if ($this->isSafeExternalHttpsUrl($url)) {
                 if (! $isAdminPreview) {
                     $settings->incrementCvDownloads();
                 }
@@ -62,5 +71,29 @@ class CvDownloadController extends Controller
         }
 
         return redirect()->route('resume');
+    }
+
+    private function isSafeExternalHttpsUrl(string $url): bool
+    {
+        if ($url === '' || preg_match('/[\x00-\x1F\x7F\s]/', $url) === 1) {
+            return false;
+        }
+
+        if (filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+
+        $parts = parse_url($url);
+        if (! is_array($parts)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = trim((string) ($parts['host'] ?? ''));
+
+        return $scheme === 'https'
+            && $host !== ''
+            && ! isset($parts['user'])
+            && ! isset($parts['pass']);
     }
 }
