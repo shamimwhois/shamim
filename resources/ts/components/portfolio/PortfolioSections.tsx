@@ -994,7 +994,7 @@ export function HireMeFormSection({
                     className="df-input"
                     value={inquiry.email}
                     onChange={(e) => setInquiry({ ...inquiry, email: e.target.value })}
-                    placeholder="alex@company.com"
+                    placeholder="you@shamimstack.com"
                   />
                 </Field>
               </div>
@@ -1045,7 +1045,7 @@ export function HireMeFormSection({
                     className="df-input"
                     value={inquiry.company}
                     onChange={(e) => setInquiry({ ...inquiry, company: e.target.value })}
-                    placeholder="Acme Cloud"
+                    placeholder="Your company or team"
                   />
                 </Field>
                 <Field label="Inquiry Type" htmlFor="inq-type" error={formErrors.type}>

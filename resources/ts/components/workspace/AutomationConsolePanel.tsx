@@ -492,10 +492,10 @@ export function AdminAutomationPage() {
                 </Link>
               </div>
               <p className="leading-relaxed text-[var(--text-secondary)]">
-                Swipe-reply to <strong>any</strong> visitor message in Telegram (or open the zero-trust HMAC-verified{' '}
-                <strong>Admin Mini App</strong>) to answer live on the website and auto-teach the AI Brain. On localhost HTTP,
-                inbound replies sync automatically via <code className="font-mono">getUpdates</code> every 3s while chats are
-                open — or tap <strong>Sync Replies Now</strong> anytime.
+                Type directly in your Telegram bot chat (no <code className="font-mono">/reply</code> command needed!) to answer
+                the active visitor live on the site and auto-teach the AI Brain — or tap <strong>💬 Reply Here</strong> / swipe-reply
+                when juggling multiple visitors. On localhost HTTP, inbound replies sync automatically via{' '}
+                <code className="font-mono">getUpdates</code> every 3s while chats are open.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -519,7 +519,7 @@ export function AdminAutomationPage() {
                   <input
                     value={customMiniAppHttpsUrl}
                     onChange={(e) => setCustomMiniAppHttpsUrl(e.target.value)}
-                    placeholder="https://yourdomain.com/tg-admin"
+                    placeholder="https://shamimstack.com/tg-admin"
                     className="df-input py-1.5 font-mono text-xs"
                   />
                 </div>

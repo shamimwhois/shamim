@@ -1,19 +1,23 @@
 openapi: 3.1.0
 info:
-  title: DevFolio v3 REST API, AI Brain, Telegram Mini App, Reviews & MCP Platform
-  version: 3.9.0
+  title: ShamimStack (DevFolio) REST API, AI Brain, Direct Telegram Bot, Reviews & MCP Platform
+  version: 4.2.0
   description: >
-    Complete JSON REST API & JSON-RPC 2.0 MCP Server powering the DevFolio v3.9 React 19 + TypeScript SPA,
-    100% database-driven Principal Portfolio CMS, Customer Satisfaction (CSAT) & Verified Reviews System
-    (public wall, signed one-time client invites, verified buyer order reviews, post-chat CSAT, and Admin governance),
-    Website & Theme Builder Studio, Self-Learning AI Brain (OWASP ASI06 guarded) with zero-trust private client document
-    uploads and dynamic USD/BDT pricing, two-way Telegram Bot human handoff with standalone HMAC-SHA256 Telegram Admin
-    Mini App (/tg-admin), and zero-simulation digital commerce platform.
+    Complete JSON REST API & JSON-RPC 2.0 MCP Server powering https://shamimstack.com — the React 19 + TypeScript SPA
+    and native Kotlin/Compose Android app, 100% database-driven Principal Portfolio CMS, 6-Role Hiring System,
+    Customer Satisfaction (CSAT) & Verified Reviews System, Website & Theme Builder Studio, Auth-Aware Self-Learning
+    AI Brain (OWASP ASI06 guarded) with live presence and zero-trust private client document uploads,
+    direct-chat two-way Telegram Bot human handoff (zero /reply needed) with HMAC-SHA256 Telegram Admin Mini App (/tg-admin),
+    versioned signed Android APK release feed (/api/v1/mobile/release), and zero-simulation digital commerce (7 gateways).
     Authenticated via Laravel Sanctum 4 (same-origin SPA cookie + X-XSRF-TOKEN, or Authorization: Bearer token),
     Telegram WebApp HMAC-SHA256 initData (X-Telegram-Init-Data), and live RBAC Permission Rules (PermissionRegistry).
 servers:
+  - url: https://shamimstack.com/api/v1
+    description: Production ShamimStack API v1
+  - url: https://www.shamimstack.com/api/v1
+    description: Production ShamimStack API v1 (www)
   - url: /api/v1
-    description: Relative v1 API base path
+    description: Relative v1 API base path (local / staging)
 components:
   securitySchemes:
     sanctumBearer:
@@ -39,6 +43,32 @@ paths:
       responses:
         '200':
           description: Bootstrap payload
+  /mobile/config:
+    get:
+      summary: Native Android mobile app bootstrap configuration, supported features, and API capabilities
+      tags: [Mobile]
+      responses:
+        '200':
+          description: Mobile configuration payload
+  /mobile/release:
+    get:
+      summary: Versioned signed Android APK release catalog synced from GitHub Releases (shamimwhois/shamim)
+      tags: [Mobile]
+      responses:
+        '200':
+          description: Latest APK version metadata, SHA-256 checksum, download count, and release history
+  /assistant/conversations/{publicId}/presence:
+    post:
+      summary: Heartbeat visitor online/left chat presence and trigger live Telegram activity notifications for authenticated members
+      tags: [Assistant]
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Presence updated
   /portfolio:
     get:
       summary: Portfolio author profile, standards, case studies, timeline, featured posts & packages

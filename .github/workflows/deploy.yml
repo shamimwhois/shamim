@@ -197,7 +197,7 @@ jobs:
               echo "| \`HOSTINGER_PORT\` | SSH port (defaults to \`65002\` if omitted) |"
               echo "| \`HOSTINGER_USER\` | Hostinger username (e.g. \`u123456789\`) |"
               echo "| \`HOSTINGER_SSH_KEY\` | Private Ed25519 SSH key |"
-              echo "| \`HOSTINGER_DEPLOY_PATH\` | App path above web root (e.g. \`/home/u123456789/domains/example.com/devfolio\`) |"
+              echo "| \`HOSTINGER_DEPLOY_PATH\` | App path above web root (e.g. \`/home/u123456789/domains/shamimstack.com/devfolio\`) |"
               echo "| \`HOSTINGER_APP_ENV\` | Production \`.env\` contents (template: \`.env.production.example\`) |"
               echo "| \`HOSTINGER_KNOWN_HOSTS\` | *(Optional)* Output of \`ssh-keyscan -p 65002 <host>\` for strict host pinning |"
               echo ""

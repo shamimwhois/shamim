@@ -30,12 +30,12 @@ Deploy Production
 
 1. Enable **SSH Access** in Hostinger hPanel → **Advanced → SSH Access** (port is typically `65002`).
 2. **Disable hPanel → Advanced → Git auto-deploy** (Hostinger disables `proc_open`, so server-side Composer fails and overwrites CI builds; `deploy/hostinger-deploy.sh` aborts if `.git` exists).
-3. Run the idempotent server bootstrap once over SSH (replace `u123456789` and `example.com`):
+3. Run the idempotent server bootstrap once over SSH (replace `u123456789` with your Hostinger account username):
 
 ```bash
 ssh -p 65002 u123456789@<host> 'bash -s' < deploy/hostinger-setup.sh \
-  /home/u123456789/domains/example.com/devfolio \
-  /home/u123456789/domains/example.com/public_html \
+  /home/u123456789/domains/shamimstack.com/devfolio \
+  /home/u123456789/domains/shamimstack.com/public_html \
   symlink
 ```
 
@@ -53,7 +53,7 @@ Configure in **Repository Settings → Secrets and variables → Actions**:
 | `HOSTINGER_PORT` | SSH port (optional; defaults to `65002`) |
 | `HOSTINGER_USER` | Hostinger SSH username (e.g. `u123456789`) |
 | `HOSTINGER_SSH_KEY` | Dedicated Ed25519 private key whose public key is in `~/.ssh/authorized_keys` |
-| `HOSTINGER_DEPLOY_PATH` | App directory outside `public_html` (e.g. `/home/u123456789/domains/example.com/devfolio`) |
+| `HOSTINGER_DEPLOY_PATH` | App directory outside `public_html` (e.g. `/home/u123456789/domains/shamimstack.com/devfolio`) |
 | `HOSTINGER_APP_ENV` | Full production `.env` derived from `.env.production.example` |
 | `HOSTINGER_KNOWN_HOSTS` | *(Optional)* Output of `ssh-keyscan -p 65002 <host>` for strict host-key pinning |
 
@@ -68,7 +68,7 @@ Configure in **Repository Settings → Secrets and variables → Actions**:
 
 ### Optional Repository Variables (Health Check, Auto-Rollback & PHP 8.5 CLI Path)
 
-- `APP_URL` (in **Settings → Secrets and variables → Actions → Variables**): e.g. `https://www.shamimstack.com`. When set, `Deploy Production` checks `GET ${APP_URL}/up` after swapping and automatically rolls back to `.previous` if the check fails.
+- `APP_URL` (in **Settings → Secrets and variables → Actions → Variables**): `https://shamimstack.com`. When set, `Deploy Production` checks `GET ${APP_URL}/up` after swapping and automatically rolls back to `.previous` if the check fails.
 - `HOSTINGER_PHP_BIN` *(Optional)*: Explicit PHP 8.5 CLI path on Hostinger (auto-detects `/opt/alt/php85/usr/bin/php`, `/usr/local/lsws/lsphp85/bin/php`, `php8.5`, or `php` by default).
 
 ## Hostinger Cron Jobs (Queue & Scheduler)
@@ -76,15 +76,15 @@ Configure in **Repository Settings → Secrets and variables → Actions**:
 Add in hPanel → **Advanced → Cron Jobs** (use `/opt/alt/php85/usr/bin/php` if default `php` on your Hostinger plan is older than 8.5):
 
 ```bash
-* * * * * cd /home/u123456789/domains/example.com/devfolio && /opt/alt/php85/usr/bin/php artisan schedule:run >> /dev/null 2>&1
-* * * * * cd /home/u123456789/domains/example.com/devfolio && /opt/alt/php85/usr/bin/php artisan queue:work --stop-when-empty --max-time=55 >> /dev/null 2>&1
+* * * * * cd /home/u123456789/domains/shamimstack.com/devfolio && /opt/alt/php85/usr/bin/php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /home/u123456789/domains/shamimstack.com/devfolio && /opt/alt/php85/usr/bin/php artisan queue:work --stop-when-empty --max-time=55 >> /dev/null 2>&1
 ```
 
 ## Manual Rollback
 
 ```bash
 ssh -p 65002 u123456789@<host> \
-  'bash /home/u123456789/domains/example.com/devfolio/deploy/hostinger-rollback.sh /home/u123456789/domains/example.com/devfolio'
+  'bash /home/u123456789/domains/shamimstack.com/devfolio/deploy/hostinger-rollback.sh /home/u123456789/domains/shamimstack.com/devfolio'
 ```
 
 ## Cutting a Tagged Release

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-08
+
+### Added
+
+- **Direct-Chat Telegram Bot Auto-Reply (Zero `/reply` Needed)**:
+  - Upgraded `HandleTelegramWebhook`, `TelegramBotService`, and `AutomationSettings` with persistent active-thread focus tracking (`telegramActiveConversationId`), allowing the owner to type directly in the Telegram bot chat to reply live to the active visitor without typing `/reply CONV-XXXXXX` or swipe-replying.
+  - Added 1-tap `💬 Reply Here` (`tg:focus:CONV-XXXXXX`) inline thread-switch buttons on handoff alerts, forwarded messages, and `/status` cards, `/focus CONV-XXXXXX` command support, auto-join for signed-in member chat alerts (`notifyMemberChatActivity`), unknown slash-command safety guard, and automated Pest regression coverage (`204/204` tests, `1,875` assertions).
+- **Production `shamimstack.com` Domain, Parameters & Endpoints Standardization**:
+  - Updated production environment template (`.env.production.example`), `.env.example`, `config/app.php`, `config/cors.php`, `config/mail.php`, `config/sanctum.php`, `SiteSettings`, `PortfolioSeeder`, `docs/openapi.yaml` (`v4.2.0`), `docs/API.md`, `docs/DEPLOYMENT.md`, `deploy/hostinger-*.sh`, `.github/workflows/deploy.yml`, `README.md`, and SPA placeholders to canonical `https://shamimstack.com` endpoints and real parameters.
+
 ## [4.0.0] - 2026-12-08
 
 ### Added

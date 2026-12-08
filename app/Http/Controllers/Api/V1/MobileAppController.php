@@ -39,7 +39,7 @@ class MobileAppController extends Controller
                 'name' => $settings->brandName(),
                 'brand_mark' => $settings->brandMark(),
                 'api_version' => 'v1',
-                'server_version' => '4.1.0',
+                'server_version' => '4.2.0',
                 'min_supported_version' => '1.0.0',
                 'latest_version' => $releaseCatalog['latest']['version'],
                 'latest_tag' => $releaseCatalog['latest']['tag'],

@@ -250,7 +250,7 @@ export function ReviewSubmitModal({
                 type="email"
                 value={reviewerEmail}
                 onChange={(e) => setReviewerEmail(e.target.value)}
-                placeholder="alex@company.com"
+                placeholder="you@shamimstack.com"
                 className="df-input"
               />
             </Field>
@@ -271,7 +271,7 @@ export function ReviewSubmitModal({
                 maxLength={140}
                 value={reviewerCompany}
                 onChange={(e) => setReviewerCompany(e.target.value)}
-                placeholder="Acme Systems"
+                placeholder="Your company or startup"
                 className="df-input"
               />
             </Field>

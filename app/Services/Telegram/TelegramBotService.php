@@ -100,14 +100,20 @@ class TelegramBotService
         }
 
         $lines[] = '';
-        $lines[] = "↩️ Swipe-reply to this message (or send /reply {$conversation->shortRef()} <message>) to respond live on the site.";
+        $lines[] = '💬 Just type your reply directly in this chat (no /reply needed!) — or swipe-reply / tap "💬 Reply Here" when juggling multiple threads.';
 
-        return $this->sendMessage(
+        $result = $this->sendMessage(
             $chatId,
             implode("\n", $lines),
             null,
             $this->buildConversationInlineKeyboard($conversation),
         );
+
+        if ($result['ok']) {
+            $this->automation->setTelegramActiveConversation($conversation->id);
+        }
+
+        return $result;
     }
 
     /**
@@ -123,14 +129,20 @@ class TelegramBotService
         }
 
         $sender = $conversation->visitor_name ?: 'Visitor';
-        $text = "💬 [{$conversation->shortRef()}] {$sender}:\n{$body}\n\n↩️ Reply directly to this message to answer live.";
+        $text = "💬 [{$conversation->shortRef()}] {$sender}:\n{$body}\n\n✨ Type directly here to reply live (no /reply needed).";
 
-        return $this->sendMessage(
+        $result = $this->sendMessage(
             $chatId,
             $text,
             $conversation->telegram_thread_message_id,
             $this->buildConversationInlineKeyboard($conversation),
         );
+
+        if ($result['ok']) {
+            $this->automation->setTelegramActiveConversation($conversation->id);
+        }
+
+        return $result;
     }
 
     /**
@@ -153,7 +165,13 @@ class TelegramBotService
         $visitor = $conversation->visitor_name ?: 'Visitor';
         $text = "📤 [{$conversation->shortRef()}] {$adminName} ({$source} → {$visitor}):\n{$body}";
 
-        return $this->sendMessage($chatId, $text, $conversation->telegram_thread_message_id);
+        $result = $this->sendMessage($chatId, $text, $conversation->telegram_thread_message_id);
+
+        if ($result['ok']) {
+            $this->automation->setTelegramActiveConversation($conversation->id);
+        }
+
+        return $result;
     }
 
     /**
@@ -224,7 +242,7 @@ class TelegramBotService
             "User: {$memberName} ({$memberEmail}) · {$userIdTag}",
             "Account Orders: {$ordersCount} · Topic: {$conversation->project_type}",
             'Status: Active in chat right now (pre-chat form skipped automatically).',
-            "↩️ Reply live via /reply {$conversation->shortRef()} <message> or open Admin Inbox: ".url('/admin/automation'),
+            '💬 Just type your message directly here to join live (no /reply needed!) · Inbox: '.url('/admin/automation'),
         ];
 
         $result = $this->sendMessage(
@@ -234,11 +252,15 @@ class TelegramBotService
             $this->buildConversationInlineKeyboard($conversation),
         );
 
-        if ($result['ok'] && $result['message_id'] !== null && $conversation->telegram_thread_message_id === null) {
-            $conversation->forceFill([
-                'telegram_chat_id' => $chatId,
-                'telegram_thread_message_id' => $result['message_id'],
-            ])->save();
+        if ($result['ok']) {
+            $this->automation->setTelegramActiveConversation($conversation->id);
+
+            if ($result['message_id'] !== null && $conversation->telegram_thread_message_id === null) {
+                $conversation->forceFill([
+                    'telegram_chat_id' => $chatId,
+                    'telegram_thread_message_id' => $result['message_id'],
+                ])->save();
+            }
         }
 
         return $result;
@@ -289,9 +311,12 @@ class TelegramBotService
         $ref = $conversation->shortRef();
         $rows = [
             [
+                ['text' => '💬 Reply Here', 'callback_data' => "tg:focus:{$ref}"],
+                ['text' => '📋 Brief', 'callback_data' => "tg:brief:{$ref}"],
+            ],
+            [
                 ['text' => '✅ Resolve', 'callback_data' => "tg:resolve:{$ref}"],
                 ['text' => '🤖 Resume AI', 'callback_data' => "tg:resume_ai:{$ref}"],
-                ['text' => '📋 Brief', 'callback_data' => "tg:brief:{$ref}"],
             ],
         ];
 
@@ -608,7 +633,7 @@ class TelegramBotService
     }
 
     /**
-     * Configure bot slash commands (`/status`, `/reply`, `/resolve`, `/ai`, `/help`)
+     * Configure bot slash commands (`/status`, `/focus`, `/resolve`, `/ai`, `/brief`, `/help`)
      * and native Telegram Mini App menu button (`setChatMenuButton`) when HTTPS URL is given.
      *
      * @return array{ok: bool, commands_ok: bool, menu_button_ok: bool, description: string}
@@ -627,11 +652,12 @@ class TelegramBotService
 
         $cmdResp = Http::timeout(10)->acceptJson()->post("https://api.telegram.org/bot{$token}/setMyCommands", [
             'commands' => [
-                ['command' => 'status', 'description' => 'List active client handoff threads'],
-                ['command' => 'reply', 'description' => 'Reply to a client: /reply CONV-XXXXXX message'],
-                ['command' => 'resolve', 'description' => 'Mark a handoff conversation resolved'],
-                ['command' => 'ai', 'description' => 'Hand a thread back to autonomous AI Brain'],
-                ['command' => 'help', 'description' => 'Show admin bot shortcuts'],
+                ['command' => 'status', 'description' => 'List active client chats & switch target'],
+                ['command' => 'focus', 'description' => 'Switch direct chat target: /focus CONV-XXXXXX'],
+                ['command' => 'resolve', 'description' => 'Mark the active conversation resolved'],
+                ['command' => 'ai', 'description' => 'Hand the active thread back to AI Brain'],
+                ['command' => 'brief', 'description' => 'View full scope, estimate & docs'],
+                ['command' => 'help', 'description' => 'Show quick guide (no /reply needed)'],
             ],
         ]);
         $commandsOk = $cmdResp->successful() && (bool) $cmdResp->json('ok');

@@ -181,7 +181,7 @@ class SiteSettings
 
     public function brandName(): string
     {
-        return (string) ($this->get('brand.name') ?? config('app.name', 'DevFolio'));
+        return (string) ($this->get('brand.name') ?? config('app.name', 'ShamimStack'));
     }
 
     public function brandMark(): string
@@ -373,7 +373,7 @@ class SiteSettings
     {
         return [
             'business_name' => (string) ($this->get('commerce.business_name') ?? $this->brandName()),
-            'email' => (string) ($this->get('commerce.billing_email') ?? str_replace('mailto:', '', (string) config('portfolio.author.links.email.url', 'hello@shamimwhois.dev'))),
+            'email' => (string) ($this->get('commerce.billing_email') ?? str_replace('mailto:', '', (string) config('portfolio.author.links.email.url', 'hello@shamimstack.com'))),
             'address' => (string) ($this->get('commerce.business_address') ?? (string) config('portfolio.author.location', 'Dhaka, Bangladesh')),
             'tax_id' => (string) ($this->get('commerce.tax_id') ?? ''),
             'footer_note' => (string) ($this->get('commerce.invoice_footer') ?? 'Thank you for your business. Digital product licenses and downloads are permanently accessible in your account library.'),

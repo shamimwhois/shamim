@@ -8,6 +8,7 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Services\AiBrain\AiBrainPricingEngine;
 use App\Services\AiBrain\AiBrainSelfLearningService;
+use App\Services\AutomationSettings;
 use App\Services\PortfolioContentService;
 use App\Services\Telegram\TelegramBotService;
 
@@ -17,6 +18,7 @@ class HandleTelegramWebhook
         private readonly TelegramBotService $telegram,
         private readonly PortfolioContentService $portfolio,
         private readonly AiBrainSelfLearningService $learning,
+        private readonly AutomationSettings $automation,
     ) {}
 
     /**
@@ -24,12 +26,10 @@ class HandleTelegramWebhook
      * from the owner's configured Admin Chat ID.
      *
      * Supports:
-     * - Swipe-replying to ANY handoff alert, forwarded visitor message, OR admin sync echo
-     * - Inline buttons (`✅ Resolve`, `🤖 Resume AI`, `📋 Brief`) via `callback_query`
-     * - `/reply CONV-XXXXXX <message>` or `CONV-XXXXXX <message>`
-     * - `/resolve [CONV-XXXXXX]`
-     * - `/ai [CONV-XXXXXX]` (returns conversation back to autonomous AI Brain mode)
-     * - `/status` and `/help`
+     * - Direct plain-text chatting (NO `/reply` command needed!) — auto-routes to the focused / latest active visitor
+     * - Swipe-replying to ANY handoff alert, forwarded visitor message, OR admin sync echo (also updates active focus)
+     * - Inline buttons (`💬 Reply Here`, `✅ Resolve`, `🤖 Resume AI`, `📋 Brief`) via `callback_query`
+     * - Optional `/focus CONV-XXXXXX`, `/reply CONV-XXXXXX <message>`, `/resolve`, `/ai`, `/brief`, `/status`, `/help`
      *
      * @param  array<string, mixed>  $update
      * @return array{action: string, conversation_id?: int}
@@ -69,13 +69,14 @@ class HandleTelegramWebhook
 
         if (preg_match('/^\/(start|help)(?:@\S+)?$/i', $text) === 1) {
             $help = implode("\n", [
-                '🤖 Shamim Admin Support Bot — Quick Guide',
-                '• Swipe-reply to any visitor alert or follow-up message to answer live on the website.',
-                '• /status — View all active handoff threads',
-                '• /reply CONV-XXXXXX <message> — Send a direct reply',
-                '• /resolve [CONV-XXXXXX] — Mark a thread resolved',
-                '• /ai [CONV-XXXXXX] — Hand a thread back to AI Brain',
-                '• /brief [CONV-XXXXXX] — View full scope, estimate & docs',
+                '🤖 ShamimStack Admin Support Bot — Quick Guide',
+                '• 💬 Just type any message directly here — it replies live to the active visitor automatically (no /reply needed!).',
+                '• ↩️ Swipe-reply to any visitor message OR tap "💬 Reply Here" to switch threads when multiple visitors chat.',
+                '• /status — View all open chats & active reply target',
+                '• /focus CONV-XXXXXX — Switch direct chat target',
+                '• /resolve — Mark the active thread resolved',
+                '• /ai — Hand the active thread back to AI Brain',
+                '• /brief — View full scope, estimate & attached docs',
             ]);
             $this->telegram->sendMessage($chatId, $help);
 
@@ -130,12 +131,44 @@ class HandleTelegramWebhook
             return ['action' => 'brief_sent', 'conversation_id' => $conversation->id];
         }
 
-        // Parse `/reply CONV-XXXXXX <message>` OR `#CONV-XXXXXX <message>`
+        // `/focus [CONV-XXXXXX]` or `/switch [CONV-XXXXXX]` — lock direct chat onto a specific visitor
+        if (preg_match('/^\/(?:focus|switch)(?:@\S+)?(?:\s+#?(CONV-[A-Z0-9]{4,10}))?$/i', $text, $focusMatch) === 1) {
+            $conversation = $this->resolveTargetConversation($focusMatch[1] ?? null, $replyToId, $replyToText);
+            if ($conversation === null) {
+                $this->telegram->sendMessage($chatId, '⚠️ Could not find a conversation to focus. Send /status to see open threads.');
+
+                return ['action' => 'conversation_not_found'];
+            }
+
+            $this->automation->setTelegramActiveConversation($conversation->id);
+            $visitorLabel = $conversation->visitor_name ?: 'Visitor';
+            $this->telegram->sendMessage(
+                $chatId,
+                "🎯 Direct chat locked onto {$visitorLabel} [{$conversation->shortRef()}]. Just type your message below — no /reply needed!",
+                $telegramMessageId,
+            );
+
+            return ['action' => 'focused', 'conversation_id' => $conversation->id];
+        }
+
+        // Parse optional `/reply CONV-XXXXXX <message>` OR `#CONV-XXXXXX <message>` (kept for backward compatibility)
         $explicitRef = null;
         $replyBody = $text;
         if (preg_match('/^\/reply(?:@\S+)?\s+#?(CONV-[A-Z0-9]{4,10})\s+(.+)$/is', $text, $replyMatch) === 1) {
             $explicitRef = strtoupper($replyMatch[1]);
             $replyBody = trim($replyMatch[2]);
+        } elseif (preg_match('/^\/reply(?:@\S+)?\s+(.+)$/is', $text, $shortReplyMatch) === 1) {
+            // Even `/reply <message>` without a CONV ref routes cleanly to the active visitor
+            $replyBody = trim($shortReplyMatch[1]);
+        } elseif (str_starts_with($text, '/')) {
+            // Never forward mistyped slash commands (e.g. `/stat`) to visitors
+            $this->telegram->sendMessage(
+                $chatId,
+                '⚠️ Unknown command. Just type your message directly (without /) to reply live to the active visitor, or send /help.',
+                $telegramMessageId,
+            );
+
+            return ['action' => 'unknown_command'];
         } elseif (preg_match('/^#?(CONV-[A-Z0-9]{4,10})[\s:–—-]+(.+)$/is', $text, $inlineMatch) === 1) {
             $explicitRef = strtoupper($inlineMatch[1]);
             $replyBody = trim($inlineMatch[2]);
@@ -143,17 +176,10 @@ class HandleTelegramWebhook
 
         $conversation = $this->resolveTargetConversation($explicitRef, $replyToId, $replyToText);
         if ($conversation === null) {
-            $activeList = AiConversation::query()
-                ->where('status', AiConversation::STATUS_HUMAN_HANDOFF)
-                ->latest('last_message_at')
-                ->limit(5)
-                ->get();
-
-            $hint = $activeList->isNotEmpty()
-                ? "\n\nOpen threads:\n".$activeList->map(static fn (AiConversation $c): string => "• /reply {$c->shortRef()} <your message> ({$c->visitor_name})")->implode("\n")
-                : "\n\nTip: Reply directly to a visitor handoff alert, or run /status to see open threads.";
-
-            $this->telegram->sendMessage($chatId, '⚠️ No matching handoff thread found.'.$hint);
+            $this->telegram->sendMessage(
+                $chatId,
+                '⚠️ No active visitor chat found right now. When a visitor messages or requests support, just type your reply directly here — or send /status to check open threads.',
+            );
 
             return ['action' => 'conversation_not_found'];
         }
@@ -174,12 +200,23 @@ class HandleTelegramWebhook
             'last_message_at' => now(),
         ])->save();
 
+        // Keep direct-chat focus locked on this visitor for effortless back-and-forth replies
+        $this->automation->setTelegramActiveConversation($conversation->id);
+
         // Auto-learn from Shamim's verified Telegram reply (PII-scrubbed & OWASP ASI06 safe)
         $learned = $this->learning->learnFromAdminReply($conversation, $savedReply, null);
+
+        $otherOpenCount = AiConversation::query()
+            ->where('status', AiConversation::STATUS_HUMAN_HANDOFF)
+            ->whereKeyNot($conversation->id)
+            ->count();
 
         $visitorLabel = $conversation->visitor_name ?: 'Visitor';
         $receipt = "✅ Delivered live to {$visitorLabel} [{$conversation->shortRef()}]"
             .($learned !== null ? ' · 🧠 Learned by AI Brain' : '');
+        if ($otherOpenCount > 0) {
+            $receipt .= "\nℹ️ {$otherOpenCount} other open thread(s) — tap \"💬 Reply Here\" or send /status to switch.";
+        }
         $this->telegram->sendMessage($chatId, $receipt, $telegramMessageId);
 
         return ['action' => 'replied', 'conversation_id' => $conversation->id];
@@ -206,7 +243,7 @@ class HandleTelegramWebhook
         }
 
         $data = is_string($callback['data'] ?? null) ? trim($callback['data']) : '';
-        if (preg_match('/^tg:(resolve|resume_ai|brief):(CONV-[A-Z0-9]{4,10})$/i', $data, $m) !== 1) {
+        if (preg_match('/^tg:(focus|resolve|resume_ai|brief):(CONV-[A-Z0-9]{4,10})$/i', $data, $m) !== 1) {
             if ($callbackId !== '') {
                 $this->telegram->answerCallbackQuery($callbackId, 'Unknown action.');
             }
@@ -222,6 +259,18 @@ class HandleTelegramWebhook
             $this->telegram->answerCallbackQuery($callbackId, "Conversation {$shortRef} not found.", true);
 
             return ['action' => 'conversation_not_found'];
+        }
+
+        if ($verb === 'focus') {
+            $this->automation->setTelegramActiveConversation($conversation->id);
+            $visitorLabel = $conversation->visitor_name ?: 'Visitor';
+            $this->telegram->answerCallbackQuery($callbackId, "Chatting with {$visitorLabel} [{$shortRef}]");
+            $this->telegram->sendMessage(
+                $chatId,
+                "🎯 Direct chat locked onto {$visitorLabel} [{$shortRef}]. Just type your message directly below — no /reply needed!",
+            );
+
+            return ['action' => 'callback_focused', 'conversation_id' => $conversation->id];
         }
 
         if ($verb === 'resolve') {
@@ -261,21 +310,28 @@ class HandleTelegramWebhook
             return ['action' => 'status_sent'];
         }
 
+        $activeId = $this->automation->telegramActiveConversationId();
         $lines = ['📋 Active Live Handoffs:'];
+        $switchButtons = [];
         foreach ($active as $c) {
+            $pin = $activeId === $c->id ? ' 🎯 [ACTIVE]' : '';
             $lines[] = sprintf(
-                '• %s — %s (%s) · Score %d/100',
+                '• %s — %s (%s) · Score %d/100%s',
                 $c->shortRef(),
                 $c->visitor_name ?: 'Visitor',
                 $c->visitor_email ?: 'no email',
                 (int) $c->lead_score,
+                $pin,
             );
+            $switchButtons[] = [[
+                'text' => sprintf('💬 Reply to %s [%s]', mb_strimwidth($c->visitor_name ?: 'Visitor', 0, 22, '…'), $c->shortRef()),
+                'callback_data' => "tg:focus:{$c->shortRef()}",
+            ]];
         }
         $lines[] = '';
-        $lines[] = 'Use /reply CONV-XXXXXX <message>, /resolve CONV-XXXXXX, or /ai CONV-XXXXXX.';
+        $lines[] = '💬 Just type directly to reply to the active chat, or tap a visitor button below to switch!';
 
-        $first = $active->first();
-        $markup = $this->telegram->buildConversationInlineKeyboard($first);
+        $markup = ['inline_keyboard' => array_slice($switchButtons, 0, 6)];
         $this->telegram->sendMessage($chatId, implode("\n", $lines), null, $markup);
 
         return ['action' => 'status_sent'];
@@ -290,6 +346,8 @@ class HandleTelegramWebhook
             'status' => AiConversation::STATUS_RESOLVED,
             'last_message_at' => now(),
         ])->save();
+
+        $this->automation->clearTelegramActiveConversation($conversation->id);
 
         AiMessage::query()->create([
             'conversation_id' => $conversation->id,
@@ -313,6 +371,8 @@ class HandleTelegramWebhook
             'status' => AiConversation::STATUS_AI_ACTIVE,
             'last_message_at' => now(),
         ])->save();
+
+        $this->automation->clearTelegramActiveConversation($conversation->id);
 
         AiMessage::query()->create([
             'conversation_id' => $conversation->id,
@@ -408,14 +468,43 @@ class HandleTelegramWebhook
             }
         }
 
-        // 4. Single active human-handoff thread fallback
-        $open = AiConversation::query()
-            ->where('status', AiConversation::STATUS_HUMAN_HANDOFF)
-            ->latest('last_message_at')
-            ->limit(2)
-            ->get();
+        // 4. Active focused conversation locked for direct Telegram chatting (zero `/reply` required!)
+        $activeConvId = $this->automation->telegramActiveConversationId();
+        if ($activeConvId !== null) {
+            $focused = AiConversation::query()
+                ->whereKey($activeConvId)
+                ->whereNotIn('status', [AiConversation::STATUS_RESOLVED, AiConversation::STATUS_CLOSED])
+                ->first();
 
-        return $open->count() === 1 ? $open->first() : null;
+            if ($focused !== null) {
+                return $focused;
+            }
+        }
+
+        // 5. Most recently active open human-handoff thread (works smoothly even when 2+ threads are open!)
+        $latestHandoff = AiConversation::query()
+            ->where('status', AiConversation::STATUS_HUMAN_HANDOFF)
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($latestHandoff !== null) {
+            return $latestHandoff;
+        }
+
+        // 6. Most recent Telegram-notified or live-online active chat (e.g. signed-in member who just opened chat)
+        return AiConversation::query()
+            ->whereIn('status', [AiConversation::STATUS_AI_ACTIVE, AiConversation::STATUS_AWAITING_PERMISSION])
+            ->where(static function ($query): void {
+                $query->whereNotNull('telegram_thread_message_id')
+                    ->orWhere(static function ($q): void {
+                        $q->where('visitor_is_online', true)
+                            ->where('visitor_last_seen_at', '>=', now()->subHour());
+                    });
+            })
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
+            ->first();
     }
 
     private function findByShortRef(string $shortRef): ?AiConversation

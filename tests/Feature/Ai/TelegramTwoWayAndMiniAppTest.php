@@ -248,3 +248,131 @@ test('Telegram Admin Mini App enforces HMAC-SHA256 initData auth, owner ID lock,
     $homePage->assertHeader('X-Frame-Options', 'DENY');
     expect((string) $homePage->headers->get('Content-Security-Policy'))->toContain("frame-ancestors 'none'");
 });
+
+test('admin can chat directly in Telegram without /reply or swipe-reply, switch visitors via inline focus button, and auto-join signed-in member chats', function (): void {
+    $this->seed(PortfolioSeeder::class);
+    $admin = User::factory()->admin()->create();
+    $member = User::factory()->create(['name' => 'Karim Rahman', 'email' => 'karim@shamimstack.com']);
+    configureTelegramForTest($admin);
+    $secret = app(AutomationSettings::class)->telegramWebhookSecret();
+
+    Http::fake([
+        'https://api.telegram.org/*/sendMessage' => Http::sequence()
+            ->push(['ok' => true, 'result' => ['message_id' => 4101]], 200) // Handoff A
+            ->push(['ok' => true, 'result' => ['message_id' => 4201]], 200) // Handoff B
+            ->push(['ok' => true, 'result' => ['message_id' => 4901]], 200) // Receipts / notifications
+            ->whenEmpty(Http::response(['ok' => true, 'result' => ['message_id' => 4999]], 200)),
+        'https://api.telegram.org/*/answerCallbackQuery' => Http::response(['ok' => true, 'result' => true], 200),
+    ]);
+
+    // 1. Open TWO concurrent handoff conversations (A then B -> B becomes active direct-chat target!)
+    $convA = $this->postJson('/api/v1/assistant/conversations')->assertCreated();
+    $publicIdA = (string) $convA->json('conversation.public_id');
+    $tokenA = (string) $convA->json('session_token');
+    $shortRefA = (string) $convA->json('conversation.short_ref');
+
+    $convB = $this->postJson('/api/v1/assistant/conversations')->assertCreated();
+    $publicIdB = (string) $convB->json('conversation.public_id');
+    $tokenB = (string) $convB->json('session_token');
+
+    $this->withHeader('X-Assistant-Token', $tokenA)
+        ->postJson("/api/v1/assistant/conversations/{$publicIdA}/handoff", [
+            'consent' => true,
+            'visitor_name' => 'Visitor Alpha',
+            'visitor_email' => 'alpha@shamimstack.com',
+        ])->assertOk();
+
+    $this->withHeader('X-Assistant-Token', $tokenB)
+        ->postJson("/api/v1/assistant/conversations/{$publicIdB}/handoff", [
+            'consent' => true,
+            'visitor_name' => 'Visitor Beta',
+            'visitor_email' => 'beta@shamimstack.com',
+        ])->assertOk();
+
+    // 2. Admin types plain text directly (NO `/reply`, NO `reply_to_message`) -> auto-routes to latest active Visitor Beta!
+    $this->withHeader('X-Telegram-Bot-Api-Secret-Token', $secret)
+        ->postJson('/webhooks/telegram', [
+            'update_id' => 7001,
+            'message' => [
+                'message_id' => 7101,
+                'chat' => ['id' => 931774029],
+                'text' => 'Hey Beta! Reviewing your architecture requirements right now.',
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('result.action', 'replied');
+
+    $pollA = $this->withHeader('X-Assistant-Token', $tokenA)->getJson("/api/v1/assistant/conversations/{$publicIdA}")->assertOk();
+    $pollB = $this->withHeader('X-Assistant-Token', $tokenB)->getJson("/api/v1/assistant/conversations/{$publicIdB}")->assertOk();
+    expect(collect($pollB->json('messages'))->where('sender_type', AiMessage::SENDER_ADMIN)->count())->toBe(1);
+    expect(collect($pollA->json('messages'))->where('sender_type', AiMessage::SENDER_ADMIN)->count())->toBe(0);
+
+    // 3. Unknown slash command is caught safely and NEVER delivered to visitors
+    $this->withHeader('X-Telegram-Bot-Api-Secret-Token', $secret)
+        ->postJson('/webhooks/telegram', [
+            'update_id' => 7002,
+            'message' => [
+                'message_id' => 7102,
+                'chat' => ['id' => 931774029],
+                'text' => '/nonexistentcmd',
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('result.action', 'unknown_command');
+
+    // 4. Admin taps `💬 Reply Here` (`tg:focus:CONV-...`) on Visitor Alpha -> subsequent plain messages route to Alpha!
+    $this->withHeader('X-Telegram-Bot-Api-Secret-Token', $secret)
+        ->postJson('/webhooks/telegram', [
+            'update_id' => 7003,
+            'callback_query' => [
+                'id' => 'cbq-focus-alpha',
+                'from' => ['id' => 931774029],
+                'message' => ['chat' => ['id' => 931774029], 'message_id' => 4101],
+                'data' => "tg:focus:{$shortRefA}",
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('result.action', 'callback_focused');
+
+    $this->withHeader('X-Telegram-Bot-Api-Secret-Token', $secret)
+        ->postJson('/webhooks/telegram', [
+            'update_id' => 7004,
+            'message' => [
+                'message_id' => 7104,
+                'chat' => ['id' => 931774029],
+                'text' => 'Hi Alpha! Switched right over to your thread without typing /reply.',
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('result.action', 'replied');
+
+    $pollAAfter = $this->withHeader('X-Assistant-Token', $tokenA)->getJson("/api/v1/assistant/conversations/{$publicIdA}")->assertOk();
+    expect(collect($pollAAfter->json('messages'))->where('sender_type', AiMessage::SENDER_ADMIN)->first()['body'] ?? '')
+        ->toContain('without typing /reply');
+
+    // 5. Signed-in member opens chat (status = ai_active, Telegram auto-notified) -> Admin types directly & joins live!
+    $memberConv = $this->actingAs($member)
+        ->postJson('/api/v1/assistant/conversations', ['project_type' => 'consulting'])
+        ->assertCreated();
+    $memberPublicId = (string) $memberConv->json('conversation.public_id');
+    $memberToken = (string) $memberConv->json('session_token');
+
+    $this->withHeader('X-Telegram-Bot-Api-Secret-Token', $secret)
+        ->postJson('/webhooks/telegram', [
+            'update_id' => 7005,
+            'message' => [
+                'message_id' => 7105,
+                'chat' => ['id' => 931774029],
+                'text' => 'Welcome Karim! I am online live — how can I help today?',
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('result.action', 'replied');
+
+    $memberPoll = $this->withHeader('X-Assistant-Token', $memberToken)
+        ->getJson("/api/v1/assistant/conversations/{$memberPublicId}")
+        ->assertOk();
+    expect($memberPoll->json('conversation.status'))->toBe(AiConversation::STATUS_HUMAN_HANDOFF);
+    expect(collect($memberPoll->json('messages'))->where('sender_type', AiMessage::SENDER_ADMIN)->first()['body'] ?? '')
+        ->toContain('Welcome Karim!');
+});

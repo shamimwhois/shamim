@@ -5,7 +5,7 @@
 # `public_html` bridge outside the Laravel application root.
 #
 # Usage:
-#   bash deploy/hostinger-setup.sh /home/u123456/domains/example.com/devfolio /home/u123456/domains/example.com/public_html [symlink|bridge]
+#   bash deploy/hostinger-setup.sh /home/u123456789/domains/shamimstack.com/devfolio /home/u123456789/domains/shamimstack.com/public_html [symlink|bridge]
 #
 set -euo pipefail
 
@@ -32,8 +32,8 @@ resolve_php_bin() {
   echo "${PHP_BIN:-php}"
 }
 
-DEPLOY_PATH="${1:?deploy path is required (e.g. /home/u123456/domains/example.com/devfolio)}"
-PUBLIC_HTML="${2:?public_html path is required (e.g. /home/u123456/domains/example.com/public_html)}"
+DEPLOY_PATH="${1:?deploy path is required (e.g. /home/u123456789/domains/shamimstack.com/devfolio)}"
+PUBLIC_HTML="${2:?public_html path is required (e.g. /home/u123456789/domains/shamimstack.com/public_html)}"
 MODE="${3:-symlink}"
 SHARED_PATH="${DEPLOY_PATH}.shared"
 PHP_BIN="$(resolve_php_bin)"

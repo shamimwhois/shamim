@@ -536,6 +536,36 @@ class AutomationSettings
         $this->settings->set('automation.telegram.last_update_id', (string) $updateId, 'automation');
     }
 
+    public function telegramActiveConversationId(): ?int
+    {
+        $raw = $this->settings->get('automation.telegram.active_conversation_id');
+
+        return is_numeric($raw) && (int) $raw > 0 ? (int) $raw : null;
+    }
+
+    public function setTelegramActiveConversation(int $conversationId): void
+    {
+        if ($conversationId <= 0 || $this->telegramActiveConversationId() === $conversationId) {
+            return;
+        }
+
+        $this->settings->set('automation.telegram.active_conversation_id', (string) $conversationId, 'automation');
+    }
+
+    public function clearTelegramActiveConversation(?int $onlyIfConversationId = null): void
+    {
+        $current = $this->telegramActiveConversationId();
+        if ($current === null) {
+            return;
+        }
+
+        if ($onlyIfConversationId !== null && $current !== $onlyIfConversationId) {
+            return;
+        }
+
+        $this->settings->set('automation.telegram.active_conversation_id', null, 'automation');
+    }
+
     /**
      * @return list<string>
      */

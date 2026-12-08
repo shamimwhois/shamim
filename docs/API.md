@@ -1,14 +1,19 @@
-# DevFolio v3 JSON REST API (`/api/v1`)
+# ShamimStack (DevFolio) JSON REST API (`/api/v1`)
 
-> **Status: LIVE & PRODUCTION-READY (v3.3.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Telegram Bot Handoff + JSON-RPC 2.0 MCP Server).**
-> Every view in the React 19 + TypeScript SPA communicates exclusively through this versioned JSON REST API. External CLI tools, CI scripts, and mobile clients can consume the exact same endpoints using **Sanctum Personal Access Tokens** (`Authorization: Bearer <token>`).
+> **Status: LIVE & PRODUCTION-READY (v4.2.0 — PHP 8.5 + Laravel 13 + Sanctum 4 + Laravel AI SDK + Direct-Chat Telegram Bot + Admin Mini App + Android Release Feed + JSON-RPC 2.0 MCP Server).**
+> Every view in the React 19 + TypeScript SPA and native Android Compose app communicates exclusively through this versioned JSON REST API. External CLI tools, CI scripts, and mobile clients can consume the exact same endpoints using **Sanctum Personal Access Tokens** (`Authorization: Bearer <token>`).
 > A complete machine-readable **OpenAPI 3.1.0** specification covering every route is maintained at [`docs/openapi.yaml`](openapi.yaml).
 
 ---
 
-## Base URL & Authentication
+## Canonical Production Endpoints & Authentication
 
-- **Base URL:** `https://<host>/api/v1`
+- **API Base URL:** `https://shamimstack.com/api/v1` (local dev: `http://localhost:8000/api/v1`)
+- **Health Check:** `https://shamimstack.com/api/v1/health` & `https://shamimstack.com/up`
+- **Telegram Bot Webhook:** `https://shamimstack.com/webhooks/telegram` (direct-chat auto-reply — no `/reply` needed!)
+- **Telegram Admin Mini App:** `https://shamimstack.com/tg-admin`
+- **JSON-RPC 2.0 MCP Server:** `https://shamimstack.com/api/v1/mcp`
+- **Android APK Download Redirect:** `https://shamimstack.com/download/android` (feed: `GET https://shamimstack.com/api/v1/mobile/release`)
 - **SPA Authentication:** Stateful same-origin cookie session via `GET /sanctum/csrf-cookie` + `X-XSRF-TOKEN` header.
 - **Headless / CLI Authentication:** `Authorization: Bearer <plain_text_token>` obtained from `POST /api/v1/auth/login` (with `device_name`) or generated inside **Settings → Sanctum Personal Access Tokens** (`POST /api/v1/account/tokens`). Tokens enforce a finite TTL (`SANCTUM_TOKEN_EXPIRATION`, default 30 days) and a hard 10-token cap per user.
 - **Rate Limits:**
@@ -71,7 +76,7 @@
 | `POST` | `/api/v1/orders/{order_number}/pay` | Initiate real payment against an enabled & readiness-verified gateway (`OrderPolicy::pay`) |
 | `POST` | `/api/v1/orders/{order_number}/cancel` | Cancel an unpaid pending order (returns `422` if not cancellable) |
 
-> **Zero-Simulation Policy:** Payment gateways (`stripe`, `sslcommerz`, `bkash`, `nagad`, `manual`) ship disabled (`is_enabled = false`, `mode = live`). Unconfigured gateways cannot be enabled or charged.
+> **Zero-Simulation Policy:** Payment gateways (`stripe`, `sslcommerz`, `bkash`, `nagad`, `binance_pay`, `crypto`, `manual`) ship disabled (`is_enabled = false`, `mode = live`). Unconfigured gateways cannot be enabled or charged.
 
 ---
 

@@ -236,7 +236,7 @@ See [`.env.example`](.env.example) and [`.env.production.example`](.env.producti
 | Variable | Default / Example | Purpose |
 | --- | --- | --- |
 | `APP_ENV` / `APP_DEBUG` | `production` / `false` | Must be `production` & `false` live to enforce strict CSP, HSTS, and error masking |
-| `APP_URL` | `https://yourdomain.com` | Canonical base URL for Sanctum stateful domains, password reset links, and SEO feeds |
+| `APP_URL` | `https://shamimstack.com` | Canonical base URL for Sanctum stateful domains, CORS, Telegram webhook/Mini App, password reset links, and SEO feeds |
 | `HASHING_DRIVER` | `argon2id` | Enforces Argon2id password hashing across registration, password rotation, and reset |
 | `DB_CONNECTION` | `sqlite` / `mysql` | SQLite locally/CI; MySQL 8 in production |
 | `SESSION_DRIVER` / `SESSION_ENCRYPT` | `database` / `true` | Encrypted database sessions supporting cross-device revocation on password reset |
@@ -257,22 +257,22 @@ Full endpoint documentation lives in [`docs/API.md`](docs/API.md) and the machin
 
 ```bash
 # Authenticate and mint a Sanctum Personal Access Token
-TOKEN=$(curl -sS -X POST https://yourdomain.com/api/v1/auth/login \
+TOKEN=$(curl -sS -X POST https://shamimstack.com/api/v1/auth/login \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"your-password","device_name":"cli"}' \
+  -d '{"email":"hello@shamimstack.com","password":"your-password","device_name":"cli"}' \
   | jq -r '.token')
 
 # Query authenticated profile & RBAC permissions
-curl -sS https://yourdomain.com/api/v1/auth/me \
+curl -sS https://shamimstack.com/api/v1/auth/me \
   -H "Accept: application/json" \
   -H "Authorization: Bearer ${TOKEN}" | jq .
 
 # Trigger a non-enumerating password reset email
-curl -sS -X POST https://yourdomain.com/api/v1/auth/forgot-password \
+curl -sS -X POST https://shamimstack.com/api/v1/auth/forgot-password \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com"}'
+  -d '{"email":"hello@shamimstack.com"}'
 ```
 
 ---

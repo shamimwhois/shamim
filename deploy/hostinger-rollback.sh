@@ -3,7 +3,7 @@
 # hostinger-rollback.sh — atomically restores <live_path>.previous on Hostinger.
 #
 # Usage:
-#   bash deploy/hostinger-rollback.sh /home/u123456/domains/example.com/devfolio
+#   bash deploy/hostinger-rollback.sh /home/u123456789/domains/shamimstack.com/devfolio
 #
 set -euo pipefail
 

@@ -713,7 +713,7 @@ export function LlmProviderRegistryCard({
                 rows={2}
                 value={form.extraHeadersText}
                 onChange={(e) => setForm((p) => ({ ...p, extraHeadersText: e.target.value }))}
-                placeholder={'HTTP-Referer: https://your-domain.com\nX-Title: DevFolio Concierge'}
+                placeholder={'HTTP-Referer: https://shamimstack.com\nX-Title: ShamimStack AI Brain'}
                 className="df-input font-mono text-xs"
               />
               {form.id !== null && form.existingHeaderKeys.length > 0 && (

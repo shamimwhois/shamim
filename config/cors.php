@@ -2,13 +2,19 @@
 
 declare(strict_types=1);
 
-$configuredOrigins = array_values(array_filter(
+$defaultOrigins = implode(',', [
+    (string) env('APP_URL', 'http://localhost:8000'),
+    'https://shamimstack.com',
+    'https://www.shamimstack.com',
+]);
+
+$configuredOrigins = array_values(array_unique(array_filter(
     array_map(
         static fn (string $origin): string => rtrim(trim($origin), '/'),
-        explode(',', (string) env('CORS_ALLOWED_ORIGINS', (string) env('APP_URL', 'http://localhost:8000'))),
+        explode(',', (string) env('CORS_ALLOWED_ORIGINS', $defaultOrigins)),
     ),
     static fn (string $origin): bool => $origin !== '' && $origin !== '*',
-));
+)));
 
 return [
 

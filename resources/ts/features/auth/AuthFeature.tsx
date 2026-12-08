@@ -109,7 +109,7 @@ export function LoginPage() {
             className="df-input"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
+            placeholder="you@shamimstack.com"
           />
         </Field>
 
@@ -286,7 +286,7 @@ export function ForgotPasswordPage() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                placeholder="you@shamimstack.com"
                 className="df-input"
               />
             </Field>
